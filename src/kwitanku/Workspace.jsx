@@ -1,5 +1,10 @@
 import React, { useCallback, useState } from 'react'
 import { createPortal } from 'react-dom'
+import '@fontsource/andika/400.css'
+import '@fontsource/andika/700.css'
+import '@fontsource/trirong/400.css'
+import '@fontsource/trirong/600.css'
+import '@fontsource/trirong/700.css'
 import App from './App.jsx'
 import styles from './index.css?inline'
 

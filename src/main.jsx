@@ -8,11 +8,9 @@ import { proposalStatuses } from './dfri-data.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
-import '@fontsource/andika/400.css'
-import '@fontsource/andika/700.css'
-import '@fontsource/trirong/400.css'
-import '@fontsource/trirong/600.css'
-import '@fontsource/trirong/700.css'
+import { budgetPercent, dashboardBudget, filterBudgetRows } from './dashboard-budget.mjs'
+import '@fontsource-variable/roboto-condensed'
+import '@fontsource-variable/source-serif-4'
 import '@fontsource-variable/source-code-pro'
 import './style.css'
 
@@ -249,7 +247,7 @@ function Shell({ path, heading, state, signout, role, children }) {
     </details>
   </React.Fragment>
   return <SiteFrame brandPath="/dashboard" navigation={navigation} account={account}>
-    <main className={path === '/user-guide' ? 'guide-page' : path === '/kwitanku' ? 'kwitanku-page' : path.startsWith('/settings/') ? 'settings-page' : ''} aria-label={heading}>
+    <main className={path === '/dashboard' ? 'dashboard-page' : path === '/user-guide' ? 'guide-page' : path === '/kwitanku' ? 'kwitanku-page' : path.startsWith('/settings/') ? 'settings-page' : ''} aria-label={heading}>
       {path === '/kwitanku' && <PageHeading title="Kwitanku" subtitle="Buat kwitansi Excel dari invoice atau hitung PPN dan DPP." />}
       {children}
     </main>
@@ -319,22 +317,45 @@ function ReviewDetail({ proposal, trx, state, write, saving }) {
   </>
 }
 function ResearchBudget({ state }) {
-  const rows = state.proposals.map(proposal => ({ proposal, ...budgetSummary(proposal, state.transactions) }))
+  const [search, setSearch] = useState('')
+  const [proposalId, setProposalId] = useState('')
+  const { rows, totals, pendingCount } = dashboardBudget(state)
+  const filtered = filterBudgetRows(rows, search, proposalId)
+  const researcherLabel = rows.every(({ proposal }) => proposal.proposal_status === 'ACTIVE') ? 'periset aktif' : 'periset'
   const stats = [
-    ['Total Pagu Anggaran', 'ceiling', Wallet],
-    ['Total Terealisasi', 'realized', ChartNoAxesCombined],
-    ['Total Sisa Anggaran', 'remaining', ClipboardList],
-    ['Dicadangkan (Menunggu Verifikasi)', 'pending', History],
+    ['Total Pagu Anggaran', 'ceiling', Wallet, rows.length + ' Proposal'],
+    ['Total Terealisasi', 'realized', ChartNoAxesCombined, budgetPercent(totals.realized, totals.ceiling) + ' Serapan'],
+    ['Total Sisa Anggaran', 'remaining', ClipboardList, budgetPercent(totals.remaining, totals.ceiling) + ' Tersedia'],
+    ['Dicadangkan (Menunggu Verifikasi)', 'pending', History, pendingCount + ' Pengajuan'],
   ]
   return <>
     <section className="dashboard-stats" aria-label="Ringkasan anggaran">
-      {stats.map(([label, key, Icon]) => <div className="card stat-card" key={key}><span className="stat-icon"><Icon size={19} aria-hidden="true" /></span><span>{label}</span><strong>{rupiah(rows.reduce((sum, row) => sum + row[key], 0))}</strong></div>)}
+      {stats.map(([label, key, Icon, badge]) => <div className="card stat-card" key={key}>
+        <div className="stat-card-top"><span className="stat-icon"><Icon size={19} aria-hidden="true" /></span><span className={'budget-pill budget-pill--' + key}>{badge}</span></div>
+        <span>{label}</span><strong>{rupiah(totals[key])}</strong>
+      </div>)}
     </section>
-    <section className="card review-queue">
-      <div><h2>Anggaran per Periset</h2><p>Sisa anggaran dihitung dari pagu dikurangi transaksi yang disetujui. Pengajuan menunggu ditampilkan terpisah.</p></div>
+    <section className="card research-budget" aria-labelledby="research-budget-heading">
+      <div className="research-budget-heading">
+        <div><h2 id="research-budget-heading">Anggaran per Periset</h2><p>Sisa anggaran dihitung dari pagu dikurangi transaksi yang disetujui. Pengajuan menunggu ditampilkan terpisah.</p></div>
+        <div className="research-budget-filters">
+          <label className="search"><Search size={15} aria-hidden="true" /><input type="search" aria-label="Cari periset atau proposal" placeholder="Cari periset atau proposal…" value={search} onChange={e => setSearch(e.target.value)} /></label>
+          <select aria-label="Filter proposal" value={proposalId} onChange={e => setProposalId(e.target.value)}>
+            <option value="">Semua Proposal</option>
+            {rows.map(({ proposal }) => <option key={proposal.id} value={proposal.id}>{proposal.title}</option>)}
+          </select>
+        </div>
+      </div>
       <Table headers={['Periset / Proposal', 'Pagu', 'Realisasi', 'Dicadangkan', 'Sisa Anggaran', 'Progres']}>
-        {rows.length ? rows.map(({ proposal, ceiling, realized, pending, remaining }) => <tr key={proposal.id}><td><strong>{proposal.researcher_name}</strong><small>{proposal.title}</small></td><td>{rupiah(ceiling)}</td><td>{rupiah(realized)}</td><td>{rupiah(pending)}</td><td><strong>{rupiah(remaining)}</strong></td><td className="list-progress">{Math.round(100 * realized / ceiling)}%<progress aria-label={'Realisasi ' + proposal.title} value={realized} max={ceiling} /></td></tr>) : <tr><td colSpan="6" className="empty">Belum ada data periset.</td></tr>}
+        {filtered.length ? filtered.map(({ proposal, ceiling, realized, pending, remaining }) => <tr key={proposal.id}>
+          <td><div className="budget-researcher"><span className="budget-initials" aria-hidden="true">{proposal.researcher_name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('id-ID')}</span><div><strong>{proposal.researcher_name}</strong><small>{proposal.title}</small></div></div></td>
+          <td><code>{rupiah(ceiling)}</code></td><td><code>{rupiah(realized)}</code></td>
+          <td>{pending ? <code className="budget-pill budget-pill--pending">{rupiah(pending)}</code> : '—'}</td>
+          <td><code>{rupiah(remaining)}</code></td>
+          <td><div className="budget-progress"><progress aria-label={'Realisasi ' + proposal.title} value={realized} max={ceiling > 0 ? ceiling : 1} /><span>{budgetPercent(realized, ceiling)}</span></div></td>
+        </tr>) : <tr><td colSpan="6" className="empty">{rows.length ? 'Tidak ada periset yang cocok.' : 'Belum ada data periset.'}</td></tr>}
       </Table>
+      <div className="research-budget-footer"><span role="status">Menampilkan {filtered.length} dari {rows.length} {researcherLabel}</span><span>Tahun Anggaran 2026</span></div>
     </section>
   </>
 }
