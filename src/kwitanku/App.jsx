@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import toast from 'react-hot-toast';
 import { Header } from './components/Header';
@@ -14,7 +14,6 @@ import { extractTextFromPdf, extractTextFromImage, parseInvoiceData, mergeInvoic
 import { generateKwitansiExcel } from './utils/excelGenerator';
 import { sampleInvoices } from './data/sampleInvoices';
 import { isReceiptDownloaded } from './utils/downloadState';
-import { initGlobalClickSound, setDawnMuted, getDawnMuted, playDawnSound } from './utils/dawnSound';
 
 export default function App() {
   const [activeTool, setActiveTool] = useState('receipt');
@@ -29,22 +28,6 @@ export default function App() {
   const [ocrProgress, setOcrProgress] = useState(0);
   const [downloadedData, setDownloadedData] = useState(null);
   const isGenerated = isReceiptDownloaded(extractedData, downloadedData);
-  const [isSoundMuted, setIsSoundMuted] = useState(false);
-
-  useEffect(() => {
-    setIsSoundMuted(getDawnMuted());
-    const cleanup = initGlobalClickSound();
-    return cleanup;
-  }, []);
-
-  const handleToggleSound = () => {
-    const next = !isSoundMuted;
-    setIsSoundMuted(next);
-    setDawnMuted(next);
-    if (!next) {
-      playDawnSound().catch(() => {});
-    }
-  };
 
   const processFiles = async (filesToAdd, existingResults = []) => {
     const list = Array.isArray(filesToAdd) ? filesToAdd : Array.from(filesToAdd || []);
@@ -220,11 +203,7 @@ export default function App() {
     <div className="relative min-h-screen bg-canvas text-slate-800 flex flex-col font-sans selection:bg-rose-600 selection:text-white overflow-hidden">
 
       <div className="relative z-10 flex flex-col min-h-screen">
-        <Header
-          onQuickExtract={handleQuickExtract}
-          isSoundMuted={isSoundMuted}
-          onToggleSound={handleToggleSound}
-        />
+        <Header onQuickExtract={handleQuickExtract} />
 
         <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 flex flex-col">
           <nav className="mb-6 flex w-fit max-w-full gap-1 rounded-2xl border border-line bg-surface p-1.5" aria-label="Fitur Kwitanku">
