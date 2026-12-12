@@ -120,6 +120,25 @@ test('does not review a transaction edited after the reviewer loaded it, even if
   await api.reviewTransaction({ ...seen, transactions: [{ ...seen.transactions[0], version: 2 }] }, 8, 'APPROVED', '')
 })
 
+test('can reassign an edited or rejected transaction to a researcher on the same proposal', async () => {
+  const alternatives = [...researchers, { ...researchers[0], id: '4' }, { ...researchers[0], id: '6', proposal_id: '7' }]
+  for (const row of [pending, rejected, { ...pending, status: 'DRAFT' }]) {
+    const state = await createDfriData(fakeClient({ profiles, periset, researchers: alternatives, transactions: [
+      { ...row, researcher_id: '2' },
+    ] }).client).load(operator)
+    const writer = fakeClient({ transactions: { id: 8 } })
+    const api = createDfriData(writer.client)
+    await assert.rejects(api.saveTransaction(state, { ...input, researcher_id: '6' }, 8, 'PENDING'), /periset dari proposal/)
+    await api.saveTransaction(state, { ...input, researcher_id: '4' }, 8, 'PENDING')
+    assert.equal(writer.calls[0].update.researcher_id, 4)
+    assert.equal(Object.hasOwn(writer.calls[0].update, 'periset_id'), false)
+  }
+  const state = await createDfriData(fakeClient({ profiles, periset, transactions: [pending] }).client).load(operator)
+  const writer = fakeClient({ transactions: { id: 8 } })
+  await createDfriData(writer.client).saveTransaction(state, { ...input, researcher_id: '' }, 8, 'PENDING')
+  assert.equal(writer.calls[0].update.researcher_id, null)
+})
+
 test('surfaces Supabase errors and zero-row updates instead of assuming success', async () => {
   const { client } = fakeClient({ transactions: null })
   await assert.rejects(createDfriData(client).deleteTransaction(8), /Data sudah berubah/)

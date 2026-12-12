@@ -193,14 +193,19 @@ export function createDfriData(client) {
     async saveTransaction(state, input, id, status) {
       const previous = state.transactions.find(t => t.id === id)
       const researcher = state.researchers.find(row => row.id === Number(input.researcher_id))
-      if (!id && !researcher) throw new Error('Pilih periset untuk transaksi.')
+      const legacy = previous?.researcher_id === null && !input.researcher_id
+      if (!researcher && !legacy) throw new Error('Pilih periset untuk transaksi.')
+      if (previous && researcher && researcher.proposal_id !== previous.proposal_id) {
+        throw new Error('Pilih periset dari proposal transaksi ini.')
+      }
       const proposal = state.proposals.find(p => p.id === (id ? previous?.proposal_id : researcher.proposal_id))
       const { transactions: [saved] } = saveTransaction(state, proposal, input, id, status, state.role)
       const { budget_item_id, transaction_date, description, amount, recipient_name, spj_link, transaction_number, transaction_kind, procurement_method, proposed_by } = saved
-      const row = { budget_item_id, transaction_date, description, amount, recipient_name, spj_link, transaction_number, transaction_kind, procurement_method, proposed_by, status }
+      const row = { budget_item_id, transaction_date, description, amount, recipient_name, spj_link, transaction_number, transaction_kind, procurement_method, proposed_by, status,
+        researcher_id: researcher?.id ?? null }
       const table = client.from('transactions')
       if (id) await requireChanged(table.update(row).eq('id', id).eq('status', previous.status))
-      else await result(table.insert({ ...row, periset_id: saved.proposal_id, researcher_id: researcher.id }))
+      else await result(table.insert({ ...row, periset_id: saved.proposal_id }))
     },
     async deleteTransaction(id) {
       await requireChanged(client.from('transactions').delete().eq('id', id).neq('status', 'APPROVED'))

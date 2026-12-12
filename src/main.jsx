@@ -653,7 +653,8 @@ function TransactionDetail({ proposal, trx }) {
 function TransactionForm({ proposal: initialProposal, trx, state, write, saving }) {
   const [data, setData] = useState(() => ({ researcher_id: '', transaction_date: new Date().toLocaleDateString('en-CA'), budget_item_id: '', description: '', amount: '', recipient_name: '', spj_link: '', transaction_number: '', transaction_kind: 'KREDIT', proposed_by: '', ...trx, procurement_method: trx?.procurement_method ?? '' }))
   const [error, setError] = useState('')
-  const researcher = state.researchers.find(p => p.id === Number(data.researcher_id))
+  const researcherOptions = trx ? state.researchers.filter(p => p.proposal_id === trx.proposal_id) : state.researchers
+  const researcher = researcherOptions.find(p => p.id === Number(data.researcher_id))
   const proposal = state.proposals.find(p => p.id === (trx?.proposal_id ?? researcher?.proposal_id)) ?? initialProposal
   const proposalLabels = new Map(budgetProposalOptions(state.proposals.map(proposal => ({ proposal }))).map(({ id, label }) => [id, label]))
   const pagu = researcher && researcherBudget(researcher, state.transactions)
@@ -682,11 +683,11 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
         <Field label="Jenis Transaksi"><select name="transaction_kind" value={data.transaction_kind} onChange={update}>{Object.entries(transactionKinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <Field label="Pengusul"><input name="proposed_by" value={data.proposed_by} onChange={update} required /></Field>
         {!debit && <Field label="Metode Pengadaan"><select name="procurement_method" value={data.procurement_method} onChange={update} required><option value="">Pilih metode pengadaan</option>{procurementMethods.map(method => <option key={method}>{method}</option>)}</select></Field>}
-        <Field label="Untuk Periset" help={pagu && <>Pagu Periset: {rupiah(researcher.pagu)}<br />Sisa Pagu: {rupiah(pagu.remaining)}<br />Menunggu Verifikasi: {rupiah(pagu.pending)}</>}><select name="researcher_id" value={data.researcher_id ?? ''} required disabled={!!trx} onChange={e => setData({ ...data, researcher_id: e.target.value, budget_item_id: '' })}>
-          <option value="">{trx ? '—' : 'Pilih periset dan proposal'}</option>
-          {state.researchers.map(p => <option key={p.id} value={p.id}>{p.name} · {proposalLabels.get(p.proposal_id)}</option>)}
+        <Field label="Untuk Periset" help={pagu && <>Pagu Periset: {rupiah(researcher.pagu)}<br />Sisa Pagu: {rupiah(pagu.remaining)}<br />Menunggu Verifikasi: {rupiah(pagu.pending)}</>}><select name="researcher_id" value={data.researcher_id ?? ''} required={!trx || trx.researcher_id !== null} onChange={e => setData({ ...data, researcher_id: e.target.value, budget_item_id: trx ? data.budget_item_id : '' })}>
+          <option value="">{trx?.researcher_id === null ? '—' : 'Pilih periset dan proposal'}</option>
+          {researcherOptions.map(p => <option key={p.id} value={p.id}>{p.name} · {proposalLabels.get(p.proposal_id)}</option>)}
         </select></Field>
-        {!state.researchers.length && <p>Belum ada periset. <Link className="text-link" to="/periset">Buka Data Periset</Link></p>}
+        {!researcherOptions.length && <p>Belum ada periset. <Link className="text-link" to="/periset">Buka Data Periset</Link></p>}
         <Field label="Tanggal Transaksi"><input name="transaction_date" type="date" value={data.transaction_date} onChange={update} required /></Field>
         {!debit && <Field label="Pos Anggaran Proposal (RAB)" help={balance ? 'Sisa anggaran proposal setelah dikurangi pengajuan yang menunggu verifikasi: ' + rupiah(balance.remaining - balance.pending) : undefined}><select name="budget_item_id" value={data.budget_item_id ?? ''} onChange={update} required><option value="">Pilih Item Anggaran</option>{items.map(b => <option value={b.id} key={b.id}>{b.name} — Sisa {rupiah(available(b, state.transactions, trx?.id))}</option>)}</select></Field>}
         <Field label="Uraian Pengeluaran"><input name="description" value={data.description} onChange={update} placeholder="Contoh: Pembelian bahan kimia X untuk penelitian" required /></Field>

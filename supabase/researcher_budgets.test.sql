@@ -1,6 +1,7 @@
 begin;
-insert into auth.users(id) values ('00000000-0000-4000-8000-000000000001');
-insert into public.profiles values ('00000000-0000-4000-8000-000000000001', 'operator', 'QA');
+insert into auth.users(id) values ('00000000-0000-4000-8000-000000000001'), ('00000000-0000-4000-8000-000000000002');
+insert into public.profiles values ('00000000-0000-4000-8000-000000000001', 'operator', 'QA'),
+  ('00000000-0000-4000-8000-000000000002', 'ketua_divisi', 'QA Ketua');
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
 insert into public.periset(researcher_name,title,total_fund,budget_items)
@@ -35,7 +36,34 @@ begin
   end;
   insert into public.transactions(periset_id,researcher_id,amount,description,transaction_date,recipient_name,status,transaction_number,transaction_kind,proposed_by)
   values (proposal,researcher,1,'QA','2099-10-01','QA','DRAFT','QA-LINKED','DEBET','QA');
+  update public.transactions set status='PENDING' where transaction_number='QA-LINKED';
+end
+$$;
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+update public.transactions set status='REJECTED',reviewer_note='QA' where transaction_number='QA-LINKED';
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
+do $$
+declare
+  alternative bigint := (select id from public.researchers where name='QA B');
+  wrong_researcher bigint;
+  saved public.transactions%rowtype;
+begin
+  insert into public.researchers(name,pusat_riset_id,proposal_id,pagu)
+  select 'QA C',c.id,p.id,100 from public.pusat_riset c cross join public.periset p
+  where c.name='QA Pagu' and p.title='Pagu 2' returning id into wrong_researcher;
+  begin
+    update public.transactions set status='PENDING',researcher_id=wrong_researcher where transaction_number='QA-LINKED';
+    raise exception 'Cross-proposal reassignment was accepted';
+  exception when foreign_key_violation then null;
+  end;
+  update public.transactions set status='PENDING',researcher_id=alternative where transaction_number='QA-LINKED'
+  returning * into strict saved;
+  if saved.researcher_id is distinct from alternative or saved.status <> 'PENDING'
+    or saved.periset_id is distinct from (select id from public.periset where title='Pagu 1') then
+    raise exception 'Rejected transaction was not reassigned and resubmitted';
+  end if;
 end
 $$;
 select 'Researcher allocations, proposal reductions, and transaction links verified' as result;
+select 'Operator reassignment on resubmission verified' as result;
 rollback;
