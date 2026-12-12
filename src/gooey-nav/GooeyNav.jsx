@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { drainSource } from './transfer.mjs';
 
 import './GooeyNav.css';
 
@@ -550,15 +551,9 @@ const GooeyNav = ({
           plan(drop, drop.index, now, true);
         }
         if (drop.state === 'flying') {
-          drop.emerged = Math.min(1, drop.emerged + dt / emergeTime);
-          const source = pills.get(drop.source);
-          if (source && drop.given < drop.mass) {
-            const step = Math.min(drop.mass * (dt / emergeTime), drop.mass - drop.given);
-            source.mass = Math.max(0, source.mass - step);
-            source.outgoing = Math.max(0, source.outgoing - step);
-            drop.given += step;
-          }
           const t = clamp01((now - drop.start) / 1000 / drop.duration);
+          drop.emerged = Math.min(1, drop.emerged + dt / emergeTime);
+          drainSource(pills.get(drop.source), drop, t >= 1 ? 1 : dt / emergeTime);
           const eased = travelEase(t);
           const [x0, y0, x1, y1, x2, y2, x3, y3] = drop.path;
           const x = bezier(x0, x1, x2, x3, eased);
