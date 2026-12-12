@@ -2,9 +2,24 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { authenticate, available, budgetItems, canAccessRoute, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
 import { budgetSummary, deleteResearcher, migrateState, proposalBudgetItems, saveResearcher } from './demo.mjs'
+import { cashBalance } from './transaction-ledger.mjs'
 
 const proposal = proposals[0]
-const input = { budget_item_id: 1, description: ' Uji sampel ', amount: '100000', transaction_date: '2026-01-15', recipient_name: '', spj_link: '' }
+const input = { budget_item_id: 1, description: ' Uji sampel ', amount: '100000', transaction_date: '2026-01-15', recipient_name: '', spj_link: '', transaction_number: 'TRX/01', transaction_kind: 'KREDIT', procurement_method: 'E-COM', proposed_by: 'Periset' }
+
+test('only approved Debet increases cash and Debet never consumes the proposal budget', () => {
+  const initial = seed()
+  const debit = { ...input, transaction_kind: 'DEBET', budget_item_id: '', amount: '200000000' }
+  const submitted = saveTransaction(initial, proposal, debit, null, 'PENDING')
+  const [row] = submitted.transactions
+  assert.equal(row.budget_item_id, null)
+  assert.equal(row.procurement_method, null)
+  assert.equal(cashBalance(submitted.transactions), cashBalance(initial.transactions))
+  const approved = reviewTransaction(submitted, row.id, 'APPROVED', '', 'ketua')
+  assert.equal(cashBalance(approved.transactions) - cashBalance(initial.transactions), 200000000)
+  assert.deepEqual(budgetSummary(proposal, approved.transactions), budgetSummary(proposal, initial.transactions))
+  assert.throws(() => saveTransaction(initial, proposal, { ...input, procurement_method: '' }, null, 'DRAFT'), /metode pengadaan/)
+})
 
 test('creates a draft with default recipient and edits it without duplicating it', () => {
   const state = seed()

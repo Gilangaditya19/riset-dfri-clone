@@ -1,3 +1,5 @@
+import { isDebit } from './transaction-ledger.mjs'
+
 export const chartsReportPath = '/reports/charts'
 export const reportYear = 2026
 export const statusLabels = {
@@ -26,6 +28,7 @@ export function aggregateReport({ proposals, transactions }, { centerId = '', pr
     const amount = Number(transaction.amount)
     status.amount += amount
     status.count++
+    if (isDebit(transaction)) continue
     if (transaction.status === 'PENDING') budget.pending += amount
     if (transaction.status === 'APPROVED') {
       budget.realized += amount

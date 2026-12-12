@@ -20,6 +20,15 @@ const transactions = [
   row(99, 'APPROVED', '900', '2026-01-02'),
 ]
 
+test('Debet appears in transaction status reporting but not in budget or realization trends', () => {
+  const credit = row(1, 'APPROVED', '110', '2026-01-01')
+  const debit = { ...row(1, 'APPROVED', '500', '2026-01-02'), transaction_kind: 'DEBET' }
+  const result = aggregateReport({ proposals, transactions: [credit, debit] })
+  assert.equal(result.statuses[0].amount, 610)
+  assert.equal(result.totals.realized, 110)
+  assert.equal(result.months[0].realized, 110)
+})
+
 test('chart report combines filters and keeps pending amounts out of realization', () => {
   const result = aggregateReport({ proposals, transactions }, { centerId: '1' })
   assert.deepEqual(result.budgets.map(b => [b.title, b.ceiling, b.realized, b.pending]), [['Propulsi', 1000, 280, 140], ['Sensor', 2000, 0, 80]])

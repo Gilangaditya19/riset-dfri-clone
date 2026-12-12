@@ -12,7 +12,7 @@ const periset = [{ id: '3', pusat_riset_id: '5', researcher_name: 'Periset Fikti
   budget_items: [{ id: 1, name: 'Anggaran Proposal', amount: 500000 }] }]
 const pending = { id: '8', periset_id: '3', budget_item_id: 1, amount: 300000, status: 'PENDING', version: 1 }
 const rejected = { ...pending, status: 'REJECTED', reviewer_note: 'Periksa bukti', verified_by: ketua.id, verified_at: '2026-01-20T12:00:00Z' }
-const input = { budget_item_id: '1', description: ' Uji coba ', amount: '200000', transaction_date: '2026-01-25', recipient_name: '', spj_link: '' }
+const input = { budget_item_id: '1', description: ' Uji coba ', amount: '200000', transaction_date: '2026-01-25', recipient_name: '', spj_link: '', transaction_number: 'TRX/01', transaction_kind: 'KREDIT', procurement_method: 'SWAKELOLA', proposed_by: 'Periset' }
 const pusat_riset = [{ id: '5', name: 'Pusat Demo' }]
 
 function fakeClient(rows, failure) {

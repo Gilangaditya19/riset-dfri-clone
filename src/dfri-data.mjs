@@ -10,7 +10,7 @@ export function mapProposal(row) {
 
 export function mapTransaction(row, profiles) {
   const { periset_id, reviewer_note, verified_at, verified_by, ...transaction } = row
-  return { ...transaction, id: Number(row.id), proposal_id: Number(periset_id), budget_item_id: Number(row.budget_item_id), amount: String(row.amount),
+  return { ...transaction, id: Number(row.id), proposal_id: Number(periset_id), budget_item_id: row.budget_item_id == null ? null : Number(row.budget_item_id), amount: String(row.amount),
     ...(verified_at && { review: { reviewer: profiles.find(profile => profile.id === verified_by)?.display_name ?? 'Ketua Divisi', note: reviewer_note ?? '', timestamp: verified_at } }) }
 }
 
@@ -135,8 +135,8 @@ export function createDfriData(client) {
     },
     async saveTransaction(state, proposal, input, id, status) {
       const { transactions: [saved] } = saveTransaction(state, proposal, input, id, status, state.role)
-      const { budget_item_id, transaction_date, description, amount, recipient_name, spj_link } = saved
-      const row = { budget_item_id, transaction_date, description, amount, recipient_name, spj_link, status }
+      const { budget_item_id, transaction_date, description, amount, recipient_name, spj_link, transaction_number, transaction_kind, procurement_method, proposed_by } = saved
+      const row = { budget_item_id, transaction_date, description, amount, recipient_name, spj_link, transaction_number, transaction_kind, procurement_method, proposed_by, status }
       const table = client.from('transactions')
       if (id) await requireChanged(table.update(row).eq('id', id).eq('status', state.transactions.find(t => t.id === id).status))
       else await result(table.insert({ ...row, periset_id: saved.proposal_id }))

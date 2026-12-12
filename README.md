@@ -26,7 +26,7 @@ Open [http://localhost:5173/login](http://localhost:5173/login) and choose a dem
 
 Submit a transaction as Operator, then sign in as Ketua Divisi to approve it or reject it with a required note. The Operator can see the decision and note, edit a rejected submission, and send it back to the queue. DFRI data is shared through Supabase. Existing browser-only demo data is not uploaded, and clearing browser storage does not reset shared data.
 
-Under **Manajemen Riset → Data Periset**, operators can manage researcher names, proposal titles, and budget ceilings. When adding a transaction, choose its researcher and proposal. Approved transactions reduce the remaining budget; pending transactions reserve funds without reducing it until approval. Both dashboards show the same budget summary.
+Under **Manajemen Riset → Data Periset**, operators can manage researcher names, proposal titles, and budget ceilings. When adding a transaction, choose its researcher and proposal. Approved Kredit reduces the remaining budget; pending Kredit reserves funds without reducing it until approval. Approved Debet adds to Saldo Kas but does not consume the budget. No BKU is issued by the database on save, starting at 001 each transaction month; changing a saved transaction to a different month assigns a number in that month.
 
 Under **Manajemen Riset → Daftar Proposal**, operators can manage the same proposal records, including contract number, type, scheme, period, status, and research center. Add a new center from the proposal form; filter by center or rename and remove unused centers from the list. Proposals linked to transactions and centers used by proposals cannot be deleted. Ketua Divisi can browse the proposal list and details without editing them.
 
