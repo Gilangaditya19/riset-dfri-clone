@@ -37,6 +37,10 @@ begin
   insert into public.transactions(periset_id,researcher_id,amount,description,transaction_date,recipient_name,status,transaction_number,transaction_kind,proposed_by)
   values (proposal,researcher,1,'QA','2099-10-01','QA','DRAFT','QA-LINKED','DEBET','QA');
   update public.transactions set status='PENDING' where transaction_number='QA-LINKED';
+  insert into public.transactions(periset_id,amount,description,transaction_date,recipient_name,status,transaction_number,transaction_kind,proposed_by)
+  values (proposal,1,'QA','2099-10-01','QA','DRAFT','QA-LEGACY','DEBET','QA');
+  update public.transactions set description='Updated legacy transaction',researcher_id=null where transaction_number='QA-LEGACY';
+  if not found then raise exception 'Legacy transaction could not be edited'; end if;
 end
 $$;
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
@@ -52,6 +56,11 @@ begin
   select 'QA C',c.id,p.id,100 from public.pusat_riset c cross join public.periset p
   where c.name='QA Pagu' and p.title='Pagu 2' returning id into wrong_researcher;
   begin
+    update public.transactions set status='PENDING',researcher_id=null where transaction_number='QA-LINKED';
+    raise exception 'Assigned researcher was cleared';
+  exception when check_violation then null;
+  end;
+  begin
     update public.transactions set status='PENDING',researcher_id=wrong_researcher where transaction_number='QA-LINKED';
     raise exception 'Cross-proposal reassignment was accepted';
   exception when foreign_key_violation then null;
@@ -66,4 +75,5 @@ end
 $$;
 select 'Researcher allocations, proposal reductions, and transaction links verified' as result;
 select 'Operator reassignment on resubmission verified' as result;
+select 'Assigned researcher cannot be cleared; legacy transactions remain writable' as result;
 rollback;
