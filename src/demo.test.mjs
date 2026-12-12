@@ -100,3 +100,15 @@ test('reserves pending transactions separately and changes remaining only on app
   const rejected = reviewTransaction(submitted, id, 'REJECTED', 'Revisi', 'ketua')
   assert.deepEqual(budgetSummary(row, rejected.transactions), { ceiling: 500000, realized: 0, pending: 0, remaining: 500000 })
 })
+
+test('restores the original RAB split after lowering and restoring the proposal ceiling', () => {
+  const state = seed()
+  const lowered = saveResearcher(state, { ...proposal, total_fund: '60700001' }, proposal.id, 'operator')
+  const lines = proposalBudgetItems(lowered.proposals[0])
+  assert.deepEqual(lines.map(item => item.amount), ['53700000', '7000001'])
+  const restored = saveResearcher(lowered, proposal, proposal.id, 'operator')
+  assert.deepEqual(proposalBudgetItems(restored.proposals[0]).map(item => item.amount), ['65000000', '85000000'])
+  const submitted = saveTransaction(restored, proposal, input, null, 'PENDING')
+  assert.equal(submitted.transactions[0].budget_item_id, lines[0].id)
+  assert.equal(submitted.transactions[0].status, 'PENDING')
+})

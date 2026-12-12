@@ -48,14 +48,39 @@ export function saveResearcher(state, input, editingId, role) {
   const items = previous ? proposalBudgetItems(previous) : [{ id: 1, proposal_id: id, name: 'Anggaran Proposal', amount: String(ceiling) }]
   const { realized, pending } = budgetSummary({ id, total_fund: ceiling }, state.transactions)
   if (ceiling < realized + pending) throw new Error('Pagu tidak boleh kurang dari realisasi dan pengajuan yang menunggu verifikasi.')
-  let delta = ceiling - items.reduce((sum, item) => sum + Number(item.amount), 0)
-  const adjusted = items.map((item, index) => {
-    const change = delta < 0 ? -Math.min(-delta, available(item, state.transactions)) : index === items.length - 1 ? delta : 0
-    delta -= change
-    return { ...item, amount: String(Number(item.amount) + change) }
-  })
+  const adjusted = previous && ceiling !== Number(previous.total_fund)
+    ? resizeBudgetItems(items, state.transactions, ceiling)
+    : items
   const row = { organization_id: organizations[0].id, contract_number: 'DEMO/' + String(id).padStart(3, '0'), type: 'UNCLASSIFIED', ...previous, id, title, researcher_name, total_fund: String(ceiling), budget_items: adjusted }
   return { ...state, lastProposalId: Math.max(state.lastProposalId ?? 0, id), proposals: previous ? state.proposals.map(p => p.id === id ? row : p) : [...state.proposals, row] }
+}
+function resizeBudgetItems(items, transactions, ceiling) {
+  const lines = items.map(item => {
+    const baseline = budgetItems.find(b => b.proposal_id === item.proposal_id && b.id === item.id) ?? item
+    const committed = BigInt(Number(item.amount) - available(item, transactions))
+    return { item, committed, weight: BigInt(baseline.amount), allocation: null }
+  })
+  let remaining = BigInt(ceiling)
+  let totalWeight = lines.reduce((sum, line) => sum + line.weight, 0n)
+  for (;;) {
+    const constrained = lines.filter(line => line.allocation === null && remaining * line.weight < line.committed * totalWeight)
+    if (!constrained.length) break
+    for (const line of constrained) {
+      line.allocation = line.committed
+      remaining -= line.committed
+      totalWeight -= line.weight
+    }
+  }
+  let weight = 0n
+  let distributed = 0n
+  return lines.map(({ item, allocation, weight: lineWeight }) => {
+    if (allocation !== null) return { ...item, amount: String(allocation) }
+    weight += lineWeight
+    const target = remaining * weight / totalWeight
+    const amount = target - distributed
+    distributed = target
+    return { ...item, amount: String(amount) }
+  })
 }
 export function deleteResearcher(state, id, role) {
   if (role !== 'operator') throw new Error('Hanya operator yang dapat mengubah data periset.')
