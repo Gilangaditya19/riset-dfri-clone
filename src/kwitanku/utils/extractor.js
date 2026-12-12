@@ -19,6 +19,12 @@ if (typeof window !== 'undefined') {
   pdfjsLib.GlobalWorkerOptions.workerSrc = '/kwitanku/pdf.worker.min.js';
 }
 
+const TESSERACT_ASSET_PATHS = {
+  workerPath: '/kwitanku/tesseract/worker.min.js',
+  corePath: '/kwitanku/tesseract',
+  langPath: '/kwitanku/tesseract',
+};
+
 export async function extractTextFromPdf(fileOrArrayBuffer, onProgress = () => {}) {
   let arrayBuffer;
   if (fileOrArrayBuffer instanceof ArrayBuffer) {
@@ -50,6 +56,7 @@ export async function extractTextFromPdf(fileOrArrayBuffer, onProgress = () => {
   let ocrFullText = '';
   const { createWorker, PSM } = await import('tesseract.js');
   const worker = await createWorker('ind+eng', 1, {
+    ...TESSERACT_ASSET_PATHS,
     logger: m => {
       if (m.status === 'recognizing text' && m.progress) {
         onProgress(Math.round(m.progress * 100));
@@ -112,6 +119,7 @@ export async function extractTextFromImage(fileOrBlob, onProgress = () => {}, { 
   const image = forInvoice ? await prepareInvoiceImage(fileOrBlob) : fileOrBlob;
   const { createWorker, PSM } = await import('tesseract.js');
   const worker = await createWorker('ind+eng', 1, {
+    ...TESSERACT_ASSET_PATHS,
     logger: m => {
       if (m.status === 'recognizing text' && m.progress) {
         onProgress(Math.round(m.progress * 100));
