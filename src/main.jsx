@@ -514,7 +514,7 @@ function Dashboard({ state }) {
   </DashboardIntro>
     <ResearchBudget state={state} />
     <section className="card"><h2>Kas Umum</h2><TransactionRows rows={state.transactions.filter(t => t.proposal_id === null).slice(0, 5)} /><Link className="text-link" to="/transactions">Lihat Semua Transaksi Kas Umum →</Link></section>
-    {auditProposal && <div className="audit-banner"><Shield size={17} /><div><strong>Catatan Audit</strong><div>Terdapat <b>{auditNoted.length}</b> transaksi dengan catatan dari auditor yang perlu diperhatikan. <Link className="button audit-button" to={transactionLink(auditProposal)}>Lihat Transaksi →</Link></div></div></div>}
+    {auditNoted.length > 0 && <div className="audit-banner"><Shield size={17} /><div><strong>Catatan Audit</strong><div>Terdapat <b>{auditNoted.length}</b> transaksi dengan catatan dari auditor yang perlu diperhatikan. <Link className="button audit-button" to={transactionLink(auditProposal)}>{auditProposal ? 'Lihat Transaksi' : 'Lihat Kas Umum'} →</Link></div></div></div>}
     {state.proposals.map(p => {
       const rows = state.transactions.filter(trx => trx.proposal_id === p.id)
       const total = approvedTotal(rows)
