@@ -4,7 +4,7 @@ import toast from 'react-hot-toast'
 import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LayoutDashboard, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
 import { approvedTotal, available, budgetSummary, canAccessRoute, dateLabel, demoNotices, guide, organizations, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
-import { proposalStatuses } from './dfri-data.mjs'
+import { proposalStatuses, researcherAllowance, researcherBudget } from './dfri-data.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
@@ -314,7 +314,7 @@ function Table({ headers, children }) {
   return <div className="table-scroll"><table><thead><tr>{headers.map((label, i) => <th key={label || i}>{label}</th>)}</tr></thead><tbody>{children}</tbody></table></div>
 }
 function TransactionNumbers({ trx }) {
-  return <><small>No Transaksi: <code>{trx.transaction_number ?? '—'}</code></small><small>No BKU: <code>{trx.bku_number ?? '—'}</code></small></>
+  return <><small>No Transaksi: <code>{trx.transaction_number ?? '—'}</code></small><small>No BKU: <code>{trx.bku_number ?? '—'}</code></small><small>Untuk Periset: {trx.researcherName ?? '—'}</small></>
 }
 function TransactionMetadata({ trx }) {
   return <div><TransactionNumbers trx={trx} /><small>Jenis: {transactionKinds[trx.transaction_kind] ?? 'Kredit'}</small><small>Metode Pengadaan: {trx.procurement_method ?? '—'}</small><small>Pengusul: {trx.proposed_by ?? '—'}</small></div>
@@ -440,6 +440,16 @@ function Researchers({ state, write, saving }) {
   const [editing, setEditing] = useState(null)
   const [error, setError] = useState('')
   const selected = state.researchers.find(p => p.id === editing)
+  const [proposalId, setProposalId] = useState('')
+  const [pagu, setPagu] = useState('')
+  const proposal = state.proposals.find(p => p.id === Number(proposalId))
+  const allowance = proposal && researcherAllowance(proposal, state.researchers, editing)
+  function edit(researcher) {
+    setEditing(researcher?.id ?? null)
+    setProposalId(researcher?.proposal_id ?? '')
+    setPagu(researcher?.pagu ?? '')
+    setError('')
+  }
   const centers = new Map(state.centers.map(center => [center.id, center.name]))
   const proposalOptions = budgetProposalOptions(state.proposals.map(proposal => ({ proposal })))
   const proposals = new Map(proposalOptions.map(({ id, label }) => [id, label]))
@@ -461,11 +471,11 @@ function Researchers({ state, write, saving }) {
           const input = Object.fromEntries(new FormData(form))
           if (await change(api => api.saveResearcher(state, input, editing), 'Data periset disimpan.', true)) {
             form.reset()
-            setEditing(null)
+            edit(null)
           }
         }}>
           <Field label="Nama Periset"><input name="name" defaultValue={selected?.name} required /></Field>
-          <Field label="Proposal"><select name="proposal_id" defaultValue={selected?.proposal_id ?? ''} required>
+          <Field label="Proposal"><select name="proposal_id" value={proposalId} onChange={event => setProposalId(event.target.value)} required>
             <option value="">Pilih Proposal</option>
             {proposalOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </select></Field>
@@ -473,15 +483,16 @@ function Researchers({ state, write, saving }) {
             <option value="">Pilih Pusat Riset</option>
             {state.centers.map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
           </select></Field>
-          <div className="form-actions">{selected && <button type="button" className="button" onClick={() => { setEditing(null); setError('') }}>Batal</button>}<button className="button primary" disabled={saving}><Save size={16} /> Simpan Periset</button></div>
+          <Field label="Pagu Anggaran (Rp)" help={proposal && <>Sisa pagu proposal: {rupiah(allowance)}<br />Sisa setelah alokasi ini: {rupiah(allowance - Number(pagu))}</>}><input name="pagu" type="number" min="0" value={pagu} onChange={event => setPagu(event.target.value)} required /></Field>
+          <div className="form-actions">{selected && <button type="button" className="button" onClick={() => edit(null)}>Batal</button>}<button className="button primary" disabled={saving}><Save size={16} /> Simpan Periset</button></div>
         </form>
       </section>
       <section className="card review-queue">
         <h2>Daftar Periset</h2>
-        <Table headers={['Nama Periset', 'Proposal', 'Pusat Riset', 'Aksi']}>
-          {state.researchers.length ? state.researchers.map(p => <tr key={p.id}><td><strong>{p.name}</strong></td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => { setEditing(p.id); setError('') }}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
-            if (await confirmAction({ title: 'Hapus data periset ini?', detail: p.name, label: 'Hapus', destructive: true }) && await change(api => api.deleteResearcher(state, p.id), 'Data periset dihapus.') && editing === p.id) setEditing(null)
-          }}>Hapus</button></div></td></tr>) : <tr><td colSpan="4" className="empty">Belum ada data periset.</td></tr>}
+        <Table headers={['Nama Periset', 'Proposal', 'Pusat Riset', 'Pagu Anggaran', 'Sisa Pagu', 'Aksi']}>
+          {state.researchers.length ? state.researchers.map(p => <tr key={p.id}><td><strong>{p.name}</strong></td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.pagu)}</td><td>{rupiah(researcherBudget(p, state.transactions).remaining)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => edit(p)}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
+            if (await confirmAction({ title: 'Hapus data periset ini?', detail: p.name, label: 'Hapus', destructive: true }) && await change(api => api.deleteResearcher(state, p.id), 'Data periset dihapus.') && editing === p.id) edit(null)
+          }}>Hapus</button></div></td></tr>) : <tr><td colSpan="6" className="empty">Belum ada data periset.</td></tr>}
         </Table>
       </section>
     </div>
@@ -640,9 +651,12 @@ function TransactionDetail({ proposal, trx }) {
   </>
 }
 function TransactionForm({ proposal: initialProposal, trx, state, write, saving }) {
-  const [data, setData] = useState(() => ({ proposal_id: initialProposal?.id ?? '', transaction_date: new Date().toLocaleDateString('en-CA'), budget_item_id: '', description: '', amount: '', recipient_name: '', spj_link: '', transaction_number: '', transaction_kind: 'KREDIT', proposed_by: '', ...trx, procurement_method: trx?.procurement_method ?? '' }))
+  const [data, setData] = useState(() => ({ researcher_id: '', transaction_date: new Date().toLocaleDateString('en-CA'), budget_item_id: '', description: '', amount: '', recipient_name: '', spj_link: '', transaction_number: '', transaction_kind: 'KREDIT', proposed_by: '', ...trx, procurement_method: trx?.procurement_method ?? '' }))
   const [error, setError] = useState('')
-  const proposal = state.proposals.find(p => p.id === Number(data.proposal_id))
+  const researcher = state.researchers.find(p => p.id === Number(data.researcher_id))
+  const proposal = state.proposals.find(p => p.id === (trx?.proposal_id ?? researcher?.proposal_id)) ?? initialProposal
+  const proposalLabels = new Map(budgetProposalOptions(state.proposals.map(proposal => ({ proposal }))).map(({ id, label }) => [id, label]))
+  const pagu = researcher && researcherBudget(researcher, state.transactions)
   const items = proposal ? proposalBudgetItems(proposal) : []
   const debit = isDebit(data)
   const balance = !debit && proposal && budgetSummary(proposal, state.transactions, trx?.id)
@@ -654,7 +668,7 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
     const status = e.nativeEvent.submitter?.value || (trx?.status === 'REJECTED' ? 'PENDING' : trx?.status || 'DRAFT')
     setError('')
     try {
-      await write(api => api.saveTransaction(state, proposal, data, trx?.id, status))
+      await write(api => api.saveTransaction(state, data, trx?.id, status))
       toast.success(status === 'PENDING' ? 'Transaksi diajukan.' : 'Draf transaksi disimpan.')
       go(transactionLink(proposal))
     } catch (err) { setError(err.message); toast.error(err.message) }
@@ -668,13 +682,13 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
         <Field label="Jenis Transaksi"><select name="transaction_kind" value={data.transaction_kind} onChange={update}>{Object.entries(transactionKinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <Field label="Pengusul"><input name="proposed_by" value={data.proposed_by} onChange={update} required /></Field>
         {!debit && <Field label="Metode Pengadaan"><select name="procurement_method" value={data.procurement_method} onChange={update} required><option value="">Pilih metode pengadaan</option>{procurementMethods.map(method => <option key={method}>{method}</option>)}</select></Field>}
-        <Field label="Untuk periset" help={balance ? 'Tersedia setelah dikurangi pengajuan yang menunggu verifikasi: ' + rupiah(balance.remaining - balance.pending) : undefined}><select name="proposal_id" value={data.proposal_id} required disabled={!!trx} onChange={e => setData({ ...data, proposal_id: e.target.value, budget_item_id: '' })}>
-          <option value="">Pilih periset dan proposal</option>
-          {state.proposals.map(p => <option key={p.id} value={p.id}>{p.researcher_name} · {p.title} · Sisa {rupiah(budgetSummary(p, state.transactions).remaining)}</option>)}
+        <Field label="Untuk Periset" help={pagu && <>Pagu Periset: {rupiah(researcher.pagu)}<br />Sisa Pagu: {rupiah(pagu.remaining)}<br />Menunggu Verifikasi: {rupiah(pagu.pending)}</>}><select name="researcher_id" value={data.researcher_id ?? ''} required disabled={!!trx} onChange={e => setData({ ...data, researcher_id: e.target.value, budget_item_id: '' })}>
+          <option value="">{trx ? '—' : 'Pilih periset dan proposal'}</option>
+          {state.researchers.map(p => <option key={p.id} value={p.id}>{p.name} · {proposalLabels.get(p.proposal_id)}</option>)}
         </select></Field>
-        {!state.proposals.length && <p>Belum ada proposal. <Link className="text-link" to="/proposals">Buka Daftar Proposal</Link></p>}
+        {!state.researchers.length && <p>Belum ada periset. <Link className="text-link" to="/periset">Buka Data Periset</Link></p>}
         <Field label="Tanggal Transaksi"><input name="transaction_date" type="date" value={data.transaction_date} onChange={update} required /></Field>
-        {!debit && <Field label="Pos Anggaran Proposal (RAB)"><select name="budget_item_id" value={data.budget_item_id ?? ''} onChange={update} required><option value="">Pilih Item Anggaran</option>{items.map(b => <option value={b.id} key={b.id}>{b.name} — Sisa {rupiah(available(b, state.transactions, trx?.id))}</option>)}</select></Field>}
+        {!debit && <Field label="Pos Anggaran Proposal (RAB)" help={balance ? 'Sisa anggaran proposal setelah dikurangi pengajuan yang menunggu verifikasi: ' + rupiah(balance.remaining - balance.pending) : undefined}><select name="budget_item_id" value={data.budget_item_id ?? ''} onChange={update} required><option value="">Pilih Item Anggaran</option>{items.map(b => <option value={b.id} key={b.id}>{b.name} — Sisa {rupiah(available(b, state.transactions, trx?.id))}</option>)}</select></Field>}
         <Field label="Uraian Pengeluaran"><input name="description" value={data.description} onChange={update} placeholder="Contoh: Pembelian bahan kimia X untuk penelitian" required /></Field>
         <Field label="Nominal (Rp)"><input name="amount" type="number" min="1" value={data.amount} onChange={update} placeholder="0" required /></Field>
         <Field label="Link Bukti SPJ (Opsional)" help="URL ke Google Drive atau penyimpanan cloud lainnya."><input type="url" name="spj_link" value={data.spj_link} onChange={update} placeholder="https://" /></Field>
