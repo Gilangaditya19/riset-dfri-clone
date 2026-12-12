@@ -43,6 +43,47 @@ begin
   if not found then raise exception 'Legacy transaction could not be edited'; end if;
 end
 $$;
+do $$
+declare
+  proposal bigint := (select id from public.periset where title='Pagu 1');
+  limited bigint := (select id from public.researchers where name='QA B');
+  other bigint := (select id from public.researchers where name='QA A');
+begin
+  begin
+    insert into public.transactions(periset_id,researcher_id,budget_item_id,amount,description,transaction_date,recipient_name,status,transaction_number,transaction_kind,procurement_method,proposed_by)
+    values (proposal,limited,1,51,'QA','2099-10-02','QA','PENDING','QA-OVER','KREDIT','E-COM','QA');
+    raise exception 'Transaction above researcher pagu was accepted';
+  exception when check_violation then null;
+  end;
+  insert into public.transactions(periset_id,researcher_id,budget_item_id,amount,description,transaction_date,recipient_name,status,transaction_number,transaction_kind,procurement_method,proposed_by)
+  values (proposal,limited,1,40,'QA','2099-10-02','QA','PENDING','QA-PAGU-1','KREDIT','E-COM','QA');
+  begin
+    insert into public.transactions(periset_id,researcher_id,budget_item_id,amount,description,transaction_date,recipient_name,status,transaction_number,transaction_kind,procurement_method,proposed_by)
+    values (proposal,limited,1,11,'QA','2099-10-02','QA','PENDING','QA-PAGU-2','KREDIT','E-COM','QA');
+    raise exception 'Pending spending was not counted against researcher pagu';
+  exception when check_violation then null;
+  end;
+  begin
+    update public.transactions set amount=51 where transaction_number='QA-PAGU-1';
+    raise exception 'Amount increase above researcher pagu was accepted';
+  exception when check_violation then null;
+  end;
+  insert into public.transactions(periset_id,researcher_id,budget_item_id,amount,description,transaction_date,recipient_name,status,transaction_number,transaction_kind,procurement_method,proposed_by)
+  values (proposal,other,1,20,'QA','2099-10-02','QA','DRAFT','QA-PAGU-3','KREDIT','E-COM','QA');
+  begin
+    update public.transactions set researcher_id=limited,status='PENDING' where transaction_number='QA-PAGU-3';
+    raise exception 'Reassignment above researcher pagu was accepted';
+  exception when check_violation then null;
+  end;
+  begin
+    update public.researchers set pagu=39 where id=limited;
+    raise exception 'Researcher pagu was lowered below committed spending';
+  exception when check_violation then null;
+  end;
+  update public.researchers set pagu=40 where id=limited;
+  if not found then raise exception 'Researcher pagu could not be lowered to committed spending'; end if;
+end
+$$;
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
 update public.transactions set status='REJECTED',reviewer_note='QA' where transaction_number='QA-LINKED';
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
@@ -79,6 +120,7 @@ begin
 end
 $$;
 select 'Researcher allocations, proposal reductions, and transaction links verified' as result;
+select 'Researcher pagu enforced on insert, amount change, reassignment, and pagu reduction' as result;
 select 'Operator reassignment on resubmission verified' as result;
 select 'Assigned researcher cannot be cleared; legacy transactions remain writable' as result;
 rollback;
