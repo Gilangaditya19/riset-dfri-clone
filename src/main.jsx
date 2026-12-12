@@ -7,6 +7,8 @@ import '@fontsource-variable/instrument-sans'
 import './style.css'
 
 const Kwitanku = lazy(() => import('./kwitanku/Workspace.jsx'))
+const organizationName = 'Organisasi Riset Penerbangan dan Antariksa'
+const portalName = 'Pendanaan Riset ' + organizationName
 
 const proposalLink = p => '/proposals/' + p.id
 const transactionLink = p => proposalLink(p) + '/transactions'
@@ -138,7 +140,7 @@ function Workspace({ api, user }) {
       page = trx ? <TransactionDetail proposal={proposal} trx={trx} /> : <Transactions proposal={proposal} {...props} />
     }
   }
-  document.title = heading + ' - Pendanaan Riset DFRI Demo'
+  document.title = heading + ' — ' + portalName
   return <Shell path={path} heading={heading} {...props}>{page || <><h1>{heading}</h1><Link to="/dashboard">Kembali ke Dashboard</Link></>}</Shell>
 }
 
@@ -152,14 +154,14 @@ function SiteFrame({ brandPath, navigation, account, children }) {
           menu.querySelector('summary').focus()
         }
       }}>
-        <Link to={brandPath} className="site-brand"><img src="/kwitanku/brin_logo_official.svg" alt="BRIN" /><span>Pendanaan Riset <strong>DFRI</strong></span></Link>
+        <Link to={brandPath} className="site-brand" aria-label={portalName}><img src="/kwitanku/brin_logo_official.svg" alt="" /><span>Pendanaan Riset <strong>{organizationName}</strong></span></Link>
         {navigation}
-        <div className="site-account">{account || <span className="demo-label">Demo lokal</span>}</div>
+        {account && <div className="site-account">{account}</div>}
       </header>
     </div>
     {children}
     <footer className="site-footer">
-      <h2>Organisasi Riset Penerbangan dan Antariksa</h2>
+      <h2>{portalName}</h2>
       <p>Badan Riset dan Inovasi Nasional</p>
     </footer>
   </div>
@@ -167,12 +169,24 @@ function SiteFrame({ brandPath, navigation, account, children }) {
 function Login({ signin }) {
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
-  useEffect(() => { if (location.pathname !== '/login') go('/login', true) }, [])
+  useEffect(() => {
+    document.title = portalName
+    if (location.pathname !== '/login') go('/login', true)
+  }, [])
   return <SiteFrame brandPath="/login">
     <main className="login-page">
-    <section className="login-intro"><p className="eyebrow">Ruang kerja operator</p><h2>Portal Pendanaan Riset</h2><p>Kelola proposal, pantau anggaran, dan siapkan kwitansi dalam satu ruang kerja.</p></section>
+    <section className="login-intro">
+      <p className="eyebrow">Badan Riset dan Inovasi Nasional</p>
+      <h2>Pendanaan Riset <span>{organizationName}</span></h2>
+      <p>Kelola proposal, pantau anggaran, dan siapkan kwitansi dalam satu ruang kerja.</p>
+      <ul className="login-capabilities" aria-label="Fitur portal">
+        <li><ClipboardList size={16} aria-hidden="true" /> Proposal</li>
+        <li><Wallet size={16} aria-hidden="true" /> Anggaran</li>
+        <li><CheckCircle2 size={16} aria-hidden="true" /> Verifikasi</li>
+      </ul>
+    </section>
     <section className="login-card">
-    <p className="eyebrow">Akses operator</p><h1>Masuk ke akun demo</h1><p>Gunakan akun di bawah untuk mencoba portal ini.</p>
+    <p className="eyebrow">Akses ruang kerja</p><h1>Masuk ke akun demo</h1><p>Gunakan akun di bawah untuk mencoba portal ini.</p>
     <div className="notice demo-accounts"><strong>Data fiktif bersama</strong><p>Gunakan akun demo, bukan kredensial BRIN.</p><div>{[['Operator', credentials], ['Ketua Divisi', divisionHead]].map(([label, account]) => <div key={label}><strong>{label}</strong><code>{account.email}</code><code>{account.password}</code></div>)}</div></div>
     <form onSubmit={async e => {
       e.preventDefault()

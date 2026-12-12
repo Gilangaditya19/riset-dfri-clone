@@ -1,4 +1,4 @@
-# Pendanaan Riset DFRI — frontend sitemap
+# Pendanaan Riset Organisasi Riset Penerbangan dan Antariksa — frontend sitemap
 
 The production Vite entry `assets/app-GEdqShpa.js` maps **41** `./pages/**/*.tsx` modules to hashed chunks. The tables identify all 41 resolver entries, including one modal used as a child component. Component names below omit `.tsx`. Paths are taken from bundled Wayfinder definitions or first-party links, breadcrumbs, and submit handlers. They describe the client contract, not proof that a Laravel route is registered or available to a particular role. No live write operations were made.
 

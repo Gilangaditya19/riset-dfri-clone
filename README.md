@@ -1,4 +1,4 @@
-# Pendanaan Riset DFRI — operator and verification demo
+# Pendanaan Riset Organisasi Riset Penerbangan dan Antariksa
 
 A standalone React/Vite recreation with fictional data. It does not connect to BRIN. Do not enter production credentials or sensitive information.
 
