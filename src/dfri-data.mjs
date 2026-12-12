@@ -4,8 +4,7 @@ export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Se
 
 function mapProposal(row, linkedCenters) {
   const pusat_riset_id = row.pusat_riset_id == null ? null : Number(row.pusat_riset_id)
-  const centerIds = new Set(linkedCenters)
-  if (pusat_riset_id !== null) centerIds.add(pusat_riset_id)
+  const centerIds = linkedCenters ?? (pusat_riset_id === null ? [] : [pusat_riset_id])
   return { ...row, id: Number(row.id), organization_id: organizations[0].id,
     pusat_riset_id, centerIds: [...centerIds], total_fund: String(row.total_fund),
     budget_items: row.budget_items.map(item => ({ id: Number(item.id), proposal_id: Number(row.id), name: item.name, amount: String(item.amount) })) }
@@ -71,9 +70,8 @@ export function createDfriData(client) {
         pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) }))
       const proposalCenters = new Map()
       for (const row of researchers) {
-        if (row.pusat_riset_id === null) continue
         if (!proposalCenters.has(row.proposal_id)) proposalCenters.set(row.proposal_id, new Set())
-        proposalCenters.get(row.proposal_id).add(row.pusat_riset_id)
+        if (row.pusat_riset_id !== null) proposalCenters.get(row.proposal_id).add(row.pusat_riset_id)
       }
       return { role: profile.role === 'ketua_divisi' ? 'ketua' : 'operator',
         auth: { user: { id: user.id, email: user.email, name: profile.display_name, organization: organizations[0] } },
@@ -159,7 +157,7 @@ export function createDfriData(client) {
     async deleteCenter(state, id) {
       requireOperator(state)
       const message = 'Pusat riset masih digunakan oleh periset atau proposal dan tidak dapat dihapus.'
-      if (state.researchers.some(row => row.pusat_riset_id === id) || state.proposals.some(row => row.pusat_riset_id === id)) throw new Error(message)
+      if (state.researchers.some(row => row.pusat_riset_id === id) || state.proposals.some(row => row.centerIds.includes(id))) throw new Error(message)
       try {
         await requireChanged(client.from('pusat_riset').delete().eq('id', id))
       } catch (error) {

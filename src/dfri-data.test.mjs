@@ -195,9 +195,9 @@ test('rejects stale researcher edits after a center assignment changes', async (
   }
 })
 
-test('combines legacy and linked centers without duplicates and protects proposals and centers in use', async () => {
+test('deduplicates linked centers and protects proposals and centers in use', async () => {
   const state = await createDfriData(fakeClient({ profiles, periset, transactions: [],
-    researchers: [...researchers, { ...researchers[0], id: '4', pusat_riset_id: '6' }],
+    researchers: [...researchers, { ...researchers[0], id: '4', pusat_riset_id: '6' }, { ...researchers[0], id: '5' }],
   }).client).load(operator)
   assert.deepEqual(state.proposals[0].centerIds, [5, 6])
   assert.equal(state.proposals[0].researcher_name, 'Periset Fiktif')
@@ -212,6 +212,20 @@ test('combines legacy and linked centers without duplicates and protects proposa
   await api.deleteResearcher(state, 2)
   assert.equal(writer.calls[0].table, 'researchers')
   assert.equal(writer.calls[0].delete, true)
+})
+
+test('uses the legacy center only when there are no linked researchers', async () => {
+  const writer = fakeClient({ pusat_riset: { id: 5 } })
+  const api = createDfriData(writer.client)
+  for (const linkedCenter of [6, null, undefined]) {
+    const state = await createDfriData(fakeClient({ profiles, periset, transactions: [],
+      researchers: linkedCenter === undefined ? [] : [{ ...researchers[0], pusat_riset_id: linkedCenter }],
+    }).client).load(operator)
+    assert.deepEqual(state.proposals[0].centerIds, linkedCenter === null ? [] : [linkedCenter ?? 5])
+    if (linkedCenter === undefined) await assert.rejects(api.deleteCenter(state, 5), /masih digunakan/)
+    else await api.deleteCenter(state, 5)
+  }
+  assert.equal(writer.calls.length, 2)
 })
 
 test('manages centers and reports in-use and duplicate constraints clearly', async () => {
