@@ -224,17 +224,8 @@ form{display:grid;gap:15px}
 .login-card{min-width:0;background:var(--bg);border:1px solid var(--border);box-shadow:0 1px 3px #16294f15;border-radius:22px;padding:clamp(20px,2.65vw,34px)}
 .login-card .eyebrow,.login-intro .eyebrow{font-size:13px;letter-spacing:.025em}
 .login-card .eyebrow{color:var(--maroon)}.login-card h1{font-size:clamp(22px,1.9vw,25px);margin:5px 0 0}
-.login-card form{gap:14px}
-.demo-accounts{margin:24px 0;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:clamp(10px,1.35vw,17px)}
-.demo-accounts-heading,.login-field-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}
-.demo-accounts-heading p{font-size:13px}
-.demo-accounts-heading>span{background:var(--selected);color:var(--fg);border-radius:999px;font-size:12px;padding:3px 8px;white-space:nowrap}
-.demo-account-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
-.demo-account-options button{display:grid;gap:3px;min-width:0;text-align:left;padding:clamp(7px,1vw,13px);background:var(--bg);border:1px solid var(--border);border-radius:12px}
-.demo-account-options button:hover:not(:disabled){border-color:var(--button);background:var(--selected)}
-.demo-account-options strong{display:flex;align-items:center;justify-content:space-between;gap:4px}
-.demo-account-options code{font-size:clamp(10px,1vw,13px);overflow-wrap:anywhere}
-.demo-account-options code:last-child{font-size:11px;color:var(--muted)}
+.login-card form{gap:14px;margin-top:24px}
+.login-field-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .login-input{display:flex;align-items:center;gap:9px;padding-left:12px;min-height:44px;border:1px solid var(--border);border-radius:11px;color:var(--muted)}
 .login-input>svg{flex:none}
 .login-input input:not([type=checkbox]){flex:1;width:0;min-height:42px;border:0;background:transparent;box-shadow:none;padding:7px 5px;color:var(--fg)}
