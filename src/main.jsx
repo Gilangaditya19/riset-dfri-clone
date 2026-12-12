@@ -1,12 +1,19 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import toast from 'react-hot-toast'
 import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, FileSpreadsheet, FileText, History, LayoutDashboard, LogIn, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
 import { approvedTotal, available, budgetSummary, canAccessRoute, credentials, dateLabel, demoNotices, divisionHead, guide, organizations, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
 import { proposalStatuses } from './dfri-data.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
-import '@fontsource-variable/instrument-sans'
+import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
+import '@fontsource/andika/400.css'
+import '@fontsource/andika/700.css'
+import '@fontsource/trirong/400.css'
+import '@fontsource/trirong/600.css'
+import '@fontsource/trirong/700.css'
+import '@fontsource-variable/source-code-pro'
 import './style.css'
 
 const Kwitanku = lazy(() => import('./kwitanku/Workspace.jsx'))
@@ -285,21 +292,20 @@ function ReviewDashboard({ state }) {
   </>
 }
 function ReviewDetail({ proposal, trx, state, write, saving }) {
-  const dialog = useRef(null)
-  const rejectionSnapshot = useRef(null)
-  const [error, setError] = useState('')
-  const [rejectError, setRejectError] = useState('')
-  const [notice, setNotice] = useState('')
-  async function decide(status, note = '') {
+  const confirmAction = useActionConfirmation()
+  const rejectionNote = useRef('')
+  async function decide(status) {
+    const rejecting = status === 'REJECTED'
+    const confirmed = await confirmAction(rejecting
+      ? { title: 'Tolak pengajuan ini?', detail: 'Catatan ini akan ditampilkan kepada operator agar pengajuan dapat diperbaiki.', label: 'Tolak Pengajuan', destructive: true, noteLabel: 'Catatan penolakan', initialNote: rejectionNote.current }
+      : { title: 'Setujui pengajuan ini?', detail: trx.description, label: 'Setujui Pengajuan' })
+    if (!confirmed) return
+    if (rejecting) rejectionNote.current = confirmed.note
     try {
-      await write(api => api.reviewTransaction(status === 'REJECTED' ? rejectionSnapshot.current : state, trx.id, status, note))
-      setError('')
-      dialog.current?.close()
-      setNotice(status === 'APPROVED' ? 'Pengajuan disetujui.' : 'Pengajuan ditolak.')
-    } catch (err) {
-      if (status === 'REJECTED') setRejectError(err.message)
-      else setError(err.message)
-    }
+      await write(api => api.reviewTransaction(state, trx.id, status, confirmed.note))
+      if (rejecting) rejectionNote.current = ''
+      toast.success(rejecting ? 'Pengajuan ditolak.' : 'Pengajuan disetujui.')
+    } catch (err) { toast.error(err.message) }
   }
   const proofUrl = /^https?:\/\//i.test(trx.spj_link) ? trx.spj_link : null
   return <>
@@ -308,19 +314,8 @@ function ReviewDetail({ proposal, trx, state, write, saving }) {
       <div className="card-title"><h2>{trx.description}</h2><Status value={trx.status} /></div>
       <dl className="proposal-summary"><div><dt>Tanggal Transaksi</dt><dd>{dateLabel(trx.transaction_date)}</dd></div><div><dt>Nominal</dt><dd>{rupiah(trx.amount)}</dd></div><div><dt>Pos Anggaran</dt><dd>{proposalBudgetItems(proposal).find(b => b.id === trx.budget_item_id)?.name}</dd></div><div><dt>Penerima</dt><dd>{trx.recipient_name}</dd></div><div><dt>Bukti SPJ</dt><dd>{proofUrl ? <a className="text-link" href={proofUrl} target="_blank" rel="noreferrer">Buka bukti SPJ</a> : 'Tidak ada tautan'}</dd></div></dl>
       <ReviewNote review={trx.review} />
-      {notice && <p role="status">{notice}</p>}
-      {error && <p role="alert" className="error">{error}</p>}
-      {trx.status === 'PENDING' && <div className="form-actions"><button type="button" className="button danger-text" disabled={saving} onClick={() => { setRejectError(''); rejectionSnapshot.current = state; dialog.current.showModal() }}>Tolak Pengajuan</button><button type="button" className="button primary" disabled={saving} onClick={() => decide('APPROVED')}><CheckCircle2 size={16} /> Setujui Pengajuan</button></div>}
+      {trx.status === 'PENDING' && <div className="form-actions"><button type="button" className="button danger-text" disabled={saving} onClick={() => decide('REJECTED')}>Tolak Pengajuan</button><button type="button" className="button primary" disabled={saving} onClick={() => decide('APPROVED')}><CheckCircle2 size={16} /> Setujui Pengajuan</button></div>}
     </section>
-    <dialog className="review-dialog" ref={dialog} aria-labelledby="reject-title">
-      <h2 id="reject-title">Tolak Pengajuan</h2>
-      <p>Catatan ini akan ditampilkan kepada operator agar pengajuan dapat diperbaiki.</p>
-      <form onSubmit={event => { event.preventDefault(); decide('REJECTED', new FormData(event.currentTarget).get('note')) }}>
-        <Field label="Catatan penolakan"><textarea name="note" rows={4} required /></Field>
-        {rejectError && <p role="alert" className="error">{rejectError}</p>}
-        <div className="form-actions"><button type="button" className="button" onClick={() => dialog.current.close()}>Batal</button><button className="button danger" disabled={saving}>Tolak Pengajuan</button></div>
-      </form>
-    </dialog>
   </>
 }
 function ResearchBudget({ state }) {
@@ -344,18 +339,18 @@ function ResearchBudget({ state }) {
   </>
 }
 function Researchers({ state, write, saving }) {
+  const confirmAction = useActionConfirmation()
   const [editing, setEditing] = useState(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const selected = state.proposals.find(p => p.id === editing)
-  async function change(action, success) {
-    try { await write(action); setError(''); setNotice(success); return true }
-    catch (err) { setNotice(''); setError(err.message); return false }
+  async function change(action, success, form = false) {
+    setError('')
+    try { await write(action); toast.success(success); return true }
+    catch (err) { if (form) setError(err.message); toast.error(err.message); return false }
   }
   return <>
     <PageHeading title="Data Periset" subtitle="Kelola periset, proposal, dan pagu anggaran yang digunakan saat menambah transaksi." />
     {error && <p className="error" role="alert">{error}</p>}
-    {notice && <p className="notice" role="status">{notice}</p>}
     <div className="researchers-layout">
       <section className="card review-queue">
         <h2>{selected ? 'Edit Periset' : 'Tambah Periset'}</h2>
@@ -363,7 +358,7 @@ function Researchers({ state, write, saving }) {
           event.preventDefault()
           const form = event.currentTarget
           const input = Object.fromEntries(new FormData(form))
-          if (await change(api => api.saveResearcher(state, input, editing), 'Data periset disimpan.')) {
+          if (await change(api => api.saveResearcher(state, input, editing), 'Data periset disimpan.', true)) {
             form.reset()
             setEditing(null)
           }
@@ -377,8 +372,8 @@ function Researchers({ state, write, saving }) {
       <section className="card review-queue">
         <div><h2>Daftar Periset</h2><p>Data yang sudah terhubung ke transaksi tidak dapat dihapus.</p></div>
         <Table headers={['Periset / Proposal', 'Pagu Anggaran', 'Aksi']}>
-          {state.proposals.length ? state.proposals.map(p => <tr key={p.id}><td><Link to={proposalLink(p)}><strong>{p.researcher_name}</strong><small>{p.title}</small></Link></td><td>{rupiah(p.total_fund)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => { setEditing(p.id); setError(''); setNotice('') }}>Edit</button><button className="button danger-text" disabled={saving || state.transactions.some(t => t.proposal_id === p.id)} onClick={async () => {
-            if (confirm('Hapus data periset ini?') && await change(api => api.deleteResearcher(state, p.id), 'Data periset dihapus.') && editing === p.id) setEditing(null)
+          {state.proposals.length ? state.proposals.map(p => <tr key={p.id}><td><Link to={proposalLink(p)}><strong>{p.researcher_name}</strong><small>{p.title}</small></Link></td><td>{rupiah(p.total_fund)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => { setEditing(p.id); setError('') }}>Edit</button><button className="button danger-text" disabled={saving || state.transactions.some(t => t.proposal_id === p.id)} onClick={async () => {
+            if (await confirmAction({ title: 'Hapus data periset ini?', detail: p.researcher_name, label: 'Hapus', destructive: true }) && await change(api => api.deleteResearcher(state, p.id), 'Data periset dihapus.') && editing === p.id) setEditing(null)
           }}>Hapus</button></div></td></tr>) : <tr><td colSpan="3" className="empty">Belum ada data periset.</td></tr>}
         </Table>
       </section>
@@ -434,32 +429,30 @@ function ProposalEditor({ proposal, centers, center, onCenter, onSave, onCancel,
   </section>
 }
 function ProposalList({ state, write, saving, role }) {
+  const confirmAction = useActionConfirmation()
   const [search, setSearch] = useState('')
   const [type, setType] = useState('')
   const [centerFilter, setCenterFilter] = useState('')
   const [editing, setEditing] = useState(null)
   const [selectedCenter, setSelectedCenter] = useState('')
   const [centerEditor, setCenterEditor] = useState(null)
-  const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const operator = role === 'operator'
   const centers = new Map(state.centers.map(c => [c.id, c.name]))
   const rows = state.proposals.filter(p => [p.title,p.researcher_name,p.contract_number,centers.get(p.pusat_riset_id)].join(' ').toLowerCase().includes(search.toLowerCase()) && (!type || type === p.type) && (!centerFilter || Number(centerFilter) === p.pusat_riset_id))
-  async function change(action, message) {
+  async function change(action, message, form = false) {
     setError('')
-    setNotice('')
     try {
       let result
       await write(async api => { result = await action(api) })
-      setNotice(message)
+      toast.success(message)
       return { result }
-    } catch (err) { setError(err.message); return null }
+    } catch (err) { if (form) setError(err.message); toast.error(err.message); return null }
   }
   function edit(proposal) {
     setEditing(proposal?.id ?? 'new')
     setSelectedCenter(String(proposal?.pusat_riset_id ?? ''))
     setError('')
-    setNotice('')
   }
   function exportList() {
     const csvCell = value => '"' + String(value).replace(/^[\s]*[=+@-]/, match => "'" + match).replaceAll('"', '""') + '"'
@@ -470,16 +463,15 @@ function ProposalList({ state, write, saving, role }) {
   }
   return <><PageHeading title="Daftar Proposal Riset" subtitle={'Total ' + rows.length + ' proposal ditemukan.'}><div className="actions">{operator && <button className="button primary" onClick={() => edit()}><Plus size={16} /> Tambah Proposal</button>}<button className="button" onClick={exportList}><FileSpreadsheet size={15} /> Export CSV</button></div></PageHeading>
     {error && <p className="error" role="alert">{error}</p>}
-    {notice && <p className="notice" role="status">{notice}</p>}
     {operator && editing !== null && <div className="proposal-management">
       <ProposalEditor key={editing} proposal={state.proposals.find(p => p.id === editing)} centers={state.centers} center={selectedCenter} onCenter={setSelectedCenter} saving={saving} onCancel={() => { setEditing(null); setCenterEditor(null) }} onSave={async input => {
-        if (await change(api => api.saveProposal(state, input, editing === 'new' ? null : editing), 'Proposal disimpan.')) { setEditing(null); setCenterEditor(null) }
+        if (await change(api => api.saveProposal(state, input, editing === 'new' ? null : editing), 'Proposal disimpan.', true)) { setEditing(null); setCenterEditor(null) }
       }} />
       <button className="button" type="button" onClick={() => setCenterEditor('new')}><Plus size={16} /> Tambah Pusat Riset</button>
       {centerEditor === 'new' && <form className="card" key="inline-center" onSubmit={async e => {
         e.preventDefault()
         const name = new FormData(e.currentTarget).get('center_name')
-        const saved = await change(api => api.saveCenter(state, name), 'Pusat riset disimpan.')
+        const saved = await change(api => api.saveCenter(state, name), 'Pusat riset disimpan.', true)
         if (saved) { setSelectedCenter(String(saved.result)); setCenterEditor(null) }
       }}><Field label="Nama Pusat Riset Baru"><input name="center_name" required maxLength={120} /></Field><div className="form-actions"><button className="button primary" disabled={saving}>Simpan Pusat Riset</button></div></form>}
     </div>}
@@ -492,13 +484,13 @@ function ProposalList({ state, write, saving, role }) {
       const submissions = state.transactions.filter(t => t.proposal_id === p.id && t.status !== 'DRAFT')
       const total = approvedTotal(submissions)
       return <tr key={p.id}><td><Link to={proposalLink(p)}><strong>{p.title}</strong></Link><small><code>{p.contract_number}</code></small><small>{[p.scheme, p.period].filter(Boolean).join(' · ')}</small></td><td>{p.researcher_name}<small>{centers.get(p.pusat_riset_id) ?? 'Belum ditentukan'}</small></td><td><span className="status">{types[p.type]}</span><small>{proposalStatuses[p.proposal_status]}</small></td><td><code>{rupiah(p.total_fund)}</code></td><td className="list-progress">{Math.round(total * 100 / p.total_fund)}% <progress value={total} max={p.total_fund} /><small><code>{rupiah(total)}</code></small></td><td>{submissions.length ? <ul className="review-list">{submissions.map(trx => <li key={trx.id}><Link to={operator ? transactionLink(p) + '/' + trx.id : '/verifikasi/' + trx.id}>{trx.description}</Link> <Status value={trx.status} /><ReviewNote review={trx.review} /></li>)}</ul> : '—'}</td><td><div className="actions"><Link className="icon details-link" to={proposalLink(p)} aria-label="Lihat Detail Proposal"><FileText size={16} /></Link>{operator && <><button className="button" onClick={() => edit(p)}>Edit Proposal</button><button className="button danger-text" disabled={saving} onClick={async () => {
-        if (confirm('Hapus proposal ini?') && await change(api => api.deleteProposal(state, p.id), 'Proposal dihapus.') && editing === p.id) setEditing(null)
+        if (await confirmAction({ title: 'Hapus proposal ini?', detail: p.title, label: 'Hapus', destructive: true }) && await change(api => api.deleteProposal(state, p.id), 'Proposal dihapus.') && editing === p.id) setEditing(null)
       }}>Hapus Proposal</button></>}</div></td></tr>
     }) : <tr><td colSpan="7" className="empty">Tidak ada data proposal yang cocok.</td></tr>}</Table>
     <div className="pagination"><button className="button" disabled aria-label="Halaman sebelumnya"><ChevronLeft size={15} /></button><span className="button primary" aria-current="page">1</span><button className="button" disabled aria-label="Halaman berikutnya"><ChevronRight size={15} /></button></div></section>
     {operator && <section className="card proposal-management"><h2>Kelola Pusat Riset</h2>
       <Table headers={['Pusat Riset', 'Aksi']}>{state.centers.map(c => <tr key={c.id}><td>{c.name}</td><td><div className="actions"><button className="button" onClick={() => setCenterEditor(c.id)}>Edit Pusat Riset</button><button className="button danger-text" disabled={saving} onClick={async () => {
-        if (confirm('Hapus pusat riset ini?') && await change(api => api.deleteCenter(state, c.id), 'Pusat riset dihapus.')) {
+        if (await confirmAction({ title: 'Hapus pusat riset ini?', detail: c.name, label: 'Hapus', destructive: true }) && await change(api => api.deleteCenter(state, c.id), 'Pusat riset dihapus.')) {
           if (centerFilter === String(c.id)) setCenterFilter('')
           if (selectedCenter === String(c.id)) setSelectedCenter('')
           if (centerEditor === c.id) setCenterEditor(null)
@@ -507,7 +499,7 @@ function ProposalList({ state, write, saving, role }) {
       {typeof centerEditor === 'number' && <form key={centerEditor} onSubmit={async e => {
         e.preventDefault()
         const name = new FormData(e.currentTarget).get('center_name')
-        if (await change(api => api.saveCenter(state, name, centerEditor), 'Pusat riset disimpan.')) setCenterEditor(null)
+        if (await change(api => api.saveCenter(state, name, centerEditor), 'Pusat riset disimpan.', true)) setCenterEditor(null)
       }}><Field label="Nama Pusat Riset"><input name="center_name" required maxLength={120} defaultValue={centers.get(centerEditor)} /></Field><div className="form-actions"><button type="button" className="button" onClick={() => setCenterEditor(null)}>Batal</button><button className="button primary" disabled={saving}>Simpan Pusat Riset</button></div></form>}
     </section>}
   </>
@@ -531,18 +523,16 @@ function ProposalDetails({ proposal: p, state }) {
   </>
 }
 function Transactions({ proposal, state, write, saving }) {
+  const confirmAction = useActionConfirmation()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
-  const [error, setError] = useState('')
   const rows = state.transactions.filter(t => t.proposal_id === proposal.id && (!status || t.status === status) && t.description.toLowerCase().includes(search.toLowerCase()))
   return <><PageHeading title="Transaksi" subtitle={proposal.researcher_name + ' · ' + proposal.title}><Link className="button primary" to={transactionLink(proposal) + '/create'}><Plus size={16} /> Tambah Transaksi</Link></PageHeading>
     <div className="filters"><input aria-label="Cari transaksi" placeholder="Cari transaksi..." value={search} onChange={e => setSearch(e.target.value)} /><select aria-label="Status" value={status} onChange={e => setStatus(e.target.value)}><option value="">Semua Status</option>{Object.entries(labels).map(([k,v]) => <option value={k} key={k}>{v}</option>)}</select></div>
-    {error && <p className="error" role="alert">{error}</p>}
     <TransactionRows rows={rows} proposal={proposal} manage={t => t.status !== 'APPROVED' && <div className="actions"><Link className="button" to={transactionLink(proposal) + '/' + t.id + '/edit'}>Edit</Link><button className="button danger-text" disabled={saving} onClick={async () => {
-      if (!confirm('Hapus transaksi ini?')) return
-      setError('')
-      try { await write(api => api.deleteTransaction(t.id)) }
-      catch (err) { setError(err.message) }
+      if (!await confirmAction({ title: 'Hapus transaksi ini?', detail: t.description, label: 'Hapus', destructive: true })) return
+      try { await write(api => api.deleteTransaction(t.id)); toast.success('Transaksi dihapus.') }
+      catch (err) { toast.error(err.message) }
     }}>Hapus</button></div>} />
   </>
 }
@@ -563,8 +553,11 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
     e.preventDefault()
     const status = e.nativeEvent.submitter?.value || (trx?.status === 'REJECTED' ? 'PENDING' : trx?.status || 'DRAFT')
     setError('')
-    try { await write(api => api.saveTransaction(state, proposal, data, trx?.id, status)); go(transactionLink(proposal)) }
-    catch (err) { setError(err.message) }
+    try {
+      await write(api => api.saveTransaction(state, proposal, data, trx?.id, status))
+      toast.success(status === 'PENDING' ? 'Transaksi diajukan.' : 'Draf transaksi disimpan.')
+      go(transactionLink(proposal))
+    } catch (err) { setError(err.message); toast.error(err.message) }
   }
   return <><div className="back-heading"><Link className="icon" to={back} aria-label="Kembali"><ArrowLeft size={16} /></Link><div><h1>{trx ? 'Edit Transaksi' : 'Input Transaksi'}</h1>{proposal && <div className="heading-meta"><code className="code-pill">{proposal.contract_number}</code><strong>{proposal.title}</strong></div>}</div></div>
     <section className="card expense-card"><h2>Formulir Pengeluaran</h2><p>Pastikan nominal tidak melebihi sisa anggaran per item.</p>
@@ -640,4 +633,4 @@ function Settings({ path, state, theme, setTheme }) {
   </>
 }
 
-createRoot(document.getElementById('root')).render(<App api={dfri} />)
+createRoot(document.getElementById('root')).render(<><App api={dfri} /><ActionToaster /></>)

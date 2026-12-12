@@ -1,8 +1,8 @@
 import React from 'react';
 import { BrinLogo } from './BrinLogo';
-import { ShieldCheck, Zap, Volume2, VolumeX } from 'lucide-react';
+import { ShieldCheck, Zap } from 'lucide-react';
 
-export function Header({ onQuickExtract, isSoundMuted, onToggleSound }) {
+export function Header({ onQuickExtract }) {
   return (
     <header className="w-full border-b border-line bg-surface md:sticky top-0 z-30 px-3 sm:px-6 lg:px-8 py-3 sm:py-4">
       <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3 sm:gap-4">
@@ -40,24 +40,6 @@ export function Header({ onQuickExtract, isSoundMuted, onToggleSound }) {
         </div>
 
         <div className="flex items-center justify-center sm:justify-end gap-2 sm:gap-2.5 w-full md:w-auto flex-wrap">
-          <button
-            onClick={onToggleSound}
-            type="button"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all cursor-pointer ${
-              isSoundMuted
-                ? 'bg-slate-50 border-line text-slate-600 hover:text-blue-800'
-                : 'bg-rose-50 border-rose-200 text-rose-700'
-            }`}
-            title={isSoundMuted ? 'Suara Klik: Nonaktif (Klik untuk Mengaktifkan)' : 'Suara Klik: Dawn (React Bits) Aktif'}
-          >
-            {isSoundMuted ? (
-              <VolumeX className="w-3.5 h-3.5 text-slate-600" />
-            ) : (
-              <Volume2 className="w-3.5 h-3.5 text-rose-700 animate-pulse" />
-            )}
-            <span className="text-[10.5px] sm:text-[11px] font-mono hidden sm:inline">Dawn Sound</span>
-          </button>
-
           <div className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-medium">
             <ShieldCheck className="w-3.5 h-3.5 text-blue-700 animate-pulse" />
             <span className="text-[11px] sm:text-xs">100% Privat</span>
