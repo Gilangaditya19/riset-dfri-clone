@@ -11,6 +11,7 @@ import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
 import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows } from './dashboard-budget.mjs'
 import { chartsReportPath } from './report-charts.mjs'
 import { cashBalance, isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
+import { RocketLoader } from './rocket-loader.mjs'
 import '@fontsource-variable/roboto-condensed'
 import '@fontsource-variable/source-serif-4'
 import '@fontsource-variable/source-code-pro'
@@ -55,9 +56,13 @@ function go(path, replace = false) {
   else window.scrollTo(0, 0)
 }
 function ConnectionStatus({ error, retry, signout }) {
+  if (!error) return <SiteFrame brandPath="/login"><main className="connection-loading">
+    <RocketLoader />
+    {signout && <button className="button" onClick={signout}>Keluar</button>}
+  </main></SiteFrame>
   return <SiteFrame brandPath="/login"><main><section className="card review-queue">
-    <h1>{error ? 'Data DFRI tidak tersedia' : 'Memuat DFRI…'}</h1>
-    {error && <p className="error" role="alert">{error}</p>}
+    <h1>Data DFRI tidak tersedia</h1>
+    <p className="error" role="alert">{error}</p>
     <div className="actions">{retry && <button className="button primary" onClick={retry}>Coba Lagi</button>}{signout && <button className="button" onClick={signout}>Keluar</button>}</div>
   </section></main></SiteFrame>
 }
@@ -145,10 +150,10 @@ function Workspace({ api, user }) {
   else if (path === '/transactions/create') page = <TransactionForm key={path} {...props} />
   else if (path === '/proposals') page = <ProposalList {...props} />
   else if (path === '/reports/budget-card') page = <BudgetReport state={state} />
-  else if (path === chartsReportPath) page = <Suspense fallback={<p>Memuat laporan diagram…</p>}><ChartsReport state={state} /></Suspense>
+  else if (path === chartsReportPath) page = <Suspense fallback={<RocketLoader />}><ChartsReport state={state} /></Suspense>
   else if (path === '/transactions/approvals') page = <Approvals state={state} />
   else if (path === '/user-guide') page = <Guide />
-  else if (path === '/kwitanku') page = <Suspense fallback={<p>Memuat Kwitanku…</p>}><Kwitanku /></Suspense>
+  else if (path === '/kwitanku') page = <Suspense fallback={<RocketLoader />}><Kwitanku /></Suspense>
   else if (path.startsWith('/settings/') && titles[path]) page = <Settings key={path} path={path} {...props} />
   else if (proposal) {
     if (match[2] === 'create' || match[3] === 'edit' && trx) {
@@ -270,7 +275,7 @@ function Login({ signin }) {
         </div>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="button primary login-submit" type="submit" disabled={pending}>{pending ? 'Sedang masuk…' : 'Masuk ke Portal'} <LogIn size={16} aria-hidden="true" /></button>
+      <button className="button primary login-submit" type="submit" disabled={pending}>{pending ? <RocketLoader compact label="Sedang masuk…" /> : <>Masuk ke Portal <LogIn size={16} aria-hidden="true" /></>}</button>
     </form>
   </section></main></SiteFrame>
 }
