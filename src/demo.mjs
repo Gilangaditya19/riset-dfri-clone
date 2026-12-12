@@ -143,5 +143,5 @@ export const guide = [
   ['Alur Ketua Divisi', 'Periksa uraian, nominal, dan bukti sebelum memverifikasi transaksi.'],
   ['Monitoring & Budget Card', 'Kartu kendali menampilkan pagu, realisasi dan sisa per pos anggaran.'],
   ['SPJ Link (Cloud)', 'Tambahkan tautan bukti pengeluaran pada transaksi bila tersedia.'],
-  ['Bantuan', 'Demo ini menyimpan perubahan di browser Anda dan tidak terhubung dengan BRIN.'],
+  ['Bantuan', 'DFRI menyimpan data demo bersama di Supabase. Demo ini tidak terhubung dengan BRIN.'],
 ]

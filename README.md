@@ -4,12 +4,15 @@ A standalone React/Vite recreation with fictional data. It does not connect to B
 
 ## Run locally
 
-With Node.js 20.19+ or 22.12+, run from the repository root:
+With Node.js 22.12+ or a newer supported LTS release, run from the repository root:
 
 ```sh
 npm ci
+cp .env.example .env.local
 npm run dev
 ```
+
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for the demo project. A database administrator must apply the files under `supabase/migrations/` in order before the app can sign in or load data. Use only a publishable key in Vite, never a service-role key.
 
 Open [http://localhost:5173/login](http://localhost:5173/login) and choose a demo account:
 
@@ -18,13 +21,13 @@ Open [http://localhost:5173/login](http://localhost:5173/login) and choose a dem
 | Operator | `operator@example.test` | `demo-operator` |
 | Ketua Divisi | `ketua@example.test` | `demo-ketua` |
 
-Submit a transaction as Operator, then sign in as Ketua Divisi to approve it or reject it with a required note. The Operator can see the decision and note, edit a rejected submission, and send it back to the queue. Decisions and edits are stored in this browser only. Clearing site storage restores the seed.
+Submit a transaction as Operator, then sign in as Ketua Divisi to approve it or reject it with a required note. The Operator can see the decision and note, edit a rejected submission, and send it back to the queue. DFRI data is shared through Supabase. Existing browser-only demo data is not uploaded, and clearing browser storage does not reset shared data.
 
 Under **Manajemen Riset → Data Periset**, operators can manage researcher names, proposal titles, and budget ceilings. When adding a transaction, choose its researcher and proposal. Approved transactions reduce the remaining budget; pending transactions reserve funds without reducing it until approval. Both dashboards show the same budget summary.
 
-The demo covers the operator dashboard, proposal list and detail, transaction list/detail and create/edit/delete, payment and budget views, the user guide, and profile/password/appearance settings. Transactions can be saved as drafts or submitted to the local payment queue. The browser can export the proposal list as CSV and print the proposal detail.
+The demo covers the operator dashboard, proposal list and detail, transaction list/detail and create/edit/delete, payment and budget views, the user guide, and appearance settings. Transactions can be saved as drafts or submitted to the shared payment queue. The browser can export the proposal list as CSV and print the proposal detail. Profile, password, and account reset are not editable for shared demo accounts.
 
-Payment approvals, budget card, and the transaction list are reconstructions from shipped frontend code; the original views could not be verified. Role checks are client-side only. Production authentication, two-factor enrollment, document services, and server-side authorization are not implemented. See [the sitemap](docs/SITEMAP.md) for the source UI contract. Captured site data is not included.
+Payment approvals, budget card, and the transaction list are reconstructions from shipped frontend code; the original views could not be verified. The migrations define demo roles, row-level security, and server-side transaction validation. This is not production authentication; two-factor enrollment and document services are not implemented. See [the sitemap](docs/SITEMAP.md) for the source UI contract. Captured site data is not included.
 
 Under **Transaksi & Keuangan → Kwitanku**, try a fictional invoice sample or a non-sensitive local file, edit the receipt, and export the Excel workbook. Kwitanku also includes its PPN and DPP calculator. Receipts are separate from DFRI transactions.
 

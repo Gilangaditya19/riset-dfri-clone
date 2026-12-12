@@ -7,7 +7,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node --test src/demo.test.mjs && npm run test:kwitanku",
+    "test": "node --test src/*.test.mjs && npm run test:kwitanku",
     "test:kwitanku": "node --test scripts/*.test.js scripts/test_dates.js scripts/test_download_state.js scripts/test_photos.js scripts/test_shopee_items.js scripts/test_tax.js && node scripts/test_engine.js",
     "lint": "oxlint src scripts"
   },
@@ -16,6 +16,7 @@
     "@fontsource-variable/source-code-pro": "^5.3.2",
     "@fontsource/andika": "^5.3.1",
     "@fontsource/trirong": "^5.3.1",
+    "@supabase/supabase-js": "^2.120.0",
     "autoprefixer": "^10.7.1",
     "canvas-confetti": "^1.9.4",
     "exceljs": "^4.4.0",
