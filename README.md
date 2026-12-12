@@ -16,14 +16,9 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for the demo project. A database administrator must apply the files under `supabase/migrations/` in order before the app can sign in or load data. Use only a publishable key in Vite, never a service-role key.
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for your Supabase project. A database administrator must apply the files under `supabase/migrations/` in order before the app can sign in or load data. Use only a publishable key in Vite, never a service-role key.
 
-Open [http://localhost:5173/login](http://localhost:5173/login) and choose a demo account:
-
-| Role | Email | Password |
-| --- | --- | --- |
-| Operator | `operator@example.test` | `demo-operator` |
-| Ketua Divisi | `ketua@example.test` | `demo-ketua` |
+The seeded shared accounts are disabled by the migrations. Ask your administrator to provision individual Supabase Auth accounts with matching DFRI profiles (`operator` or `ketua_divisi`), then sign in at [http://localhost:5173/login](http://localhost:5173/login).
 
 Submit a transaction as Operator, then sign in as Ketua Divisi to approve it or reject it with a required note. The Operator can see the decision and note, edit a rejected submission, and send it back to the queue. DFRI data is shared through Supabase. Existing browser-only demo data is not uploaded, and clearing browser storage does not reset shared data.
 
@@ -31,7 +26,7 @@ Under **Manajemen Riset → Data Periset**, operators can manage researcher name
 
 Under **Manajemen Riset → Daftar Proposal**, operators can manage the same proposal records, including contract number, type, scheme, period, status, and research center. Add a new center from the proposal form; filter by center or rename and remove unused centers from the list. Proposals linked to transactions and centers used by proposals cannot be deleted. Ketua Divisi can browse the proposal list and details without editing them.
 
-The demo covers the operator dashboard, proposal list and detail, transaction list/detail and create/edit/delete, payment and budget views, the user guide, and appearance settings. Transactions can be saved as drafts or submitted to the shared payment queue. The browser can export the proposal list as CSV and print the proposal detail. Profile, password, and account reset are not editable for shared demo accounts.
+The demo covers the operator dashboard, proposal list and detail, transaction list/detail and create/edit/delete, payment and budget views, the user guide, and appearance settings. Transactions can be saved as drafts or submitted to the shared payment queue. The browser can export the proposal list as CSV and print the proposal detail. Contact your administrator for profile changes or password resets.
 
 Payment approvals, budget card, and the transaction list are reconstructions from shipped frontend code; the original views could not be verified. The migrations define demo roles, row-level security, and server-side transaction validation. This is not production authentication; two-factor enrollment and document services are not implemented. See [the sitemap](docs/SITEMAP.md) for the source UI contract. Captured site data is not included.
 

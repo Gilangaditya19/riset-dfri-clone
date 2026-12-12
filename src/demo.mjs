@@ -1,18 +1,10 @@
 import { chartsReportPath } from './report-charts.mjs'
 import { isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 
-export const credentials = { email: 'operator@example.test', password: 'demo-operator' }
-export const divisionHead = { name: 'Ketua Divisi Demo', email: 'ketua@example.test', password: 'demo-ketua' }
-export function authenticate(state, email, password) {
-  if (email === divisionHead.email && password === divisionHead.password) return 'ketua'
-  if (email === state.auth.user.email && password === state.password) return 'operator'
-  return null
-}
 export function canAccessRoute(role, path) {
   if (role === 'operator') return !path.startsWith('/verifikasi')
   return role === 'ketua' && (['/dashboard', '/user-guide', '/proposals', chartsReportPath].includes(path) || /^\/(verifikasi|proposals)\/[1-9]\d*$/.test(path))
 }
-export const permissions = ['view_dashboard', 'create_transactions', 'view_reports', 'view_budget_card', 'view_proposals']
 export const types = { PURWARUPA: 'Purwarupa', MODEL: 'Model', UNCLASSIFIED: 'Belum diklasifikasikan' }
 export const organizations = [{ id: 1, name: 'Pusat Riset Nusantara (Demo)' }]
 export const proposals = [
@@ -93,8 +85,6 @@ export function deleteProposal(state, id, role) {
 export const demoNotices = Array.from({ length: 10 }, (_, i) => ({ id: i + 1, text: i < 3 ? 'Catatan audit demo: periksa kelengkapan dokumen.' : 'Pembaruan status transaksi demo.' }))
 export function seed() {
   return {
-    auth: { user: { id: 1, name: 'Operator Demo', email: credentials.email, organization_id: 1, organization: organizations[0], roles: ['operator'], permissions, notifications: [], unread_notifications_count: 0 } },
-    password: credentials.password,
     proposals,
     transactions: [
       { id: 1, proposal_id: 1, budget_item_id: 1, description: 'Pembelian bahan uji kualitas air', amount: '53700000', transaction_date: '2026-01-08', status: 'APPROVED', recipient_name: 'Kirana Contoh', spj_link: '', receipt_number: 'KW/DEMO/001', spby_number: 'SPBY/DEMO/001', audit_status: 'NOTED' },
@@ -143,7 +133,7 @@ export function reviewTransaction(state, id, status, note, role, now = new Date(
   if (!['APPROVED', 'REJECTED'].includes(status)) throw new Error('Keputusan verifikasi tidak valid.')
   const trimmedNote = note.trim()
   if (status === 'REJECTED' && !trimmedNote) throw new Error('Catatan penolakan wajib diisi.')
-  const review = { reviewer: divisionHead.name, timestamp: now.toISOString(), note: trimmedNote }
+  const review = { reviewer: 'Ketua Divisi Demo', timestamp: now.toISOString(), note: trimmedNote }
   return { ...state, transactions: state.transactions.map(row => row.id === id ? { ...row, status, review } : row) }
 }
 export const guide = [

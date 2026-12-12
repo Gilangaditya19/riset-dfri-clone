@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { authenticate, available, budgetItems, canAccessRoute, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
+import { available, budgetItems, canAccessRoute, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
 import { budgetSummary, deleteProposal as deleteResearcher, migrateState, proposalBudgetItems, saveProposal as saveResearcher } from './demo.mjs'
 import { cashBalance } from './transaction-ledger.mjs'
 
@@ -43,11 +43,8 @@ test('rejects invalid amounts, unassigned budget items and approved transaction 
   assert.throws(() => saveTransaction(state, proposal, input, 1, 'PENDING'), /tidak dapat diedit/)
 })
 
-test('authenticates either demo role and only allows their own routes and actions', () => {
+test('only allows each role its own routes and actions', () => {
   const state = seed()
-  assert.equal(authenticate(state, 'operator@example.test', 'demo-operator'), 'operator')
-  assert.equal(authenticate(state, 'ketua@example.test', 'demo-ketua'), 'ketua')
-  assert.equal(authenticate(state, 'ketua@example.test', 'demo-operator'), null)
   assert.equal(canAccessRoute('ketua', '/verifikasi/2'), true)
   assert.equal(canAccessRoute('operator', '/verifikasi/2'), false)
   assert.equal(canAccessRoute('ketua', '/proposals/1/transactions/create'), false)
