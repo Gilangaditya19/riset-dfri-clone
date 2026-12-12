@@ -42,6 +42,7 @@ input:not([type=checkbox]),select{min-width:0}
 .site-footer{text-align:center;padding:34px 18px;color:#fff;background:linear-gradient(115deg,#92202b,#551c2b);margin-top:auto;border-top:3px solid #b3474d}
 .site-footer h2{font-size:clamp(17px,2vw,21px);letter-spacing:-.01em}
 .site-footer p{color:#ffeaeb;margin-top:4px}
+.site-footer .site-footer-credit{font-size:13px;margin-top:12px}
 .icon,.notifications summary{display:grid;place-items:center;width:32px;height:32px;border:0;background:transparent;border-radius:6px}
 .icon:hover,.notifications summary:hover{background:var(--selected)}
 .notice-count{position:absolute;top:0;right:0;background:#b5121b;color:white;border-radius:999px;font-size:9px;padding:1px 4px}.notifications .popover{width:min(280px,calc(100vw - 68px))}.notifications .popover p{padding:7px 0;color:#596b80;border-bottom:1px solid #dce3ed}

@@ -166,7 +166,7 @@ function Workspace({ api, user }) {
   return <Shell path={path} heading={heading} {...props}>{page || <><h1>{heading}</h1><Link to="/dashboard">Kembali ke Dashboard</Link></>}</Shell>
 }
 
-function SiteFrame({ brandPath, navigation, account, hideFooter, children }) {
+function SiteFrame({ brandPath, navigation, account, children }) {
   return <div className="site-frame">
     <div className="site-masthead">
       <header className="site-header" onKeyDown={event => {
@@ -182,10 +182,11 @@ function SiteFrame({ brandPath, navigation, account, hideFooter, children }) {
       </header>
     </div>
     {children}
-    {!hideFooter && <footer className="site-footer">
+    <footer className="site-footer">
       <h2>{portalName}</h2>
       <p>Badan Riset dan Inovasi Nasional</p>
-    </footer>}
+      <p className="site-footer-credit" lang="en">Created by Gilang Aditya</p>
+    </footer>
   </div>
 }
 class LoginBackgroundBoundary extends React.Component {
@@ -205,7 +206,7 @@ function Login({ signin }) {
     document.title = portalName
     if (location.pathname !== '/login') go('/login', true)
   }, [])
-  return <SiteFrame brandPath="/login" hideFooter>
+  return <SiteFrame brandPath="/login">
     <main className="login-page">
     <section className="login-intro">
       {!reduceMotion && <div className="login-intro-lightfall" aria-hidden="true">
