@@ -214,8 +214,12 @@ export function createDfriData(client) {
       const row = { budget_item_id, transaction_date, description, amount, recipient_name, spj_link, transaction_number, transaction_kind, procurement_method, proposed_by, status,
         researcher_id: researcher?.id ?? null }
       const table = client.from('transactions')
-      if (id) await requireChanged(table.update(row).eq('id', id).eq('status', previous.status))
-      else await result(table.insert({ ...row, periset_id: saved.proposal_id }))
+      if (id) {
+        const query = table.update(row).eq('id', id).eq('status', previous.status)
+        await requireChanged(previous.researcher_id === null
+          ? query.is('researcher_id', null)
+          : query.eq('researcher_id', previous.researcher_id))
+      } else await result(table.insert({ ...row, periset_id: saved.proposal_id }))
     },
     async deleteTransaction(id) {
       await requireChanged(client.from('transactions').delete().eq('id', id).neq('status', 'APPROVED'))

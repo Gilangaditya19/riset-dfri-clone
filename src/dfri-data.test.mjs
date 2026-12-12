@@ -146,6 +146,22 @@ test('surfaces Supabase errors and zero-row updates instead of assuming success'
   await assert.rejects(createDfriData(denied.client).load(operator), /permission denied/)
 })
 
+test('rejects draft edits after a researcher is assigned or reassigned without a status change', async () => {
+  const alternatives = [...researchers, { ...researchers[0], id: '4' }]
+  for (const seenId of [null, 2]) {
+    const draft = { ...pending, id: 8, status: 'DRAFT', researcher_id: seenId }
+    const state = await createDfriData(fakeClient({ profiles, periset, researchers: alternatives, transactions: [draft] }).client).load(operator)
+    const values = { ...input, researcher_id: seenId ?? '' }
+    const reassigned = fakeClient({ transactions: [{ ...draft, researcher_id: 4 }] })
+    await assert.rejects(createDfriData(reassigned.client).saveTransaction(state, values, 8, 'DRAFT'), /Data sudah berubah/)
+    const unchanged = fakeClient({ transactions: [draft] })
+    await createDfriData(unchanged.client).saveTransaction(state, values, 8, 'DRAFT')
+    assert.deepEqual(unchanged.calls[0].filters.at(-1), seenId === null
+      ? ['researcher_id', null, 'is']
+      : ['researcher_id', seenId])
+  }
+})
+
 test('writes proposal metadata to the same records used by budgets and transactions', async () => {
   const { client } = fakeClient({ profiles, periset, transactions: [pending] })
   const state = await createDfriData(client).load(operator)
