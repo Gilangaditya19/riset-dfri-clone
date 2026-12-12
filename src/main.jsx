@@ -261,12 +261,13 @@ function ReviewDashboard({ state }) {
 }
 function ReviewDetail({ proposal, trx, state, write, saving }) {
   const dialog = useRef(null)
+  const rejectionSnapshot = useRef(null)
   const [error, setError] = useState('')
   const [rejectError, setRejectError] = useState('')
   const [notice, setNotice] = useState('')
   async function decide(status, note = '') {
     try {
-      await write(api => api.reviewTransaction(state, trx.id, status, note))
+      await write(api => api.reviewTransaction(status === 'REJECTED' ? rejectionSnapshot.current : state, trx.id, status, note))
       setError('')
       dialog.current?.close()
       setNotice(status === 'APPROVED' ? 'Pengajuan disetujui.' : 'Pengajuan ditolak.')
@@ -284,7 +285,7 @@ function ReviewDetail({ proposal, trx, state, write, saving }) {
       <ReviewNote review={trx.review} />
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert" className="error">{error}</p>}
-      {trx.status === 'PENDING' && <div className="form-actions"><button type="button" className="button danger-text" disabled={saving} onClick={() => { setRejectError(''); dialog.current.showModal() }}>Tolak Pengajuan</button><button type="button" className="button primary" disabled={saving} onClick={() => decide('APPROVED')}><CheckCircle2 size={16} /> Setujui Pengajuan</button></div>}
+      {trx.status === 'PENDING' && <div className="form-actions"><button type="button" className="button danger-text" disabled={saving} onClick={() => { setRejectError(''); rejectionSnapshot.current = state; dialog.current.showModal() }}>Tolak Pengajuan</button><button type="button" className="button primary" disabled={saving} onClick={() => decide('APPROVED')}><CheckCircle2 size={16} /> Setujui Pengajuan</button></div>}
     </section>
     <dialog className="review-dialog" ref={dialog} aria-labelledby="reject-title">
       <h2 id="reject-title">Tolak Pengajuan</h2>

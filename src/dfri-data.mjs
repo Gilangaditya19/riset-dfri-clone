@@ -28,9 +28,9 @@ async function allRows(client, table, ascending) {
   }
 }
 
-async function requireChanged(query) {
+async function requireChanged(query, message = 'Data sudah berubah atau Anda tidak memiliki akses. Muat ulang lalu coba lagi.') {
   const row = await result(query.select('id').maybeSingle())
-  if (!row) throw new Error('Data sudah berubah atau Anda tidak memiliki akses. Muat ulang lalu coba lagi.')
+  if (!row) throw new Error(message)
 }
 
 export function createDfriData(client) {
@@ -81,8 +81,11 @@ export function createDfriData(client) {
     },
     async reviewTransaction(state, id, status, note) {
       const { transactions } = reviewTransaction(state, id, status, note, state.role)
-      const reviewer_note = transactions.find(t => t.id === id).review.note
-      await requireChanged(client.from('transactions').update({ status, reviewer_note }).eq('id', id).eq('status', 'PENDING'))
+      const { review, version } = transactions.find(t => t.id === id)
+      const stale = 'Transaksi telah diubah, muat ulang'
+      if (version == null) throw new Error(stale)
+      await requireChanged(client.from('transactions').update({ status, reviewer_note: review.note })
+        .eq('id', id).eq('status', 'PENDING').eq('version', version), stale)
     },
   }
 }

@@ -10,7 +10,7 @@ const profiles = [
 ]
 const periset = [{ id: '3', researcher_name: 'Periset Fiktif', title: 'Studi Demo', total_fund: 500000,
   budget_items: [{ id: 1, name: 'Anggaran Proposal', amount: 500000 }] }]
-const pending = { id: '8', periset_id: '3', budget_item_id: 1, amount: 300000, status: 'PENDING' }
+const pending = { id: '8', periset_id: '3', budget_item_id: 1, amount: 300000, status: 'PENDING', version: 1 }
 const rejected = { ...pending, status: 'REJECTED', reviewer_note: 'Periksa bukti', verified_by: ketua.id, verified_at: '2026-01-20T12:00:00Z' }
 const input = { budget_item_id: '1', description: ' Uji coba ', amount: '200000', transaction_date: '2026-01-25', recipient_name: '', spj_link: '' }
 
@@ -33,6 +33,10 @@ function fakeClient(rows, failure) {
         then(resolve) {
           if (failure) return resolve(failure)
           const data = rows[table]
+          if (query.single && Array.isArray(data)) {
+            const row = data.find(row => query.filters.every(([column, value]) => row[column] === value))
+            return resolve({ data: row ? { id: row.id } : null })
+          }
           return resolve({ data: query.range ? data.slice(query.range[0], query.range[1] + 1) : data })
         },
       }
@@ -92,7 +96,18 @@ test('sends only allowed columns for inserts and verification; the server sets r
   const { client: writer, calls: updates } = fakeClient({ transactions: { id: 8 } })
   await createDfriData(writer).reviewTransaction({ ...state, role: 'ketua' }, 8, 'REJECTED', ' Periksa bukti ')
   assert.deepEqual(updates[0].update, { status: 'REJECTED', reviewer_note: 'Periksa bukti' })
-  assert.deepEqual(updates[0].filters, [['id', 8], ['status', 'PENDING']])
+  assert.deepEqual(updates[0].filters, [['id', 8], ['status', 'PENDING'], ['version', 1]])
+})
+
+test('does not review a transaction edited after the reviewer loaded it, even if it is still pending', async () => {
+  const { client } = fakeClient({ profiles, periset, transactions: [pending] })
+  const seen = await createDfriData(client).load(ketua)
+  const current = fakeClient({ transactions: [{ ...pending, id: 8, version: 2, amount: 200000 }] })
+  const api = createDfriData(current.client)
+  for (const decision of ['APPROVED', 'REJECTED']) {
+    await assert.rejects(api.reviewTransaction(seen, 8, decision, 'Periksa bukti'), /Transaksi telah diubah, muat ulang/)
+  }
+  await api.reviewTransaction({ ...seen, transactions: [{ ...seen.transactions[0], version: 2 }] }, 8, 'APPROVED', '')
 })
 
 test('surfaces Supabase errors and zero-row updates instead of assuming success', async () => {
