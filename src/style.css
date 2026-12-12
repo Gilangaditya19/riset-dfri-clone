@@ -106,6 +106,10 @@ td.empty{text-align:center;color:var(--muted);padding:26px}
 .review-stats button{justify-items:start;text-align:left}
 .review-stats button[aria-pressed=true]{border-color:var(--button);box-shadow:inset 0 0 0 1px var(--button)}
 .review-queue{display:grid;gap:14px;min-width:0}
+.researchers-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);align-items:start;gap:18px}
+@media(max-width:760px){.researchers-layout{grid-template-columns:1fr}}
+.expense-card{min-width:0}
+.expense-card select{width:100%}
 .review-queue .proposal-summary{margin:0;padding:14px;border-radius:10px;background:var(--panel);grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
 .review-queue dt{font-size:12px;color:var(--muted)}.review-queue dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 .review-note{margin-top:4px;max-width:35ch;overflow-wrap:anywhere}.review-note p{color:var(--fg);white-space:pre-wrap}

@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, FileSpreadsheet, FileText, History, LayoutDashboard, LogIn, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
-import { approvedTotal, authenticate, available, budgetItems, canAccessRoute, credentials, dateLabel, demoNotices, divisionHead, guide, organizations, proposals, reviewTransaction, rupiah, saveTransaction, seed, types } from './demo.mjs'
+import { approvedTotal, authenticate, available, budgetSummary, canAccessRoute, credentials, dateLabel, deleteResearcher, demoNotices, divisionHead, guide, migrateState, organizations, proposalBudgetItems, reviewTransaction, rupiah, saveResearcher, saveTransaction, seed, types } from './demo.mjs'
 import '@fontsource-variable/instrument-sans'
 import './style.css'
 
@@ -17,9 +17,10 @@ const titles = {
   '/settings/profile': 'Profile settings', '/settings/password': 'Password settings', '/settings/appearance': 'Appearance settings',
   '/settings/two-factor': 'Two-Factor Authentication',
   '/kwitanku': 'Kwitanku',
+  '/periset': 'Data Periset', '/transactions/create': 'Tambah Transaksi',
 }
 function getState() {
-  try { return JSON.parse(localStorage.getItem(key)) || seed() } catch { return seed() }
+  try { return migrateState(JSON.parse(localStorage.getItem(key)) || seed()) } catch { return seed() }
 }
 function Link({ to, className, children, ...props }) {
   return <a href={to} className={className} onClick={e => {
@@ -68,7 +69,7 @@ function App() {
   if (!canAccessRoute(role, path)) return null
   const signout = () => { localStorage.removeItem(session); sessionStorage.removeItem(session); setRole(null) }
   const match = path.match(/^\/proposals\/(\d+)(?:\/transactions(?:\/(create|\d+)(?:\/(edit))?)?)?$/)
-  const proposal = proposals.find(p => p.id === Number(match?.[1]))
+  const proposal = state.proposals.find(p => p.id === Number(match?.[1]))
   const trx = state.transactions.find(x => x.id === Number(match?.[2]) && x.proposal_id === proposal?.id)
   let heading = titles[path] || 'Halaman tidak ditemukan'
   let page
@@ -79,12 +80,14 @@ function App() {
     page = <ReviewDashboard state={state} />
   } else if (reviewId) {
     const submission = state.transactions.find(t => t.id === Number(reviewId) && t.status !== 'DRAFT')
-    const research = proposals.find(p => p.id === submission?.proposal_id)
+    const research = state.proposals.find(p => p.id === submission?.proposal_id)
     if (research) {
       heading = 'Detail Pengajuan'
       page = <ReviewDetail key={path} proposal={research} trx={submission} {...props} />
     }
   } else if (path === '/dashboard') page = <Dashboard state={state} />
+  else if (path === '/periset') page = <Researchers {...props} />
+  else if (path === '/transactions/create') page = <TransactionForm key={path} state={state} save={setState} role={role} />
   else if (path === '/proposals') page = <ProposalList state={state} />
   else if (path === '/reports/budget-card') page = <BudgetReport state={state} />
   else if (path === '/transactions/approvals') page = <Approvals state={state} />
@@ -153,7 +156,7 @@ function Login({ state, signin }) {
   </section></main></SiteFrame>
 }
 const navGroups = [
-  ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals']]],
+  ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals'], ['Data Periset', '/periset']]],
   ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Kwitanku', '/kwitanku']]],
   ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card']]],
 ]
@@ -211,9 +214,13 @@ function ReviewDashboard({ state }) {
     <section className="card review-queue">
       <h2>Antrian Verifikasi</h2>
       <Table headers={['Pengajuan', 'Tanggal', 'Nominal', 'Status', 'Aksi']}>
-        {rows.length ? rows.map(trx => <tr key={trx.id}><td><strong>{trx.description}</strong><small>{proposals.find(p => p.id === trx.proposal_id)?.title}</small></td><td>{dateLabel(trx.transaction_date)}</td><td>{rupiah(trx.amount)}</td><td><Status value={trx.status} /></td><td><Link className="button" to={'/verifikasi/' + trx.id} aria-label={'Tinjau ' + trx.description}>Lihat Detail</Link></td></tr>) : <tr><td colSpan="5" className="empty">Tidak ada pengajuan dengan status ini.</td></tr>}
+        {rows.length ? rows.map(trx => {
+          const proposal = state.proposals.find(p => p.id === trx.proposal_id)
+          return <tr key={trx.id}><td><strong>{trx.description}</strong><small>{proposal?.researcher_name} · {proposal?.title}</small></td><td>{dateLabel(trx.transaction_date)}</td><td>{rupiah(trx.amount)}</td><td><Status value={trx.status} /></td><td><Link className="button" to={'/verifikasi/' + trx.id} aria-label={'Tinjau ' + trx.description}>Lihat Detail</Link></td></tr>
+        }) : <tr><td colSpan="5" className="empty">Tidak ada pengajuan dengan status ini.</td></tr>}
       </Table>
     </section>
+    <ResearchBudget state={state} />
   </>
 }
 function ReviewDetail({ proposal, trx, role, setState }) {
@@ -234,10 +241,10 @@ function ReviewDetail({ proposal, trx, role, setState }) {
   }
   const proofUrl = /^https?:\/\//i.test(trx.spj_link) ? trx.spj_link : null
   return <>
-    <PageHeading title="Detail Pengajuan" subtitle={proposal.title}><Link className="button" to="/dashboard">Kembali ke Antrian</Link></PageHeading>
+    <PageHeading title="Detail Pengajuan" subtitle={proposal.researcher_name + ' · ' + proposal.title}><Link className="button" to="/dashboard">Kembali ke Antrian</Link></PageHeading>
     <section className="card review-queue">
       <div className="card-title"><h2>{trx.description}</h2><Status value={trx.status} /></div>
-      <dl className="proposal-summary"><div><dt>Tanggal Transaksi</dt><dd>{dateLabel(trx.transaction_date)}</dd></div><div><dt>Nominal</dt><dd>{rupiah(trx.amount)}</dd></div><div><dt>Pos Anggaran</dt><dd>{budgetItems.find(b => b.id === trx.budget_item_id)?.name}</dd></div><div><dt>Penerima</dt><dd>{trx.recipient_name}</dd></div><div><dt>Bukti SPJ</dt><dd>{proofUrl ? <a className="text-link" href={proofUrl} target="_blank" rel="noreferrer">Buka bukti SPJ</a> : 'Tidak ada tautan'}</dd></div></dl>
+      <dl className="proposal-summary"><div><dt>Tanggal Transaksi</dt><dd>{dateLabel(trx.transaction_date)}</dd></div><div><dt>Nominal</dt><dd>{rupiah(trx.amount)}</dd></div><div><dt>Pos Anggaran</dt><dd>{proposalBudgetItems(proposal).find(b => b.id === trx.budget_item_id)?.name}</dd></div><div><dt>Penerima</dt><dd>{trx.recipient_name}</dd></div><div><dt>Bukti SPJ</dt><dd>{proofUrl ? <a className="text-link" href={proofUrl} target="_blank" rel="noreferrer">Buka bukti SPJ</a> : 'Tidak ada tautan'}</dd></div></dl>
       <ReviewNote review={trx.review} />
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert" className="error">{error}</p>}
@@ -254,21 +261,75 @@ function ReviewDetail({ proposal, trx, role, setState }) {
     </dialog>
   </>
 }
+function ResearchBudget({ state }) {
+  const rows = state.proposals.map(proposal => ({ proposal, ...budgetSummary(proposal, state.transactions) }))
+  const stats = [
+    ['Total Pagu Anggaran', 'ceiling', Wallet],
+    ['Total Terealisasi', 'realized', ChartNoAxesCombined],
+    ['Total Sisa Anggaran', 'remaining', ClipboardList],
+    ['Dicadangkan (Menunggu Verifikasi)', 'pending', History],
+  ]
+  return <>
+    <section className="dashboard-stats" aria-label="Ringkasan anggaran">
+      {stats.map(([label, key, Icon]) => <div className="card stat-card" key={key}><span className="stat-icon"><Icon size={19} aria-hidden="true" /></span><span>{label}</span><strong>{rupiah(rows.reduce((sum, row) => sum + row[key], 0))}</strong></div>)}
+    </section>
+    <section className="card review-queue">
+      <div><h2>Anggaran per Periset</h2><p>Sisa anggaran dihitung dari pagu dikurangi transaksi yang disetujui. Pengajuan menunggu ditampilkan terpisah.</p></div>
+      <Table headers={['Periset / Proposal', 'Pagu', 'Realisasi', 'Dicadangkan', 'Sisa Anggaran', 'Progres']}>
+        {rows.length ? rows.map(({ proposal, ceiling, realized, pending, remaining }) => <tr key={proposal.id}><td><strong>{proposal.researcher_name}</strong><small>{proposal.title}</small></td><td>{rupiah(ceiling)}</td><td>{rupiah(realized)}</td><td>{rupiah(pending)}</td><td><strong>{rupiah(remaining)}</strong></td><td className="list-progress">{Math.round(100 * realized / ceiling)}%<progress aria-label={'Realisasi ' + proposal.title} value={realized} max={ceiling} /></td></tr>) : <tr><td colSpan="6" className="empty">Belum ada data periset.</td></tr>}
+      </Table>
+    </section>
+  </>
+}
+function Researchers({ state, setState, role }) {
+  const [editing, setEditing] = useState(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const selected = state.proposals.find(p => p.id === editing)
+  function change(action, success) {
+    try { setState(action); setError(''); setNotice(success); return true }
+    catch (err) { setNotice(''); setError(err.message); return false }
+  }
+  return <>
+    <PageHeading title="Data Periset" subtitle="Kelola periset, proposal, dan pagu anggaran yang digunakan saat menambah transaksi." />
+    {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p className="notice" role="status">{notice}</p>}
+    <div className="researchers-layout">
+      <section className="card review-queue">
+        <h2>{selected ? 'Edit Periset' : 'Tambah Periset'}</h2>
+        <form key={selected?.id ?? 'new'} onSubmit={event => {
+          event.preventDefault()
+          const form = event.currentTarget
+          const input = Object.fromEntries(new FormData(form))
+          if (change(current => saveResearcher(current, input, editing, role), 'Data periset disimpan.')) {
+            form.reset()
+            setEditing(null)
+          }
+        }}>
+          <Field label="Nama Periset"><input name="researcher_name" defaultValue={selected?.researcher_name} required /></Field>
+          <Field label="Judul Proposal"><input name="title" defaultValue={selected?.title} required /></Field>
+          <Field label="Pagu Anggaran (Rp)"><input name="total_fund" type="number" min="1" step="1" defaultValue={selected?.total_fund} required /></Field>
+          <div className="form-actions">{selected && <button type="button" className="button" onClick={() => { setEditing(null); setError('') }}>Batal</button>}<button className="button primary"><Save size={16} /> Simpan Periset</button></div>
+        </form>
+      </section>
+      <section className="card review-queue">
+        <div><h2>Daftar Periset</h2><p>Data yang sudah terhubung ke transaksi tidak dapat dihapus.</p></div>
+        <Table headers={['Periset / Proposal', 'Pagu Anggaran', 'Aksi']}>
+          {state.proposals.length ? state.proposals.map(p => <tr key={p.id}><td><Link to={proposalLink(p)}><strong>{p.researcher_name}</strong><small>{p.title}</small></Link></td><td>{rupiah(p.total_fund)}</td><td><div className="actions"><button className="button" onClick={() => { setEditing(p.id); setError(''); setNotice('') }}>Edit</button><button className="button danger-text" disabled={state.transactions.some(t => t.proposal_id === p.id)} onClick={() => {
+            if (confirm('Hapus data periset ini?') && change(current => deleteResearcher(current, p.id, role), 'Data periset dihapus.') && editing === p.id) setEditing(null)
+          }}>Hapus</button></div></td></tr>) : <tr><td colSpan="3" className="empty">Belum ada data periset.</td></tr>}
+        </Table>
+      </section>
+    </div>
+  </>
+}
 function Dashboard({ state }) {
   const auditNoted = state.transactions.filter(t => t.audit_status === 'NOTED')
-  const auditProposal = proposals.find(p => p.id === auditNoted[0]?.proposal_id)
-  const stats = [
-    ['Proposal riset', proposals.length, ClipboardList, '/proposals'],
-    ['Total pendanaan', rupiah(proposals.reduce((sum, p) => sum + Number(p.total_fund), 0)), Wallet, '/reports/budget-card'],
-    ['Realisasi disetujui', rupiah(approvedTotal(state.transactions)), ChartNoAxesCombined, '/reports/budget-card'],
-    ['Menunggu verifikasi', state.transactions.filter(t => t.status === 'PENDING').length, History, '/transactions/approvals'],
-  ]
-  return <><section className="dashboard-intro"><div><p className="eyebrow">Dashboard operator</p><h1>Selamat Datang, Operator</h1><p>Kelola transaksi dan pantau anggaran proposal Anda.</p></div><Link className="button" to="/proposals"><ClipboardList size={16} /> Lihat Proposal</Link></section>
-    <section className="dashboard-stats" aria-label="Ringkasan pendanaan">
-      {stats.map(([label, value, Icon, href]) => <Link className="card stat-card" key={label} to={href}><span className="stat-icon"><Icon size={19} aria-hidden="true" /></span><span>{label}</span><strong>{value}</strong></Link>)}
-    </section>
+  const auditProposal = state.proposals.find(p => p.id === auditNoted[0]?.proposal_id)
+  return <><section className="dashboard-intro"><div><p className="eyebrow">Dashboard operator</p><h1>Selamat Datang, Operator</h1><p>Kelola transaksi dan pantau anggaran proposal Anda.</p></div><Link className="button" to="/transactions/create"><Plus size={16} /> Tambah Transaksi</Link></section>
+    <ResearchBudget state={state} />
     {auditProposal && <div className="audit-banner"><Shield size={17} /><div><strong>Catatan Audit</strong><div>Terdapat <b>{auditNoted.length}</b> transaksi dengan catatan dari auditor yang perlu diperhatikan. <Link className="button audit-button" to={transactionLink(auditProposal)}>Lihat Transaksi →</Link></div></div></div>}
-    {proposals.map(p => {
+    {state.proposals.map(p => {
       const rows = state.transactions.filter(trx => trx.proposal_id === p.id)
       const total = approvedTotal(rows)
       return <section className="card dashboard-card" key={p.id}>
@@ -295,9 +356,10 @@ function ProposalList({ state }) {
   const [search, setSearch] = useState('')
   const [type, setType] = useState('')
   const [org, setOrg] = useState('')
-  const rows = proposals.filter(p => [p.title,p.researcher_name,p.contract_number].join(' ').toLowerCase().includes(search.toLowerCase()) && (!type || type === p.type) && (!org || Number(org) === p.organization_id))
+  const rows = state.proposals.filter(p => [p.title,p.researcher_name,p.contract_number].join(' ').toLowerCase().includes(search.toLowerCase()) && (!type || type === p.type) && (!org || Number(org) === p.organization_id))
   function exportList() {
-    const csv = [['Proposal','Nomor kontrak','Pelaksana','Jenis','Total pendanaan'], ...rows.map(p => [p.title,p.contract_number,p.researcher_name,types[p.type],p.total_fund])].map(row => row.join(',')).join('\n')
+    const csvCell = value => '"' + String(value).replace(/^[\s]*[=+@-]/, match => "'" + match).replaceAll('"', '""') + '"'
+    const csv = [['Proposal','Nomor kontrak','Pelaksana','Jenis','Total pendanaan'], ...rows.map(p => [p.title,p.contract_number,p.researcher_name,types[p.type],p.total_fund])].map(row => row.map(csvCell).join(',')).join('\n')
     const url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}))
     Object.assign(document.createElement('a'), {href:url,download:'proposal-demo.csv'}).click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -319,7 +381,7 @@ function ProposalList({ state }) {
 function ProposalDetails({ proposal: p, state }) {
   const [tab, setTab] = useState('Informasi Umum')
   const rows = state.transactions.filter(t => t.proposal_id === p.id)
-  const budget = budgetItems.filter(b => b.proposal_id === p.id).reduce((sum,b) => sum + Number(b.amount),0)
+  const budget = proposalBudgetItems(p).reduce((sum,b) => sum + Number(b.amount),0)
   return <><div className="page-heading"><div className="back-heading"><Link to="/proposals" className="icon" aria-label="Kembali"><ArrowLeft size={16} /></Link><div><h1>{p.title}</h1><div className="heading-meta"><code className="code-pill">{p.contract_number}</code><span>• {p.researcher_name}</span><span className="termin-pill">Termin 1 ✓</span><span className="termin-pill purple">Termin 2 ✓</span></div></div></div><button className="button" onClick={() => window.print()}><Printer size={16} /> Cetak PDF</button></div>
     <div className="segmented" aria-label="Bagian proposal">{['Informasi Umum','Dokumen Legalitas','RAB / Anggaran','Transaksi / SPBY','CFP'].map(label => <button key={label} className="button" aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}</div>
     {tab === 'Informasi Umum' && <div className="card"><h2>Informasi Proposal</h2><div className="proposal-summary">
@@ -337,7 +399,7 @@ function Transactions({ proposal, state, setState }) {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const rows = state.transactions.filter(t => t.proposal_id === proposal.id && (!status || t.status === status) && t.description.toLowerCase().includes(search.toLowerCase()))
-  return <><PageHeading title="Transaksi" subtitle={proposal.title}><Link className="button primary" to={transactionLink(proposal) + '/create'}><Plus size={16} /> Tambah Transaksi</Link></PageHeading>
+  return <><PageHeading title="Transaksi" subtitle={proposal.researcher_name + ' · ' + proposal.title}><Link className="button primary" to={transactionLink(proposal) + '/create'}><Plus size={16} /> Tambah Transaksi</Link></PageHeading>
     <div className="filters"><input aria-label="Cari transaksi" placeholder="Cari transaksi..." value={search} onChange={e => setSearch(e.target.value)} /><select aria-label="Status" value={status} onChange={e => setStatus(e.target.value)}><option value="">Semua Status</option>{Object.entries(labels).map(([k,v]) => <option value={k} key={k}>{v}</option>)}</select></div>
     <TransactionRows rows={rows} proposal={proposal} manage={t => t.status !== 'APPROVED' && <div className="actions"><Link className="button" to={transactionLink(proposal) + '/' + t.id + '/edit'}>Edit</Link><button className="button danger-text" onClick={() => {
       if (confirm('Hapus transaksi ini?')) setState(current => ({ ...current, transactions: current.transactions.filter(row => row.id !== t.id || row.status === 'APPROVED') }))
@@ -349,10 +411,13 @@ function TransactionDetail({ proposal, trx }) {
     <div className="card"><h2>{trx.description}</h2><p>{dateLabel(trx.transaction_date)}</p><p>{rupiah(trx.amount)}</p><p>{trx.recipient_name}</p><Status value={trx.status} /><ReviewNote review={trx.review} />{trx.status === 'REJECTED' && <div className="form-actions"><Link className="button primary" to={transactionLink(proposal) + '/' + trx.id + '/edit'}>Perbaiki Pengajuan</Link></div>}</div>
   </>
 }
-function TransactionForm({ proposal, trx, state, save, role }) {
-  const [data, setData] = useState(() => ({ transaction_date: new Date().toLocaleDateString('en-CA'), budget_item_id: '', description: '', amount: '', recipient_name: '', spj_link: '', ...trx }))
+function TransactionForm({ proposal: initialProposal, trx, state, save, role }) {
+  const [data, setData] = useState(() => ({ proposal_id: initialProposal?.id ?? '', transaction_date: new Date().toLocaleDateString('en-CA'), budget_item_id: '', description: '', amount: '', recipient_name: '', spj_link: '', ...trx }))
   const [error, setError] = useState('')
-  const items = budgetItems.filter(b => b.proposal_id === proposal.id)
+  const proposal = state.proposals.find(p => p.id === Number(data.proposal_id))
+  const items = proposal ? proposalBudgetItems(proposal) : []
+  const balance = proposal && budgetSummary(proposal, state.transactions, trx?.id)
+  const back = initialProposal ? transactionLink(initialProposal) : '/dashboard'
   const update = e => setData({ ...data, [e.target.name]: e.target.value })
   const submit = e => {
     e.preventDefault()
@@ -360,10 +425,15 @@ function TransactionForm({ proposal, trx, state, save, role }) {
     try { save(current => saveTransaction(current, proposal, data, trx?.id, status, role)); go(transactionLink(proposal)) }
     catch (err) { setError(err.message) }
   }
-  return <><div className="back-heading"><Link className="icon" to={transactionLink(proposal)} aria-label="Kembali"><ArrowLeft size={16} /></Link><div><h1>{trx ? 'Edit Transaksi' : 'Input Transaksi'}</h1><div className="heading-meta"><code className="code-pill">{proposal.contract_number}</code><strong>{proposal.title}</strong></div></div></div>
+  return <><div className="back-heading"><Link className="icon" to={back} aria-label="Kembali"><ArrowLeft size={16} /></Link><div><h1>{trx ? 'Edit Transaksi' : 'Input Transaksi'}</h1>{proposal && <div className="heading-meta"><code className="code-pill">{proposal.contract_number}</code><strong>{proposal.title}</strong></div>}</div></div>
     <section className="card expense-card"><h2>Formulir Pengeluaran</h2><p>Pastikan nominal tidak melebihi sisa anggaran per item.</p>
       {trx?.status === 'REJECTED' && <div className="notice"><strong>Catatan penolakan</strong><ReviewNote review={trx.review} /></div>}
       <form onSubmit={submit}>
+        <Field label="Untuk periset" help={balance ? 'Tersedia setelah cadangan: ' + rupiah(balance.remaining - balance.pending) : undefined}><select name="proposal_id" value={data.proposal_id} required disabled={!!trx} onChange={e => setData({ ...data, proposal_id: e.target.value, budget_item_id: '' })}>
+          <option value="">Pilih periset dan proposal</option>
+          {state.proposals.map(p => <option key={p.id} value={p.id}>{p.researcher_name} · {p.title} · Sisa {rupiah(budgetSummary(p, state.transactions).remaining)}</option>)}
+        </select></Field>
+        {!state.proposals.length && <p>Belum ada periset. <Link className="text-link" to="/periset">Tambah data periset</Link></p>}
         <Field label="Tanggal Transaksi"><input name="transaction_date" type="date" value={data.transaction_date} onChange={update} required /></Field>
         <Field label="Pos Anggaran Proposal (RAB)"><select name="budget_item_id" value={data.budget_item_id} onChange={update} required><option value="">Pilih Item Anggaran</option>{items.map(b => <option value={b.id} key={b.id}>{b.name} — Sisa {rupiah(available(b, state.transactions, trx?.id))}</option>)}</select></Field>
         <Field label="Uraian Pengeluaran"><input name="description" value={data.description} onChange={update} placeholder="Contoh: Pembelian bahan kimia X untuk penelitian" required /></Field>
@@ -371,16 +441,16 @@ function TransactionForm({ proposal, trx, state, save, role }) {
         <Field label="Link Bukti SPJ (Opsional)" help="URL ke Google Drive atau penyimpanan cloud lainnya."><input type="url" name="spj_link" value={data.spj_link} onChange={update} placeholder="https://" /></Field>
         <Field label="Nama Penerima Uang" help="Jika dikosongkan, akan menggunakan nama Ketua Riset."><input name="recipient_name" value={data.recipient_name} onChange={update} placeholder="Opsional" /></Field>
         {error && <p role="alert" className="error">{error}</p>}
-        <div className="form-actions"><Link className="button" to={transactionLink(proposal)}>Batal</Link>{trx?.status !== 'REJECTED' && <button className="button" value="DRAFT"><Save size={16} /> Simpan Draft</button>}<button className="button primary" value="PENDING"><Send size={16} /> {trx?.status === 'REJECTED' ? 'Ajukan Ulang' : 'Ajukan Persetujuan'}</button></div>
+        <div className="form-actions"><Link className="button" to={back}>Batal</Link>{trx?.status !== 'REJECTED' && <button className="button" value="DRAFT"><Save size={16} /> Simpan Draft</button>}<button className="button primary" value="PENDING"><Send size={16} /> {trx?.status === 'REJECTED' ? 'Ajukan Ulang' : 'Ajukan Persetujuan'}</button></div>
       </form>
     </section>
   </>
 }
 function BudgetTable({ proposal, state }) {
   return <Table headers={['Mata Anggaran (RAB)', 'Pagu', 'Realisasi', 'Sisa', 'Persentase']}>
-    {budgetItems.filter(b => b.proposal_id === proposal.id).map(b => {
+    {proposalBudgetItems(proposal).map(b => {
       const balance = available(b, state.transactions.filter(t => t.status === 'APPROVED'))
-      return <tr key={b.id}><td>{b.name}</td><td>{rupiah(b.amount)}</td><td>{rupiah(b.amount - balance)}</td><td>{rupiah(balance)}</td><td>{((b.amount - balance) * 100 / b.amount).toFixed(1)}%</td></tr>
+      return <tr key={b.id}><td>{b.name}</td><td>{rupiah(b.amount)}</td><td>{rupiah(b.amount - balance)}</td><td>{rupiah(balance)}</td><td>{Number(b.amount) ? ((b.amount - balance) * 100 / b.amount).toFixed(1) : 0}%</td></tr>
     })}
   </Table>
 }
@@ -388,7 +458,7 @@ function BudgetReport({ state }) {
   const [organization, setOrganization] = useState('')
   return <><PageHeading title="Kartu Kendali Anggaran" subtitle="Detail realisasi anggaran per mata anggaran (RAB)." />
     <div className="filters"><Field label="Filter Organisasi"><select value={organization} onChange={e=>setOrganization(e.target.value)}><option value="">Semua Organisasi</option>{organizations.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field></div>
-    {proposals.filter(p=>!organization || p.organization_id===Number(organization)).map(p => {
+    {state.proposals.filter(p=>!organization || p.organization_id===Number(organization)).map(p => {
       const total = approvedTotal(state.transactions.filter(t=>t.proposal_id===p.id))
       return <section className="card" key={p.id}><div className="card-title"><div><h2>{p.title}</h2><p><code>{p.contract_number}</code> · Termin 1 OK · Termin 2 OK</p></div><Link className="button" to={transactionLink(p)}>Lihat Transaksi</Link></div><div className="proposal-summary"><div><small>Realisasi Dana (SP2D Terbit)</small><strong>{rupiah(total)}</strong></div><div><small>Sisa Dana (70%)</small><strong>{rupiah(Math.max(0,p.total_fund*.7-total))}</strong></div></div><BudgetTable proposal={p} state={state} /></section>
     })}
@@ -398,7 +468,7 @@ function Approvals({ state }) {
   const [status, setStatus] = useState('')
   return <><PageHeading title="Verifikasi Pembayaran" subtitle="Pantau transaksi yang diajukan untuk verifikasi." />
     <div className="filters"><Field label="Status"><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">Semua Status</option>{['PENDING','APPROVED','REJECTED'].map(s=><option key={s} value={s}>{labels[s]}</option>)}</select></Field></div>
-    {proposals.map(p => <section className="card" key={p.id}><h2>{p.title}</h2><TransactionRows proposal={p} rows={state.transactions.filter(t => t.proposal_id === p.id && t.status !== 'DRAFT' && (!status || t.status === status))} /></section>)}
+    {state.proposals.map(p => <section className="card" key={p.id}><h2>{p.title}</h2><TransactionRows proposal={p} rows={state.transactions.filter(t => t.proposal_id === p.id && t.status !== 'DRAFT' && (!status || t.status === status))} /></section>)}
   </>
 }
 function Guide() {
