@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { authenticate, available, budgetItems, canAccessRoute, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
+import { budgetSummary, deleteResearcher, migrateState, proposalBudgetItems, saveResearcher } from './demo.mjs'
 
 const proposal = proposals[0]
 const input = { budget_item_id: 1, description: ' Uji sampel ', amount: '100000', transaction_date: '2026-01-15', recipient_name: '', spj_link: '' }
@@ -61,4 +62,41 @@ test('stores the reviewer, timestamp and note, then clears the decision on resub
   assert.equal(resubmitted.transactions[0].id, 2)
   assert.equal(resubmitted.transactions[0].status, 'PENDING')
   assert.equal(resubmitted.transactions[0].review, undefined)
+})
+
+const researcher = { researcher_name: ' Periset Fiktif ', title: ' Proposal Demo ', total_fund: '500000' }
+
+test('adds and edits a researcher, preserves legacy transactions, and protects linked data', () => {
+  const { proposals: _proposals, ...legacy } = seed()
+  const migrated = migrateState(legacy)
+  assert.equal(migrated.transactions, legacy.transactions)
+  assert.equal(migrated.proposals.length, 2)
+  assert.equal(migrateState({ ...migrated, proposals: [] }).proposals.length, 0)
+  assert.throws(() => saveResearcher(migrated, { ...researcher, total_fund: 0 }, null, 'operator'), /lebih dari nol/)
+  assert.throws(() => saveResearcher(migrated, researcher, null, 'ketua'), /Hanya operator/)
+  assert.equal(canAccessRoute('ketua', '/periset'), false)
+  const state = saveResearcher(migrated, researcher, null, 'operator')
+  const row = state.proposals.at(-1)
+  assert.equal(row.researcher_name, 'Periset Fiktif')
+  const edited = saveResearcher(state, { ...researcher, title: 'Revisi', total_fund: '600000' }, row.id, 'operator')
+  assert.equal(edited.proposals.at(-1).title, 'Revisi')
+  assert.equal(proposalBudgetItems(edited.proposals.at(-1))[0].amount, '600000')
+  assert.throws(() => deleteResearcher(edited, 1, 'operator'), /memiliki transaksi/)
+  assert.throws(() => deleteResearcher(edited, row.id, 'ketua'), /Hanya operator/)
+  assert.equal(deleteResearcher(edited, row.id, 'operator').proposals.length, 2)
+})
+
+test('reserves pending transactions separately and changes remaining only on approval', () => {
+  const initial = saveResearcher(seed(), researcher, null, 'operator')
+  const row = initial.proposals.at(-1)
+  const draft = saveTransaction(initial, row, { ...input, amount: '500000' }, null, 'DRAFT')
+  const submitted = saveTransaction(draft, row, { ...input, amount: '300000' }, null, 'PENDING')
+  const id = submitted.transactions[0].id
+  assert.deepEqual(budgetSummary(row, submitted.transactions), { ceiling: 500000, realized: 0, pending: 300000, remaining: 500000 })
+  assert.throws(() => saveTransaction(submitted, row, { ...input, amount: '200001' }, null, 'PENDING'), /melebihi sisa/)
+  assert.throws(() => saveResearcher(submitted, { ...researcher, total_fund: '299999' }, row.id, 'operator'), /Pagu tidak boleh kurang/)
+  const approved = reviewTransaction(submitted, id, 'APPROVED', '', 'ketua')
+  assert.deepEqual(budgetSummary(row, approved.transactions), { ceiling: 500000, realized: 300000, pending: 0, remaining: 200000 })
+  const rejected = reviewTransaction(submitted, id, 'REJECTED', 'Revisi', 'ketua')
+  assert.deepEqual(budgetSummary(row, rejected.transactions), { ceiling: 500000, realized: 0, pending: 0, remaining: 500000 })
 })
