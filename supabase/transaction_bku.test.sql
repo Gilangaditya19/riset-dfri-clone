@@ -5,8 +5,8 @@ insert into public.periset(researcher_name,title,total_fund,budget_items) values
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
 insert into public.pusat_riset(name) values ('QA BKU');
-insert into public.researchers(name,pusat_riset_id,proposal_id)
-select 'QA',c.id,p.id from public.periset p cross join public.pusat_riset c where p.title='QA BKU' and c.name='QA BKU';
+insert into public.researchers(name,pusat_riset_id,proposal_id,pagu)
+select 'QA',c.id,p.id,200 from public.periset p cross join public.pusat_riset c where p.title='QA BKU' and c.name='QA BKU';
 insert into public.transactions (periset_id,budget_item_id,amount,description,transaction_date,recipient_name,status,transaction_number,transaction_kind,procurement_method,proposed_by,researcher_id)
 select id,1,100,'QA credit','2026-02-05','QA','PENDING','QA-1','KREDIT','E-COM','QA',
   (select r.id from public.researchers r where r.proposal_id=periset.id) from public.periset where title='QA BKU';
