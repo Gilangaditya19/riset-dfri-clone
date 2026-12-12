@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { budgetPercent, dashboardBudget, filterBudgetRows } from './dashboard-budget.mjs'
+import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows } from './dashboard-budget.mjs'
 
 const proposals = [
   { id: 1, researcher_name: 'Ratna Sari', title: 'Propulsi Mikro', total_fund: '1000' },
@@ -27,4 +27,20 @@ test('budget search matches either name or title and combines with proposal sele
   assert.deepEqual(filterBudgetRows(rows, 'inersia', '2'), [rows[1]])
   assert.deepEqual(filterBudgetRows(rows, 'inersia', '1'), [])
   assert.deepEqual(filterBudgetRows(rows, '', ''), rows)
+})
+
+test('proposal filter labels distinguish duplicate titles and include codes when present', () => {
+  const base = { title: 'Propulsi Mikro', researcher_name: 'Ratna Sari' }
+  const rows = [
+    { id: 1, ...base, contract_number: 'PR-01' },
+    { id: 2, ...base, researcher_name: 'Hendra Wijaya' },
+    { id: 3, ...base, contract_number: 'PR-03' },
+    { id: 4, ...base, contract_number: 'PR-03' },
+  ].map(proposal => ({ proposal }))
+  assert.deepEqual(budgetProposalOptions(rows), [
+    { id: 1, label: 'Propulsi Mikro · Ratna Sari · PR-01' },
+    { id: 2, label: 'Propulsi Mikro · Hendra Wijaya' },
+    { id: 3, label: 'Propulsi Mikro · Ratna Sari · PR-03 (#3)' },
+    { id: 4, label: 'Propulsi Mikro · Ratna Sari · PR-03 (#4)' },
+  ])
 })

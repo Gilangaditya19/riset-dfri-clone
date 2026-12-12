@@ -18,6 +18,16 @@ export function filterBudgetRows(rows, search, proposalId) {
   )
 }
 
+export function budgetProposalOptions(rows) {
+  const counts = new Map()
+  const options = rows.map(({ proposal: { id, title, researcher_name, contract_number } }) => {
+    const label = [title, researcher_name, contract_number].filter(Boolean).join(' · ')
+    counts.set(label, (counts.get(label) ?? 0) + 1)
+    return { id, label }
+  })
+  return options.map(({ id, label }) => ({ id, label: counts.get(label) > 1 ? label + ' (#' + id + ')' : label }))
+}
+
 const percentFormat = new Intl.NumberFormat('id-ID', { style: 'percent', maximumFractionDigits: 1 })
 
 export function budgetPercent(amount, ceiling) {

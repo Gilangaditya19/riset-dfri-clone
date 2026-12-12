@@ -8,7 +8,7 @@ import { proposalStatuses } from './dfri-data.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
-import { budgetPercent, dashboardBudget, filterBudgetRows } from './dashboard-budget.mjs'
+import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows } from './dashboard-budget.mjs'
 import '@fontsource-variable/roboto-condensed'
 import '@fontsource-variable/source-serif-4'
 import '@fontsource-variable/source-code-pro'
@@ -373,7 +373,7 @@ function ResearchBudget({ state }) {
           <label className="search"><Search size={15} aria-hidden="true" /><input type="search" aria-label="Cari periset atau proposal" placeholder="Cari periset atau proposal…" value={search} onChange={e => setSearch(e.target.value)} /></label>
           <select aria-label="Filter proposal" value={proposalId} onChange={e => setProposalId(e.target.value)}>
             <option value="">Semua Proposal</option>
-            {rows.map(({ proposal }) => <option key={proposal.id} value={proposal.id}>{proposal.title}</option>)}
+            {budgetProposalOptions(rows).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </select>
         </div>
       </div>
