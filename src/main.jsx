@@ -84,9 +84,9 @@ function App() {
   return <Shell path={path} heading={heading} {...props}>{page || <><h1>{heading}</h1><Link to="/dashboard">Kembali ke Dashboard</Link></>}</Shell>
 }
 
-function SiteFrame({ brandPath, title, navigation, account, children }) {
+function SiteFrame({ brandPath, navigation, account, children }) {
   return <div className="site-frame">
-    <div className="site-hero">
+    <div className="site-masthead">
       <header className="site-header" onKeyDown={event => {
         const menu = event.target.closest('details[open]')
         if (event.key === 'Escape' && menu) {
@@ -94,14 +94,10 @@ function SiteFrame({ brandPath, title, navigation, account, children }) {
           menu.querySelector('summary').focus()
         }
       }}>
-        <Link to={brandPath} className="site-brand" aria-label="Pendanaan Riset DFRI"><img src="/kwitanku/brin_logo_official.svg" alt="BRIN" /></Link>
+        <Link to={brandPath} className="site-brand"><img src="/kwitanku/brin_logo_official.svg" alt="BRIN" /><span>Pendanaan Riset <strong>DFRI</strong></span></Link>
         {navigation}
-        <div className="site-account">{account || <CircleUserRound size={34} aria-hidden="true" />}</div>
+        <div className="site-account">{account || <span className="demo-label">Demo lokal</span>}</div>
       </header>
-      <div className="site-hero-copy">
-        <p>Pendanaan Riset DFRI</p>
-        <div className="site-hero-title">{title}</div>
-      </div>
     </div>
     {children}
     <footer className="site-footer">
@@ -112,9 +108,11 @@ function SiteFrame({ brandPath, title, navigation, account, children }) {
 }
 function Login({ state, signin }) {
   const [error, setError] = useState('')
-  return <SiteFrame brandPath="/login" title="Portal Pendanaan Riset" navigation={<nav className="site-nav" aria-label="Navigasi utama"><Link to="/login" className="selected" aria-current="page">Masuk</Link></nav>}>
-    <main className="login-page"><section className="login-card">
-    <h1>Log in to your account</h1><p>Enter your email and password below to log in</p>
+  return <SiteFrame brandPath="/login">
+    <main className="login-page">
+    <section className="login-intro"><p className="eyebrow">Ruang kerja operator</p><h2>Portal Pendanaan Riset</h2><p>Kelola proposal, pantau anggaran, dan siapkan kwitansi dalam satu ruang kerja.</p></section>
+    <section className="login-card">
+    <p className="eyebrow">Akses operator</p><h1>Masuk ke akun demo</h1><p>Gunakan akun di bawah untuk mencoba portal ini.</p>
     <div className="notice"><strong>Demo lokal</strong> — gunakan akun demo, bukan kredensial BRIN.<br /><code>{credentials.email}</code> / <code>{credentials.password}</code></div>
     <form onSubmit={e => {
       e.preventDefault()
@@ -122,11 +120,11 @@ function Login({ state, signin }) {
       if (data.get('email') !== state.auth.user.email || data.get('password') !== state.password) setError('Email atau password demo tidak sesuai.')
       else signin(data.has('remember'))
     }}>
-      <Field label="Email address"><input name="email" type="email" placeholder="email@example.com" autoComplete="username" required /></Field>
-      <Field label="Password"><input name="password" type="password" placeholder="Password" autoComplete="current-password" required /></Field>
-      <label className="check"><input type="checkbox" name="remember" /> Remember me</label>
+      <Field label="Alamat email"><input name="email" type="email" placeholder="email@example.com" autoComplete="username" required /></Field>
+      <Field label="Kata sandi"><input name="password" type="password" autoComplete="current-password" required /></Field>
+      <label className="check"><input type="checkbox" name="remember" /> Ingat saya</label>
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="button primary" type="submit"><LogIn size={16} aria-hidden="true" /> Log in</button>
+      <button className="button primary" type="submit"><LogIn size={16} aria-hidden="true" /> Masuk</button>
     </form>
   </section></main></SiteFrame>
 }
@@ -154,8 +152,11 @@ function Shell({ path, heading, state, signout, children }) {
       </div>
     </details>
   </React.Fragment>
-  return <SiteFrame brandPath="/dashboard" title={heading} navigation={navigation} account={account}>
-    <main className={path === '/user-guide' ? 'guide-page' : path === '/kwitanku' ? 'kwitanku-page' : path.startsWith('/settings/') ? 'settings-page' : ''} aria-label={heading}>{children}</main>
+  return <SiteFrame brandPath="/dashboard" navigation={navigation} account={account}>
+    <main className={path === '/user-guide' ? 'guide-page' : path === '/kwitanku' ? 'kwitanku-page' : path.startsWith('/settings/') ? 'settings-page' : ''} aria-label={heading}>
+      {path === '/kwitanku' && <PageHeading title="Kwitanku" subtitle="Buat kwitansi Excel dari invoice atau hitung PPN dan DPP." />}
+      {children}
+    </main>
   </SiteFrame>
 }
 function Field({ label, help, children }) { return <label className="field"><span>{label}</span>{children}{help && <small>{help}</small>}</label> }
@@ -174,7 +175,16 @@ function TransactionRows({ rows, proposal, manage }) {
 function Dashboard({ state }) {
   const auditNoted = state.transactions.filter(t => t.audit_status === 'NOTED')
   const auditProposal = proposals.find(p => p.id === auditNoted[0]?.proposal_id)
-  return <><PageHeading title="Selamat Datang, Operator" subtitle="Kelola transaksi dan pantau anggaran proposal Anda." />
+  const stats = [
+    ['Proposal riset', proposals.length, ClipboardList, '/proposals'],
+    ['Total pendanaan', rupiah(proposals.reduce((sum, p) => sum + Number(p.total_fund), 0)), Wallet, '/reports/budget-card'],
+    ['Realisasi disetujui', rupiah(approvedTotal(state.transactions)), ChartNoAxesCombined, '/reports/budget-card'],
+    ['Menunggu verifikasi', state.transactions.filter(t => t.status === 'PENDING').length, History, '/transactions/approvals'],
+  ]
+  return <><section className="dashboard-intro"><div><p className="eyebrow">Dashboard operator</p><h1>Selamat Datang, Operator</h1><p>Kelola transaksi dan pantau anggaran proposal Anda.</p></div><Link className="button" to="/proposals"><ClipboardList size={16} /> Lihat Proposal</Link></section>
+    <section className="dashboard-stats" aria-label="Ringkasan pendanaan">
+      {stats.map(([label, value, Icon, href]) => <Link className="card stat-card" key={label} to={href}><span className="stat-icon"><Icon size={19} aria-hidden="true" /></span><span>{label}</span><strong>{value}</strong></Link>)}
+    </section>
     {auditProposal && <div className="audit-banner"><Shield size={17} /><div><strong>Catatan Audit</strong><div>Terdapat <b>{auditNoted.length}</b> transaksi dengan catatan dari auditor yang perlu diperhatikan. <Link className="button audit-button" to={transactionLink(auditProposal)}>Lihat Transaksi →</Link></div></div></div>}
     {proposals.map(p => {
       const rows = state.transactions.filter(trx => trx.proposal_id === p.id)
@@ -210,7 +220,7 @@ function ProposalList({ state }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   return <><PageHeading title="Daftar Proposal Riset" subtitle={'Total ' + rows.length + ' proposal ditemukan.'}><button className="button" onClick={exportList}><FileSpreadsheet size={15} /> Export CSV</button></PageHeading>
-    <div className="filters proposal-filters"><label className="search"><Search size={16} /><input aria-label="Cari proposal" placeholder="Cari judul, nomor kontrak, atau peneliti..." value={search} onChange={e => setSearch(e.target.value)} /></label>
+    <section className="card proposal-directory" aria-label="Daftar proposal"><div className="filters proposal-filters"><label className="search"><Search size={16} /><input aria-label="Cari proposal" placeholder="Cari judul, nomor kontrak, atau peneliti..." value={search} onChange={e => setSearch(e.target.value)} /></label>
       <select aria-label="Jenis" value={type} onChange={e => setType(e.target.value)}><option value="">Semua Jenis</option>{Object.entries(types).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
       <select aria-label="Organisasi" value={org} onChange={e => setOrg(e.target.value)}><option value="">Semua Organisasi</option>{organizations.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
       {(search || type || org) && <button className="button" onClick={() => { setSearch(''); setType(''); setOrg('') }}>Reset Filter</button>}
@@ -219,7 +229,7 @@ function ProposalList({ state }) {
       const total = approvedTotal(state.transactions.filter(t => t.proposal_id === p.id))
       return <tr key={p.id}><td><Link to={proposalLink(p)}><strong>{p.title}</strong></Link><small><code>{p.contract_number}</code></small></td><td>{p.researcher_name}<small>{organizations[0].name}</small></td><td><span className="status">{types[p.type]}</span></td><td><code>{rupiah(p.total_fund)}</code></td><td className="list-progress">{Math.round(total * 100 / p.total_fund)}% <progress value={total} max={p.total_fund} /><small><code>{rupiah(total)}</code></small></td><td><Link className="icon details-link" to={proposalLink(p)} aria-label="Lihat Detail Proposal"><FileText size={16} /></Link></td></tr>
     }) : <tr><td colSpan="6" className="empty">Tidak ada data proposal yang cocok.</td></tr>}</Table>
-    <div className="pagination"><button className="button" disabled aria-label="Halaman sebelumnya"><ChevronLeft size={15} /></button><span className="button primary" aria-current="page">1</span><button className="button" disabled aria-label="Halaman berikutnya"><ChevronRight size={15} /></button></div>
+    <div className="pagination"><button className="button" disabled aria-label="Halaman sebelumnya"><ChevronLeft size={15} /></button><span className="button primary" aria-current="page">1</span><button className="button" disabled aria-label="Halaman berikutnya"><ChevronRight size={15} /></button></div></section>
   </>
 }
 function ProposalDetails({ proposal: p, state }) {
