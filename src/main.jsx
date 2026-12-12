@@ -20,6 +20,7 @@ import './style.css'
 const Kwitanku = lazy(() => import('./kwitanku/Workspace.jsx'))
 const ChartsReport = lazy(() => import('./ChartsReport.jsx'))
 const Lightfall = lazy(() => import('./lightfall/Lightfall.jsx'))
+const ShapeWaves = lazy(() => import('./shapewaves/ShapeWaves.jsx'))
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const subscribeToMotionPreference = notify => {
   reducedMotion.addEventListener('change', notify)
@@ -194,7 +195,7 @@ function SiteFrame({ brandPath, navigation, account, children }) {
     </footer>
   </div>
 }
-class LoginBackgroundBoundary extends React.Component {
+class BackgroundBoundary extends React.Component {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
   render() { return this.state.failed ? null : this.props.children }
@@ -215,13 +216,13 @@ function Login({ signin }) {
     <main className="login-page">
     <section className="login-intro">
       {!reduceMotion && <div className="login-intro-lightfall" aria-hidden="true">
-        <LoginBackgroundBoundary>
+        <BackgroundBoundary>
           <Suspense fallback={null}>
             <Lightfall colors={['#ffffff', '#ec2425']} backgroundColor="#742041" speed={0.3} streakCount={2}
               streakWidth={0.8} twinkle={0.3} backgroundGlow={0.1} headGlow={0.6} bloom={0.35}
               opacity={0.38} dpr={1} mouseInteraction holdToWarp intro />
           </Suspense>
-        </LoginBackgroundBoundary>
+        </BackgroundBoundary>
       </div>}
       <div>
         <p className="eyebrow">Badan Riset dan Inovasi Nasional</p>
@@ -342,12 +343,31 @@ function TransactionRows({ rows, proposal, manage, readOnly }) {
       {manage && <td>{manage(trx)}</td>}</tr>) : <tr><td colSpan={manage ? 6 : 5} className="empty">Belum ada transaksi.</td></tr>}
   </Table>
 }
+function DashboardIntro({ eyebrow, title, description, children }) {
+  const reduceMotion = useSyncExternalStore(subscribeToMotionPreference, prefersReducedMotion)
+  const [failed, setFailed] = useState(false)
+  return <section className="dashboard-intro">
+    {!reduceMotion && navigator.gpu && !failed && <div className="dashboard-intro-waves" aria-hidden="true">
+      <BackgroundBoundary>
+        <Suspense fallback={null}>
+          <ShapeWaves text="BRIN" fontFamily='Geist, "Geist Sans", system-ui, sans-serif' fontWeight={500}
+            textSize={0.6} shapes="mixed" cellSize={10} dotSize={0.75} color="#8b1a1a" hoverColor="#1e3a7b"
+            backgroundColor="#000000" speed={1} scale={1} contrast={1} brightness={0.4} flow={0} direction={0}
+            fade={0.25} interactive={true} splashRadius={40} splashStrength={0.4} glow={0.35} intro={true}
+            introDuration={1.6} paused={false} onError={() => setFailed(true)} />
+        </Suspense>
+      </BackgroundBoundary>
+    </div>}
+    <div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p>{description}</p></div>
+    {children}
+  </section>
+}
 function ReviewDashboard({ state }) {
   const [status, setStatus] = useState('PENDING')
   const statuses = ['PENDING', 'APPROVED', 'REJECTED']
   const rows = state.transactions.filter(t => t.status === status)
   return <>
-    <section className="dashboard-intro"><div><p className="eyebrow">Verifikasi pengajuan</p><h1>Dashboard Ketua Divisi</h1><p>Tinjau transaksi yang diajukan operator sebelum dicatat sebagai realisasi.</p></div></section>
+    <DashboardIntro eyebrow="Verifikasi pengajuan" title="Dashboard Ketua Divisi" description="Tinjau transaksi yang diajukan operator sebelum dicatat sebagai realisasi." />
     <div className="review-stats" aria-label="Filter status pengajuan">{statuses.map(value => <button type="button" className="card stat-card" key={value} aria-pressed={value === status} onClick={() => setStatus(value)}><Status value={value} /><strong>{state.transactions.filter(t => t.status === value).length}</strong></button>)}</div>
     <section className="card review-queue">
       <h2>Antrian Verifikasi</h2>
@@ -478,7 +498,9 @@ function Researchers({ state, write, saving }) {
 function Dashboard({ state }) {
   const auditNoted = state.transactions.filter(t => t.audit_status === 'NOTED')
   const auditProposal = state.proposals.find(p => p.id === auditNoted[0]?.proposal_id)
-  return <><section className="dashboard-intro"><div><p className="eyebrow">Dashboard operator</p><h1>Selamat Datang, Operator</h1><p>Kelola transaksi dan pantau anggaran proposal Anda.</p></div><Link className="button" to="/transactions/create"><Plus size={16} /> Tambah Transaksi</Link></section>
+  return <><DashboardIntro eyebrow="Dashboard operator" title="Selamat Datang, Operator" description="Kelola transaksi dan pantau anggaran proposal Anda.">
+    <Link className="button" to="/transactions/create"><Plus size={16} /> Tambah Transaksi</Link>
+  </DashboardIntro>
     <ResearchBudget state={state} />
     {auditProposal && <div className="audit-banner"><Shield size={17} /><div><strong>Catatan Audit</strong><div>Terdapat <b>{auditNoted.length}</b> transaksi dengan catatan dari auditor yang perlu diperhatikan. <Link className="button audit-button" to={transactionLink(auditProposal)}>Lihat Transaksi →</Link></div></div></div>}
     {state.proposals.map(p => {
