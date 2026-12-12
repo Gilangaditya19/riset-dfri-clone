@@ -357,7 +357,7 @@ function ResearchBudget({ state }) {
     ['Total Pagu Anggaran', 'ceiling', Wallet, rows.length + ' Proposal'],
     ['Total Terealisasi', 'realized', ChartNoAxesCombined, budgetPercent(totals.realized, totals.ceiling) + ' Serapan'],
     ['Total Sisa Anggaran', 'remaining', ClipboardList, budgetPercent(totals.remaining, totals.ceiling) + ' Tersedia'],
-    ['Dicadangkan (Menunggu Verifikasi)', 'pending', History, pendingCount + ' Pengajuan'],
+    [labels.PENDING, 'pending', History, pendingCount + ' Pengajuan'],
   ]
   return <>
     <section className="dashboard-stats" aria-label="Ringkasan anggaran">
@@ -368,7 +368,7 @@ function ResearchBudget({ state }) {
     </section>
     <section className="card research-budget" aria-labelledby="research-budget-heading">
       <div className="research-budget-heading">
-        <div><h2 id="research-budget-heading">Anggaran per Periset</h2><p>Sisa anggaran dihitung dari pagu dikurangi transaksi yang disetujui. Pengajuan menunggu ditampilkan terpisah.</p></div>
+        <div><h2 id="research-budget-heading">Anggaran per Periset</h2><p>Sisa anggaran dihitung dari pagu dikurangi transaksi yang disetujui. Pengajuan yang menunggu verifikasi ditampilkan terpisah.</p></div>
         <div className="research-budget-filters">
           <label className="search"><Search size={15} aria-hidden="true" /><input type="search" aria-label="Cari periset atau proposal" placeholder="Cari periset atau proposal…" value={search} onChange={e => setSearch(e.target.value)} /></label>
           <select aria-label="Filter proposal" value={proposalId} onChange={e => setProposalId(e.target.value)}>
@@ -377,7 +377,7 @@ function ResearchBudget({ state }) {
           </select>
         </div>
       </div>
-      <Table headers={['Periset / Proposal', 'Pagu', 'Realisasi', 'Dicadangkan', 'Sisa Anggaran', 'Progres']}>
+      <Table headers={['Periset / Proposal', 'Pagu', 'Realisasi', labels.PENDING, 'Sisa Anggaran', 'Progres']}>
         {filtered.length ? filtered.map(({ proposal, ceiling, realized, pending, remaining }) => <tr key={proposal.id}>
           <td><div className="budget-researcher"><span className="budget-initials" aria-hidden="true">{proposal.researcher_name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('id-ID')}</span><div><strong>{proposal.researcher_name}</strong><small>{proposal.title}</small></div></div></td>
           <td><code>{rupiah(ceiling)}</code></td><td><code>{rupiah(realized)}</code></td>
@@ -615,7 +615,7 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
     <section className="card expense-card"><h2>Formulir Pengeluaran</h2><p>Pastikan nominal tidak melebihi sisa anggaran per item.</p>
       {trx?.status === 'REJECTED' && <div className="notice"><strong>Catatan penolakan</strong><ReviewNote review={trx.review} /></div>}
       <form onSubmit={submit}>
-        <Field label="Untuk periset" help={balance ? 'Tersedia setelah cadangan: ' + rupiah(balance.remaining - balance.pending) : undefined}><select name="proposal_id" value={data.proposal_id} required disabled={!!trx} onChange={e => setData({ ...data, proposal_id: e.target.value, budget_item_id: '' })}>
+        <Field label="Untuk periset" help={balance ? 'Tersedia setelah dikurangi pengajuan yang menunggu verifikasi: ' + rupiah(balance.remaining - balance.pending) : undefined}><select name="proposal_id" value={data.proposal_id} required disabled={!!trx} onChange={e => setData({ ...data, proposal_id: e.target.value, budget_item_id: '' })}>
           <option value="">Pilih periset dan proposal</option>
           {state.proposals.map(p => <option key={p.id} value={p.id}>{p.researcher_name} · {p.title} · Sisa {rupiah(budgetSummary(p, state.transactions).remaining)}</option>)}
         </select></Field>
