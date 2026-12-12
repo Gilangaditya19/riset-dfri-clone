@@ -69,6 +69,10 @@ main{display:grid;align-content:start;gap:20px;padding:clamp(20px,3vw,40px) clam
 .dashboard-intro,.login-intro{color:white;background:radial-gradient(ellipse at 102% -10%,#9b3049bb,transparent 63%),repeating-linear-gradient(135deg,transparent 0 23px,#ffffff07 24px 25px),linear-gradient(125deg,#132342,#263f71);border-radius:22px;box-shadow:0 12px 28px #16294f24}
 .dashboard-intro{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:clamp(21px,2.5vw,32px);min-height:156px;background:radial-gradient(ellipse at 100% 0,#691936,transparent 63%),repeating-linear-gradient(135deg,transparent 0 36px,#ffffff0a 37px 38px),linear-gradient(115deg,#152449,#1f2d59);box-shadow:0 2px 4px #16294f40}
 .dashboard-intro h1{font-size:clamp(26px,2.65vw,34px);line-height:1.16;margin:6px 0 4px}
+.dashboard-intro{position:relative;isolation:isolate}
+.dashboard-intro-waves{position:absolute;inset:0;z-index:-1;overflow:hidden;border-radius:inherit;pointer-events:none}
+.dashboard-intro-waves .shape-waves[data-ready="false"]{visibility:hidden}
+.dashboard-intro-waves .shape-waves::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,#152449d9,#15244938 65%,#6919363d)}
 .dashboard-intro p:not(.eyebrow){font-size:17px}
 .dashboard-intro p,.login-intro p{color:#e2eafc}
 .dashboard-intro .button{color:#192f65;background:white;border-color:white;min-height:44px}
