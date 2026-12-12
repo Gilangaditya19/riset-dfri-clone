@@ -122,6 +122,10 @@ td.empty{text-align:center;color:var(--muted);padding:26px}
 .proposal-directory{display:grid;gap:16px;min-width:0}
 .proposal-directory>.table-scroll{margin-top:0}
 .proposal-directory .proposal-filters{background:var(--panel)}
+.proposal-management{display:grid;justify-items:start;gap:12px;min-width:0}
+.proposal-management>.card,.proposal-management>.table-scroll,.proposal-management>form{width:100%}
+.proposal-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}
+.proposal-editor form .form-actions,.proposal-management form .form-actions{margin-top:14px}
 .proposal-filters .search input{width:100%}.list-progress{min-width:120px;font-size:11px}.list-progress progress{background:#eff2f7}.list-progress progress::-webkit-progress-value{background:#ff9d00}
 .details-link{color:#155dfb}.pagination{display:flex;justify-content:flex-end;gap:6px}.pagination .button{min-width:32px;padding:3px 6px;min-height:32px}.pagination button:disabled{opacity:.45;cursor:default}
 .back-heading,.heading-meta{display:flex;align-items:center;gap:10px}.heading-meta{color:#475569;flex-wrap:wrap}.termin-pill{background:#155dfb;color:white;border-radius:999px;padding:2px 8px;font-size:11px}.termin-pill.purple{background:#a000ff}

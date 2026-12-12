@@ -8,11 +8,12 @@ const profiles = [
   { id: operator.id, role: 'operator', display_name: 'Operator Demo' },
   { id: ketua.id, role: 'ketua_divisi', display_name: 'Ketua Demo' },
 ]
-const periset = [{ id: '3', researcher_name: 'Periset Fiktif', title: 'Studi Demo', total_fund: 500000,
+const periset = [{ id: '3', pusat_riset_id: '5', researcher_name: 'Periset Fiktif', title: 'Studi Demo', total_fund: 500000,
   budget_items: [{ id: 1, name: 'Anggaran Proposal', amount: 500000 }] }]
 const pending = { id: '8', periset_id: '3', budget_item_id: 1, amount: 300000, status: 'PENDING', version: 1 }
 const rejected = { ...pending, status: 'REJECTED', reviewer_note: 'Periksa bukti', verified_by: ketua.id, verified_at: '2026-01-20T12:00:00Z' }
 const input = { budget_item_id: '1', description: ' Uji coba ', amount: '200000', transaction_date: '2026-01-25', recipient_name: '', spj_link: '' }
+const pusat_riset = [{ id: '5', name: 'Pusat Demo' }]
 
 function fakeClient(rows, failure) {
   const calls = []
@@ -29,10 +30,11 @@ function fakeClient(rows, failure) {
         delete() { query.delete = true; return builder },
         eq(field, value) { query.filters.push([field, value]); return builder },
         neq(field, value) { query.filters.push([field, value, 'neq']); return builder },
+        single() { query.single = true; return builder },
         maybeSingle() { query.single = true; return builder },
         then(resolve) {
           if (failure) return resolve(failure)
-          const data = rows[table]
+          const data = table === 'pusat_riset' && !Object.hasOwn(rows, table) ? pusat_riset : rows[table]
           if (query.single && Array.isArray(data)) {
             const row = data.find(row => query.filters.every(([column, value]) => row[column] === value))
             return resolve({ data: row ? { id: row.id } : null })
@@ -76,6 +78,8 @@ test('loads Supabase rows and derives the UI role from the authenticated profile
   assert.equal(state.role, 'ketua')
   assert.equal(state.auth.user.name, 'Ketua Demo')
   assert.equal(state.proposals[0].contract_number, 'DEMO/003')
+  assert.equal(state.proposals[0].pusat_riset_id, 5)
+  assert.deepEqual(state.centers, [{ id: 5, name: 'Pusat Demo' }])
   assert.deepEqual(state.proposals[0].budget_items[0], { id: 1, proposal_id: 3, name: 'Anggaran Proposal', amount: '500000' })
   assert.equal(state.transactions[0].proposal_id, 3)
   assert.equal(state.transactions[0].amount, '300000')
@@ -115,4 +119,41 @@ test('surfaces Supabase errors and zero-row updates instead of assuming success'
   await assert.rejects(createDfriData(client).deleteTransaction(8), /Data sudah berubah/)
   const denied = fakeClient({}, { error: { message: 'permission denied' } })
   await assert.rejects(createDfriData(denied.client).load(operator), /permission denied/)
+})
+
+test('writes proposal metadata to the same records used by budgets and transactions', async () => {
+  const { client } = fakeClient({ profiles, periset, transactions: [pending] })
+  const state = await createDfriData(client).load(operator)
+  const writer = fakeClient({ periset: { id: 3 }, pusat_riset: { id: 6 } })
+  const api = createDfriData(writer.client)
+  const values = { title: 'Studi Baru', researcher_name: 'Periset Demo', total_fund: '600000', contract_number: ' DEMO/003 ', type: 'MODEL', proposal_status: 'ACTIVE', scheme: ' Skema Demo ', period: '2026', pusat_riset_id: '5' }
+  await api.saveProposal(state, values, null)
+  assert.deepEqual(writer.calls.at(-1).insert, { ...values, contract_number: 'DEMO/003', scheme: 'Skema Demo', pusat_riset_id: 5, budget_items: [{ id: 1, name: 'Anggaran Proposal', amount: '600000' }] })
+  await api.saveProposal(state, values, 3)
+  assert.deepEqual(writer.calls.at(-1).filters[0], ['id', 3])
+  assert.equal(writer.calls.at(-1).update.total_fund, '600000')
+  assert.equal(writer.calls.at(-1).update.pusat_riset_id, 5)
+  await assert.rejects(api.saveProposal(state, { ...values, pusat_riset_id: '7' }, 3), /Pilih pusat riset/)
+  await assert.rejects(api.deleteProposal(state, 3), /masih memiliki transaksi/)
+  await assert.rejects(api.saveProposal({ ...state, role: 'ketua' }, values), /Hanya operator/)
+  await api.deleteProposal({ ...state, transactions: [] }, 3)
+  assert.equal(writer.calls.at(-1).delete, true)
+})
+
+test('manages centers and reports in-use and duplicate constraints clearly', async () => {
+  const { client } = fakeClient({ profiles, periset, transactions: [] })
+  const state = await createDfriData(client).load(operator)
+  const writer = fakeClient({ pusat_riset: { id: '6' } })
+  const api = createDfriData(writer.client)
+  assert.equal(await api.saveCenter(state, ' Pusat Baru '), 6)
+  assert.deepEqual(writer.calls.at(-1).insert, { name: 'Pusat Baru' })
+  await api.saveCenter(state, 'Pusat Edit', 6)
+  assert.deepEqual(writer.calls.at(-1).update, { name: 'Pusat Edit' })
+  await api.deleteCenter(state, 6)
+  assert.equal(writer.calls.at(-1).delete, true)
+  await assert.rejects(api.deleteCenter(state, 5), /masih digunakan/)
+  await assert.rejects(api.saveCenter({ ...state, role: 'ketua' }, 'Pusat Baru'), /Hanya operator/)
+  const conflict = code => createDfriData(fakeClient({}, { error: { code, message: 'conflict' } }).client)
+  await assert.rejects(conflict('23505').saveCenter(state, 'Pusat Demo'), /sudah digunakan/)
+  await assert.rejects(conflict('23503').deleteCenter(state, 6), /masih digunakan/)
 })

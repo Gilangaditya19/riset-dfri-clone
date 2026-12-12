@@ -7,7 +7,7 @@ export function authenticate(state, email, password) {
 }
 export function canAccessRoute(role, path) {
   if (role === 'operator') return !path.startsWith('/verifikasi')
-  return role === 'ketua' && (['/dashboard', '/user-guide'].includes(path) || /^\/verifikasi\/[1-9]\d*$/.test(path))
+  return role === 'ketua' && (['/dashboard', '/user-guide', '/proposals'].includes(path) || /^\/(verifikasi|proposals)\/[1-9]\d*$/.test(path))
 }
 export const permissions = ['view_dashboard', 'create_transactions', 'view_reports', 'view_budget_card', 'view_proposals']
 export const types = { PURWARUPA: 'Purwarupa', MODEL: 'Model', UNCLASSIFIED: 'Belum diklasifikasikan' }
