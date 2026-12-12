@@ -9,12 +9,14 @@ import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
 import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows } from './dashboard-budget.mjs'
+import { chartsReportPath } from './report-charts.mjs'
 import '@fontsource-variable/roboto-condensed'
 import '@fontsource-variable/source-serif-4'
 import '@fontsource-variable/source-code-pro'
 import './style.css'
 
 const Kwitanku = lazy(() => import('./kwitanku/Workspace.jsx'))
+const ChartsReport = lazy(() => import('./ChartsReport.jsx'))
 const organizationName = 'Organisasi Riset Penerbangan dan Antariksa'
 const portalName = 'Pendanaan Riset ' + organizationName
 
@@ -22,7 +24,7 @@ const proposalLink = p => '/proposals/' + p.id
 const transactionLink = p => proposalLink(p) + '/transactions'
 const titles = {
   '/dashboard': 'Dashboard Operator', '/proposals': 'Daftar Proposal Riset', '/transactions/approvals': 'Verifikasi Pembayaran',
-  '/reports/budget-card': 'Kartu Kendali Anggaran', '/user-guide': 'Panduan Pengguna',
+  '/reports/budget-card': 'Kartu Kendali Anggaran', [chartsReportPath]: 'Laporan Diagram', '/user-guide': 'Panduan Pengguna',
   '/settings/profile': 'Profile settings', '/settings/password': 'Password settings', '/settings/appearance': 'Appearance settings',
   '/settings/two-factor': 'Two-Factor Authentication',
   '/kwitanku': 'Kwitanku',
@@ -135,6 +137,7 @@ function Workspace({ api, user }) {
   else if (path === '/transactions/create') page = <TransactionForm key={path} {...props} />
   else if (path === '/proposals') page = <ProposalList {...props} />
   else if (path === '/reports/budget-card') page = <BudgetReport state={state} />
+  else if (path === chartsReportPath) page = <Suspense fallback={<p>Memuat laporan diagram…</p>}><ChartsReport state={state} /></Suspense>
   else if (path === '/transactions/approvals') page = <Approvals state={state} />
   else if (path === '/user-guide') page = <Guide />
   else if (path === '/kwitanku') page = <Suspense fallback={<p>Memuat Kwitanku…</p>}><Kwitanku /></Suspense>
@@ -250,7 +253,7 @@ function Login({ signin }) {
 const navGroups = [
   ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals'], ['Data Periset', '/periset']]],
   ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Kwitanku', '/kwitanku']]],
-  ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card']]],
+  ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card'], ['Laporan Diagram', chartsReportPath]]],
 ]
 function navLink(label, href, path) {
   return { label, href, current: path === href, onClick: navigateLink(href) }
@@ -258,13 +261,16 @@ function navLink(label, href, path) {
 function Shell({ path, heading, state, signout, role, children }) {
   const isKetua = role === 'ketua'
   const user = state.auth.user
-  const items = [navLink('Dashboard', '/dashboard', path), ...(isKetua ? [navLink('Daftar Proposal', '/proposals', path)] :
-    navGroups.map(([label, Icon, links]) => ({
+  const groups = navGroups.flatMap(([label, Icon, entries]) => {
+    const links = isKetua ? entries.filter(([, href]) => href === chartsReportPath) : entries
+    return links.length ? [{
       label: <>{label}<ChevronDown size={14} aria-hidden="true" /></>,
       route: path,
       routes: links.map(([, href]) => href),
       submenu: <div className="popover">{links.map(([name, href]) => <Link key={href} to={href} className={isNavRoute(path, href) ? 'selected' : ''} aria-current={path === href ? 'page' : undefined}><Icon size={15} aria-hidden="true" />{name}</Link>)}</div>,
-    })))]
+    }] : []
+  })
+  const items = [navLink('Dashboard', '/dashboard', path), ...(isKetua ? [navLink('Daftar Proposal', '/proposals', path)] : []), ...groups]
   const navigation = <GooeyNav items={items} activeIndex={activeNavIndex(path, items)} label="Navigasi utama" className="site-nav" theme="light"
     color="#1e3a7b" activeTextColor="#fff" colors={['#1e3a7b', '#a7202b', '#c64152']} size="sm" spread={21} />
   const account = <React.Fragment key={path}>
