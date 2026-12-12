@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import React, { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import toast from 'react-hot-toast'
 import { ArrowLeft, ArrowRight, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LayoutDashboard, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
@@ -17,6 +17,13 @@ import './style.css'
 
 const Kwitanku = lazy(() => import('./kwitanku/Workspace.jsx'))
 const ChartsReport = lazy(() => import('./ChartsReport.jsx'))
+const Lightfall = lazy(() => import('./lightfall/Lightfall.jsx'))
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+const subscribeToMotionPreference = notify => {
+  reducedMotion.addEventListener('change', notify)
+  return () => reducedMotion.removeEventListener('change', notify)
+}
+const prefersReducedMotion = () => reducedMotion.matches
 const organizationName = 'Organisasi Riset Penerbangan dan Antariksa'
 const portalName = 'Pendanaan Riset ' + organizationName
 
@@ -180,7 +187,13 @@ function SiteFrame({ brandPath, navigation, account, hideFooter, children }) {
     </footer>}
   </div>
 }
+class LoginBackgroundBoundary extends React.Component {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() { return this.state.failed ? null : this.props.children }
+}
 function Login({ signin }) {
+  const reduceMotion = useSyncExternalStore(subscribeToMotionPreference, prefersReducedMotion)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [email, setEmail] = useState('')
@@ -194,6 +207,15 @@ function Login({ signin }) {
   return <SiteFrame brandPath="/login" hideFooter>
     <main className="login-page">
     <section className="login-intro">
+      {!reduceMotion && <div className="login-intro-lightfall" aria-hidden="true">
+        <LoginBackgroundBoundary>
+          <Suspense fallback={null}>
+            <Lightfall colors={['#ffffff', '#ec2425']} backgroundColor="#742041" speed={0.3} streakCount={2}
+              streakWidth={0.8} twinkle={0.3} backgroundGlow={0.1} headGlow={0.6} bloom={0.35}
+              opacity={0.38} dpr={1} mouseInteraction holdToWarp intro />
+          </Suspense>
+        </LoginBackgroundBoundary>
+      </div>}
       <div>
         <p className="eyebrow">Badan Riset dan Inovasi Nasional</p>
         <h2>Pendanaan Riset <span>{organizationName}</span></h2>
