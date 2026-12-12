@@ -38,7 +38,7 @@ export function proposalBudgetItems(proposal) {
 export function migrateState(state) {
   return Array.isArray(state.proposals) ? state : { ...state, proposals }
 }
-export function saveResearcher(state, input, editingId, role) {
+export function saveProposal(state, input, editingId, role) {
   if (role !== 'operator') throw new Error('Hanya operator yang dapat mengubah data periset.')
   const researcher_name = input.researcher_name.trim()
   const title = input.title.trim()
@@ -85,7 +85,7 @@ function resizeBudgetItems(items, transactions, ceiling) {
     return { ...item, amount: String(amount) }
   })
 }
-export function deleteResearcher(state, id, role) {
+export function deleteProposal(state, id, role) {
   if (role !== 'operator') throw new Error('Hanya operator yang dapat mengubah data periset.')
   if (state.transactions.some(t => t.proposal_id === id)) throw new Error('Data periset yang memiliki transaksi tidak dapat dihapus.')
   return { ...state, lastProposalId: Math.max(state.lastProposalId ?? 0, id), proposals: state.proposals.filter(p => p.id !== id) }

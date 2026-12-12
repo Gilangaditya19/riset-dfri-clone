@@ -3,7 +3,7 @@ import { BarChart, Bar, CartesianGrid, LineChart, Line, PieChart, Pie, Responsiv
 import { ChartNoAxesCombined, ClipboardList, History, Wallet } from 'lucide-react'
 import { rupiah } from './demo.mjs'
 import { budgetProposalOptions } from './dashboard-budget.mjs'
-import { aggregateReport, reportYear, statusLabels } from './report-charts.mjs'
+import { aggregateReport, matchesReportCenter, reportYear, statusLabels } from './report-charts.mjs'
 import './report-charts.css'
 
 const series = [
@@ -110,7 +110,7 @@ function MonthlyLine({ months, annualCount }) {
 export default function ChartsReport({ state }) {
   const [centerId, setCenterId] = useState('')
   const [proposalId, setProposalId] = useState('')
-  const options = budgetProposalOptions(state.proposals.filter(p => !centerId || String(p.pusat_riset_id) === centerId).map(proposal => ({ proposal })))
+  const options = budgetProposalOptions(state.proposals.filter(p => matchesReportCenter(p, centerId)).map(proposal => ({ proposal })))
   const { budgets, totals, statuses, months, annualCount } = aggregateReport(state, { centerId, proposalId })
   const kpis = [['Total Pagu', totals.ceiling, Wallet], ['Total Realisasi', totals.realized, ChartNoAxesCombined],
     ['Sisa Anggaran', totals.remaining, ClipboardList], [statusLabels.PENDING, totals.pending, History]]

@@ -10,9 +10,13 @@ export const statusLabels = {
 
 const monthLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 
+export function matchesReportCenter(proposal, centerId) {
+  return !centerId || (proposal.centerIds ?? [proposal.pusat_riset_id]).includes(Number(centerId))
+}
+
 export function aggregateReport({ proposals, transactions }, { centerId = '', proposalId = '' } = {}) {
   const budgets = proposals
-    .filter(p => (!centerId || String(p.pusat_riset_id) === centerId) && (!proposalId || String(p.id) === proposalId))
+    .filter(p => matchesReportCenter(p, centerId) && (!proposalId || String(p.id) === proposalId))
     .map(p => ({ id: p.id, name: p.researcher_name, title: p.title, ceiling: Number(p.total_fund), realized: 0, pending: 0 }))
   const byProposal = new Map(budgets.map(budget => [budget.id, budget]))
   const statuses = Object.entries(statusLabels).map(([status, label]) => ({ status, label, amount: 0, count: 0 }))

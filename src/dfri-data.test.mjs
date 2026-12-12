@@ -14,6 +14,7 @@ const pending = { id: '8', periset_id: '3', budget_item_id: 1, amount: 300000, s
 const rejected = { ...pending, status: 'REJECTED', reviewer_note: 'Periksa bukti', verified_by: ketua.id, verified_at: '2026-01-20T12:00:00Z' }
 const input = { budget_item_id: '1', description: ' Uji coba ', amount: '200000', transaction_date: '2026-01-25', recipient_name: '', spj_link: '', transaction_number: 'TRX/01', transaction_kind: 'KREDIT', procurement_method: 'SWAKELOLA', proposed_by: 'Periset' }
 const pusat_riset = [{ id: '5', name: 'Pusat Demo' }]
+const researchers = [{ id: '2', name: 'Nama Periset', pusat_riset_id: '5', proposal_id: '3' }]
 
 function fakeClient(rows, failure) {
   const calls = []
@@ -35,7 +36,7 @@ function fakeClient(rows, failure) {
         maybeSingle() { query.single = true; return builder },
         then(resolve) {
           if (failure) return resolve(failure)
-          const data = table === 'pusat_riset' && !Object.hasOwn(rows, table) ? pusat_riset : rows[table]
+          const data = rows[table] ?? { pusat_riset, researchers }[table]
           if (query.single && Array.isArray(data)) {
             const row = data.find(row => query.filters.every(([column, value, operator]) =>
               operator === 'is' ? row[column] === value : value !== null && row[column] === value))
@@ -81,6 +82,7 @@ test('loads Supabase rows and derives the UI role from the authenticated profile
   assert.equal(state.auth.user.name, 'Ketua Demo')
   assert.equal(state.proposals[0].contract_number, 'DEMO/003')
   assert.equal(state.proposals[0].pusat_riset_id, 5)
+  assert.equal(state.proposals[0].researcher_name, 'Periset Fiktif')
   assert.deepEqual(state.centers, [{ id: 5, name: 'Pusat Demo' }])
   assert.deepEqual(state.proposals[0].budget_items[0], { id: 1, proposal_id: 3, name: 'Anggaran Proposal', amount: '500000' })
   assert.equal(state.transactions[0].proposal_id, 3)
@@ -94,8 +96,9 @@ test('sends only allowed columns for inserts and verification; the server sets r
   const { client, calls } = fakeClient({ profiles, periset, transactions: [pending] })
   const api = createDfriData(client)
   const state = await api.load(operator)
-  await api.saveResearcher(state, { researcher_name: 'Baru', title: 'Demo', total_fund: '1000', pusat_riset_id: '5' }, null)
-  assert.deepEqual(calls.at(-1).insert, { researcher_name: 'Baru', title: 'Demo', total_fund: '1000', pusat_riset_id: 5, budget_items: [{ id: 1, name: 'Anggaran Proposal', amount: '1000' }] })
+  await api.saveResearcher(state, { name: ' Baru ', pusat_riset_id: '5', proposal_id: '3' }, null)
+  assert.equal(calls.at(-1).table, 'researchers')
+  assert.deepEqual(calls.at(-1).insert, { name: 'Baru', pusat_riset_id: 5, proposal_id: 3 })
   await api.saveTransaction(state, state.proposals[0], input, null, 'PENDING')
   assert.deepEqual(calls.at(-1).insert, { ...input, budget_item_id: 1, description: 'Uji coba', recipient_name: 'Periset Fiktif', status: 'PENDING', periset_id: 3 })
   await assert.rejects(api.reviewTransaction(state, 8, 'APPROVED', ''), /Hanya Ketua Divisi/)
@@ -136,9 +139,9 @@ test('writes proposal metadata to the same records used by budgets and transacti
   assert.equal(writer.calls.at(-1).update.total_fund, '600000')
   assert.equal(writer.calls.at(-1).update.pusat_riset_id, 5)
   await assert.rejects(api.saveProposal(state, { ...values, pusat_riset_id: '7' }, 3), /Pilih pusat riset/)
-  await assert.rejects(api.deleteProposal(state, 3), /masih memiliki transaksi/)
+  await assert.rejects(api.deleteProposal({ ...state, researchers: [] }, 3), /masih memiliki transaksi/)
   await assert.rejects(api.saveProposal({ ...state, role: 'ketua' }, values), /Hanya operator/)
-  await api.deleteProposal({ ...state, transactions: [] }, 3)
+  await api.deleteProposal({ ...state, transactions: [], researchers: [] }, 3)
   assert.equal(writer.calls.at(-1).delete, true)
 })
 
@@ -154,39 +157,75 @@ test('saves proposals without removed fields and leaves existing metadata untouc
   }
 
   const emptyMetadata = [{ ...periset[0], contract_number: null, scheme: null, pusat_riset_id: null }]
-  const loaded = await createDfriData(fakeClient({ profiles, periset: emptyMetadata, transactions: [] }).client).load(operator)
+  const loaded = await createDfriData(fakeClient({ profiles, periset: emptyMetadata, researchers: [{ ...researchers[0], pusat_riset_id: null }], transactions: [] }).client).load(operator)
   assert.deepEqual(loaded.proposals.map(p => [p.contract_number, p.scheme, p.pusat_riset_id]), [[null, null, null]])
 })
 
-test('requires a valid research center when creating or editing a researcher', async () => {
+test('requires an existing proposal and research center when creating or editing a researcher', async () => {
   const { client } = fakeClient({ profiles, periset, transactions: [] })
   const state = await createDfriData(client).load(operator)
-  const writer = fakeClient({ periset: { id: 3 } })
+  const writer = fakeClient({ researchers: { id: 2 } })
   const api = createDfriData(writer.client)
-  const values = { researcher_name: 'Periset', title: 'Studi', total_fund: '500000' }
+  const values = { name: 'Periset' }
   await assert.rejects(api.saveResearcher(state, values), /Pilih pusat riset/)
-  await assert.rejects(api.saveResearcher(state, { ...values, pusat_riset_id: '7' }, 3), /Pilih pusat riset/)
+  await assert.rejects(api.saveResearcher(state, { ...values, pusat_riset_id: '7' }, 2), /Pilih pusat riset/)
+  await assert.rejects(api.saveResearcher(state, { ...values, pusat_riset_id: '5' }), /Pilih proposal/)
   await assert.rejects(api.saveResearcher({ ...state, role: 'ketua' }, { ...values, pusat_riset_id: '5' }), /Hanya operator/)
   assert.equal(writer.calls.length, 0)
-  await api.saveResearcher(state, { ...values, pusat_riset_id: '5' }, 3)
-  assert.equal(writer.calls.at(-1).update.pusat_riset_id, 5)
+  await api.saveResearcher(state, { ...values, pusat_riset_id: '5', proposal_id: '3' }, 2)
+  assert.deepEqual(writer.calls.at(-1).update, { name: 'Periset', pusat_riset_id: 5, proposal_id: 3 })
 })
 
 test('rejects stale researcher edits after a center assignment changes', async () => {
   for (const previousCenter of [null, 5]) {
-    const seenRow = { ...periset[0], pusat_riset_id: previousCenter }
-    const seen = await createDfriData(fakeClient({ profiles, periset: [seenRow], transactions: [] }).client).load(operator)
-    const currentRow = { ...seenRow, id: 3, total_fund: '500000', pusat_riset_id: 6 }
-    const api = createDfriData(fakeClient({ periset: [currentRow] }).client)
-    const values = { ...seen.proposals[0], title: 'Studi Baru', pusat_riset_id: '5' }
-    await assert.rejects(api.saveResearcher(seen, values, 3), /Data sudah berubah/)
+    const seenRow = { ...researchers[0], id: 2, pusat_riset_id: previousCenter }
+    const seen = await createDfriData(fakeClient({ profiles, periset, researchers: [seenRow], transactions: [] }).client).load(operator)
+    const currentRow = { ...seenRow, proposal_id: 3, pusat_riset_id: 6 }
+    const api = createDfriData(fakeClient({ researchers: [currentRow] }).client)
+    const values = { name: 'Nama Baru', pusat_riset_id: '5', proposal_id: '3' }
+    await assert.rejects(api.saveResearcher(seen, values, 2), /Data sudah berubah/)
+    await assert.rejects(createDfriData(fakeClient({ researchers: [{ ...currentRow, pusat_riset_id: previousCenter, proposal_id: 4 }] }).client)
+      .saveResearcher(seen, values, 2), /Data sudah berubah/)
 
-    const unchanged = fakeClient({ periset: [{ ...currentRow, pusat_riset_id: previousCenter }] })
-    await createDfriData(unchanged.client).saveResearcher(seen, values, 3)
+    const unchanged = fakeClient({ researchers: [{ ...currentRow, pusat_riset_id: previousCenter }] })
+    await createDfriData(unchanged.client).saveResearcher(seen, values, 2)
     assert.deepEqual(unchanged.calls[0].filters.at(-1), previousCenter === null
       ? ['pusat_riset_id', null, 'is']
       : ['pusat_riset_id', previousCenter])
   }
+})
+
+test('deduplicates linked centers and protects proposals and centers in use', async () => {
+  const state = await createDfriData(fakeClient({ profiles, periset, transactions: [],
+    researchers: [...researchers, { ...researchers[0], id: '4', pusat_riset_id: '6' }, { ...researchers[0], id: '5' }],
+  }).client).load(operator)
+  assert.deepEqual(state.proposals[0].centerIds, [5, 6])
+  assert.equal(state.proposals[0].researcher_name, 'Periset Fiktif')
+  const writer = fakeClient({ researchers: { id: 2 } })
+  const api = createDfriData(writer.client)
+  await assert.rejects(api.deleteCenter(state, 5), /masih digunakan oleh periset/)
+  await assert.rejects(api.deleteProposal(state, 3), /masih digunakan oleh periset/)
+  await assert.rejects(api.deleteResearcher({ ...state, role: 'ketua' }, 2), /Hanya operator/)
+  await assert.rejects(createDfriData(fakeClient({}, { error: { code: '23503' } }).client)
+    .deleteProposal({ ...state, researchers: [] }, 3), /masih digunakan oleh periset atau transaksi/)
+  assert.equal(writer.calls.length, 0)
+  await api.deleteResearcher(state, 2)
+  assert.equal(writer.calls[0].table, 'researchers')
+  assert.equal(writer.calls[0].delete, true)
+})
+
+test('uses the legacy center only when there are no linked researchers', async () => {
+  const writer = fakeClient({ pusat_riset: { id: 5 } })
+  const api = createDfriData(writer.client)
+  for (const linkedCenter of [6, null, undefined]) {
+    const state = await createDfriData(fakeClient({ profiles, periset, transactions: [],
+      researchers: linkedCenter === undefined ? [] : [{ ...researchers[0], pusat_riset_id: linkedCenter }],
+    }).client).load(operator)
+    assert.deepEqual(state.proposals[0].centerIds, linkedCenter === null ? [] : [linkedCenter ?? 5])
+    if (linkedCenter === undefined) await assert.rejects(api.deleteCenter(state, 5), /masih digunakan/)
+    else await api.deleteCenter(state, 5)
+  }
+  assert.equal(writer.calls.length, 2)
 })
 
 test('manages centers and reports in-use and duplicate constraints clearly', async () => {
