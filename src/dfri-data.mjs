@@ -4,7 +4,6 @@ export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Se
 
 export function mapProposal(row) {
   return { ...row, id: Number(row.id), organization_id: organizations[0].id, pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id), total_fund: String(row.total_fund),
-    contract_number: row.contract_number ?? 'DEMO/' + String(row.id).padStart(3, '0'),
     budget_items: row.budget_items.map(item => ({ id: Number(item.id), proposal_id: Number(row.id), name: item.name, amount: String(item.amount) })) }
 }
 
@@ -84,16 +83,19 @@ export function createDfriData(client) {
     },
     async saveProposal(state, input, id) {
       requireOperator(state)
-      const contract_number = input.contract_number.trim()
-      const scheme = input.scheme.trim()
+      const contract_number = input.contract_number?.trim()
+      const scheme = input.scheme?.trim()
       const period = input.period.trim()
       const { type, proposal_status } = input
-      const pusat_riset_id = Number(input.pusat_riset_id)
-      if (!contract_number || contract_number.length > 120) throw new Error('Isi nomor kontrak (maksimal 120 karakter).')
-      if (scheme.length > 120 || period.length > 80) throw new Error('Skema atau periode terlalu panjang.')
+      const pusat_riset_id = input.pusat_riset_id === undefined ? undefined : Number(input.pusat_riset_id)
+      if (contract_number !== undefined && (!contract_number || contract_number.length > 120)) throw new Error('Isi nomor kontrak (maksimal 120 karakter).')
+      if (scheme?.length > 120 || period.length > 80) throw new Error('Skema atau periode terlalu panjang.')
       if (!Object.hasOwn(types, type) || !Object.hasOwn(proposalStatuses, proposal_status)) throw new Error('Pilih jenis dan status proposal yang valid.')
-      if (!state.centers.some(center => center.id === pusat_riset_id)) throw new Error('Pilih pusat riset yang valid.')
-      const row = { ...researcherPayload(state, input, id), contract_number, scheme: scheme || null, period: period || null, type, proposal_status, pusat_riset_id }
+      if (pusat_riset_id !== undefined && !state.centers.some(center => center.id === pusat_riset_id)) throw new Error('Pilih pusat riset yang valid.')
+      const row = { ...researcherPayload(state, input, id), period: period || null, type, proposal_status,
+        ...(contract_number !== undefined && { contract_number }),
+        ...(scheme !== undefined && { scheme: scheme || null }),
+        ...(pusat_riset_id !== undefined && { pusat_riset_id }) }
       if (id) await requireChanged(researcherUpdate(client, state, row, id))
       else await result(client.from('periset').insert(row))
     },

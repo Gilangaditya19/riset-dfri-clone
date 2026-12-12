@@ -8,7 +8,7 @@ const profiles = [
   { id: operator.id, role: 'operator', display_name: 'Operator Demo' },
   { id: ketua.id, role: 'ketua_divisi', display_name: 'Ketua Demo' },
 ]
-const periset = [{ id: '3', pusat_riset_id: '5', researcher_name: 'Periset Fiktif', title: 'Studi Demo', total_fund: 500000,
+const periset = [{ id: '3', pusat_riset_id: '5', researcher_name: 'Periset Fiktif', title: 'Studi Demo', total_fund: 500000, contract_number: 'DEMO/003',
   budget_items: [{ id: 1, name: 'Anggaran Proposal', amount: 500000 }] }]
 const pending = { id: '8', periset_id: '3', budget_item_id: 1, amount: 300000, status: 'PENDING', version: 1 }
 const rejected = { ...pending, status: 'REJECTED', reviewer_note: 'Periksa bukti', verified_by: ketua.id, verified_at: '2026-01-20T12:00:00Z' }
@@ -138,6 +138,22 @@ test('writes proposal metadata to the same records used by budgets and transacti
   await assert.rejects(api.saveProposal({ ...state, role: 'ketua' }, values), /Hanya operator/)
   await api.deleteProposal({ ...state, transactions: [] }, 3)
   assert.equal(writer.calls.at(-1).delete, true)
+})
+
+test('saves proposals without removed fields and leaves existing metadata untouched on edit', async () => {
+  const { client } = fakeClient({ profiles, periset, transactions: [] })
+  const state = await createDfriData(client).load(operator)
+  const writer = fakeClient({ periset: { id: 3 } })
+  const api = createDfriData(writer.client)
+  const values = { title: 'Studi Baru', researcher_name: 'Pelaksana Demo', total_fund: '500000', type: 'MODEL', proposal_status: 'ACTIVE', period: '' }
+  for (const [id, action] of [[null, 'insert'], [3, 'update']]) {
+    await api.saveProposal(state, values, id)
+    assert.deepEqual(writer.calls.at(-1)[action], { ...values, period: null, budget_items: [{ id: 1, name: 'Anggaran Proposal', amount: '500000' }] })
+  }
+
+  const emptyMetadata = [{ ...periset[0], contract_number: null, scheme: null, pusat_riset_id: null }]
+  const loaded = await createDfriData(fakeClient({ profiles, periset: emptyMetadata, transactions: [] }).client).load(operator)
+  assert.deepEqual(loaded.proposals.map(p => [p.contract_number, p.scheme, p.pusat_riset_id]), [[null, null, null]])
 })
 
 test('manages centers and reports in-use and duplicate constraints clearly', async () => {
