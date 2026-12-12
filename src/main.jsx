@@ -1,14 +1,13 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, FileSpreadsheet, FileText, History, LayoutDashboard, LogIn, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
-import { approvedTotal, authenticate, available, budgetSummary, canAccessRoute, credentials, dateLabel, deleteResearcher, demoNotices, divisionHead, guide, migrateState, organizations, proposalBudgetItems, reviewTransaction, rupiah, saveResearcher, saveTransaction, seed, types } from './demo.mjs'
+import { approvedTotal, available, budgetSummary, canAccessRoute, credentials, dateLabel, demoNotices, divisionHead, guide, organizations, proposalBudgetItems, rupiah, types } from './demo.mjs'
+import { dfri } from './supabase.mjs'
 import '@fontsource-variable/instrument-sans'
 import './style.css'
 
 const Kwitanku = lazy(() => import('./kwitanku/Workspace.jsx'))
 
-const key = 'dfri-demo-data'
-const session = 'dfri-demo-session'
 const proposalLink = p => '/proposals/' + p.id
 const transactionLink = p => proposalLink(p) + '/transactions'
 const titles = {
@@ -18,9 +17,6 @@ const titles = {
   '/settings/two-factor': 'Two-Factor Authentication',
   '/kwitanku': 'Kwitanku',
   '/periset': 'Data Periset', '/transactions/create': 'Tambah Transaksi',
-}
-function getState() {
-  try { return migrateState(JSON.parse(localStorage.getItem(key)) || seed()) } catch { return seed() }
 }
 function Link({ to, className, children, ...props }) {
   return <a href={to} className={className} onClick={e => {
@@ -35,45 +31,81 @@ function go(path, replace = false) {
   if (location.hash) requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView())
   else window.scrollTo(0, 0)
 }
-function App() {
+function ConnectionStatus({ error, retry, signout }) {
+  return <SiteFrame brandPath="/login"><main><section className="card review-queue">
+    <h1>{error ? 'Data DFRI tidak tersedia' : 'Memuat DFRI…'}</h1>
+    {error && <p className="error" role="alert">{error}</p>}
+    <div className="actions">{retry && <button className="button primary" onClick={retry}>Coba Lagi</button>}{signout && <button className="button" onClick={signout}>Keluar</button>}</div>
+  </section></main></SiteFrame>
+}
+function App({ api }) {
+  const [user, setUser] = useState(undefined)
+  useEffect(() => api?.subscribe(setUser), [api])
+  if (!api) return <ConnectionStatus error="Atur VITE_SUPABASE_URL dan VITE_SUPABASE_PUBLISHABLE_KEY untuk membuka demo." />
+  if (user === undefined) return <ConnectionStatus />
+  if (!user) return <Login signin={api.signIn} />
+  return <Workspace key={user.id} api={api} user={user} />
+}
+function Workspace({ api, user }) {
   const [path, setPath] = useState(location.pathname)
-  const [state, setLocalState] = useState(getState)
-  const [role, setRole] = useState(() => {
-    const stored = sessionStorage.getItem(session) || localStorage.getItem(session)
-    return stored === 'ketua' ? 'ketua' : ['true', 'operator'].includes(stored) ? 'operator' : null
-  })
+  const [state, setState] = useState(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const mutation = useRef(false)
+  const revision = useRef(0)
+  const role = state?.role
   const [theme, setTheme] = useState(() => localStorage.getItem('dfri-demo-theme') || 'system')
   useEffect(() => { const change = () => setPath(location.pathname); addEventListener('popstate', change); return () => removeEventListener('popstate', change) }, [])
   useEffect(() => {
-    const sync = event => { if (event.key === key || event.key === null) setLocalState(getState()) }
-    addEventListener('storage', sync)
-    return () => removeEventListener('storage', sync)
-  }, [])
-  function setState(update) {
-    const next = typeof update === 'function' ? update(getState()) : update
-    localStorage.setItem(key, JSON.stringify(next))
-    setLocalState(next)
+    let active = true
+    const version = revision.current
+    const refresh = async () => {
+      if (mutation.current) return
+      try {
+        const next = await api.load(user)
+        if (active && revision.current === version) { setState(next); setError('') }
+      } catch (err) {
+        if (active && revision.current === version) setError(err.message)
+      } finally {
+        if (active && revision.current === version) setLoading(false)
+      }
+    }
+    refresh()
+    return () => { active = false }
+  }, [api, user, path])
+  async function reload() {
+    try { setState(await api.load(user)); setError('') }
+    catch (err) { setError(err.message) }
+    finally { setLoading(false) }
+  }
+  async function write(action) {
+    if (mutation.current) throw new Error('Perubahan lain sedang disimpan.')
+    mutation.current = true
+    revision.current += 1
+    setSaving(true)
+    try { await action(api); await reload() }
+    finally { mutation.current = false; setSaving(false) }
   }
   useEffect(() => {
     localStorage.setItem('dfri-demo-theme', theme)
     document.documentElement.dataset.theme = theme
   }, [theme])
   useEffect(() => {
-    if (!role && path !== '/login') go('/login', true)
-    else if (role && (path === '/' || path === '/login' || !canAccessRoute(role, path))) go('/dashboard', true)
+    if (role && (path === '/' || path === '/login' || !canAccessRoute(role, path))) go('/dashboard', true)
   }, [role, path])
-  if (!role) return <Login state={state} signin={(accountRole, remember) => {
-    (remember ? localStorage : sessionStorage).setItem(session, accountRole)
-    setRole(accountRole)
-  }} />
+  const signout = async () => {
+    try { await api.signOut() }
+    catch (err) { setError(err.message) }
+  }
+  if (loading || error || !state) return <ConnectionStatus error={error} signout={signout} retry={error ? reload : undefined} />
   if (!canAccessRoute(role, path)) return null
-  const signout = () => { localStorage.removeItem(session); sessionStorage.removeItem(session); setRole(null) }
   const match = path.match(/^\/proposals\/(\d+)(?:\/transactions(?:\/(create|\d+)(?:\/(edit))?)?)?$/)
   const proposal = state.proposals.find(p => p.id === Number(match?.[1]))
   const trx = state.transactions.find(x => x.id === Number(match?.[2]) && x.proposal_id === proposal?.id)
   let heading = titles[path] || 'Halaman tidak ditemukan'
   let page
-  const props = { state, setState, theme, setTheme, signout, role }
+  const props = { state, write, saving, theme, setTheme, signout, role }
   const reviewId = path.match(/^\/verifikasi\/(\d+)$/)?.[1]
   if (path === '/dashboard' && role === 'ketua') {
     heading = 'Dashboard Ketua Divisi'
@@ -87,7 +119,7 @@ function App() {
     }
   } else if (path === '/dashboard') page = <Dashboard state={state} />
   else if (path === '/periset') page = <Researchers {...props} />
-  else if (path === '/transactions/create') page = <TransactionForm key={path} state={state} save={setState} role={role} />
+  else if (path === '/transactions/create') page = <TransactionForm key={path} {...props} />
   else if (path === '/proposals') page = <ProposalList state={state} />
   else if (path === '/reports/budget-card') page = <BudgetReport state={state} />
   else if (path === '/transactions/approvals') page = <Approvals state={state} />
@@ -97,7 +129,7 @@ function App() {
   else if (proposal) {
     if (match[2] === 'create' || match[3] === 'edit' && trx) {
       heading = trx ? 'Edit Transaksi' : 'Input SPBY'
-      page = <TransactionForm key={path} proposal={proposal} trx={trx} state={state} save={setState} role={role} />
+      page = <TransactionForm key={path} proposal={proposal} trx={trx} {...props} />
     } else if (path === proposalLink(proposal)) {
       heading = proposal.title
       page = <ProposalDetails proposal={proposal} state={state} />
@@ -132,26 +164,30 @@ function SiteFrame({ brandPath, navigation, account, children }) {
     </footer>
   </div>
 }
-function Login({ state, signin }) {
+function Login({ signin }) {
   const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  useEffect(() => { if (location.pathname !== '/login') go('/login', true) }, [])
   return <SiteFrame brandPath="/login">
     <main className="login-page">
     <section className="login-intro"><p className="eyebrow">Ruang kerja operator</p><h2>Portal Pendanaan Riset</h2><p>Kelola proposal, pantau anggaran, dan siapkan kwitansi dalam satu ruang kerja.</p></section>
     <section className="login-card">
     <p className="eyebrow">Akses operator</p><h1>Masuk ke akun demo</h1><p>Gunakan akun di bawah untuk mencoba portal ini.</p>
-    <div className="notice demo-accounts"><strong>Demo lokal</strong><p>Gunakan akun demo, bukan kredensial BRIN.</p><div>{[['Operator', credentials], ['Ketua Divisi', divisionHead]].map(([label, account]) => <div key={label}><strong>{label}</strong><code>{account.email}</code><code>{account.password}</code></div>)}</div></div>
-    <form onSubmit={e => {
+    <div className="notice demo-accounts"><strong>Data fiktif bersama</strong><p>Gunakan akun demo, bukan kredensial BRIN.</p><div>{[['Operator', credentials], ['Ketua Divisi', divisionHead]].map(([label, account]) => <div key={label}><strong>{label}</strong><code>{account.email}</code><code>{account.password}</code></div>)}</div></div>
+    <form onSubmit={async e => {
       e.preventDefault()
       const data = new FormData(e.currentTarget)
-      const role = authenticate(state, data.get('email'), data.get('password'))
-      if (!role) setError('Email atau password demo tidak sesuai.')
-      else signin(role, data.has('remember'))
+      if (pending) return
+      setPending(true)
+      setError('')
+      try { await signin(data.get('email'), data.get('password')) }
+      catch (err) { setError(err.message) }
+      finally { setPending(false) }
     }}>
       <Field label="Alamat email"><input name="email" type="email" placeholder="email@example.com" autoComplete="username" required /></Field>
       <Field label="Kata sandi"><input name="password" type="password" autoComplete="current-password" required /></Field>
-      <label className="check"><input type="checkbox" name="remember" /> Ingat saya</label>
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="button primary" type="submit"><LogIn size={16} aria-hidden="true" /> Masuk</button>
+      <button className="button primary" type="submit" disabled={pending}><LogIn size={16} aria-hidden="true" /> {pending ? 'Sedang masuk…' : 'Masuk'}</button>
     </form>
   </section></main></SiteFrame>
 }
@@ -162,7 +198,7 @@ const navGroups = [
 ]
 function Shell({ path, heading, state, signout, role, children }) {
   const isKetua = role === 'ketua'
-  const user = isKetua ? divisionHead : state.auth.user
+  const user = state.auth.user
   const navigation = <nav key={path} className="site-nav" aria-label="Navigasi utama">
     <Link to="/dashboard" className={path === '/dashboard' ? 'selected' : ''} aria-current={path === '/dashboard' ? 'page' : undefined}>Dashboard</Link>
     {!isKetua && navGroups.map(([label, Icon, links]) => <details key={label} name="site-menu">
@@ -223,14 +259,15 @@ function ReviewDashboard({ state }) {
     <ResearchBudget state={state} />
   </>
 }
-function ReviewDetail({ proposal, trx, role, setState }) {
+function ReviewDetail({ proposal, trx, state, write, saving }) {
   const dialog = useRef(null)
+  const rejectionSnapshot = useRef(null)
   const [error, setError] = useState('')
   const [rejectError, setRejectError] = useState('')
   const [notice, setNotice] = useState('')
-  function decide(status, note = '') {
+  async function decide(status, note = '') {
     try {
-      setState(current => reviewTransaction(current, trx.id, status, note, role))
+      await write(api => api.reviewTransaction(status === 'REJECTED' ? rejectionSnapshot.current : state, trx.id, status, note))
       setError('')
       dialog.current?.close()
       setNotice(status === 'APPROVED' ? 'Pengajuan disetujui.' : 'Pengajuan ditolak.')
@@ -248,7 +285,7 @@ function ReviewDetail({ proposal, trx, role, setState }) {
       <ReviewNote review={trx.review} />
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert" className="error">{error}</p>}
-      {trx.status === 'PENDING' && <div className="form-actions"><button type="button" className="button danger-text" onClick={() => { setRejectError(''); dialog.current.showModal() }}>Tolak Pengajuan</button><button type="button" className="button primary" onClick={() => decide('APPROVED')}><CheckCircle2 size={16} /> Setujui Pengajuan</button></div>}
+      {trx.status === 'PENDING' && <div className="form-actions"><button type="button" className="button danger-text" disabled={saving} onClick={() => { setRejectError(''); rejectionSnapshot.current = state; dialog.current.showModal() }}>Tolak Pengajuan</button><button type="button" className="button primary" disabled={saving} onClick={() => decide('APPROVED')}><CheckCircle2 size={16} /> Setujui Pengajuan</button></div>}
     </section>
     <dialog className="review-dialog" ref={dialog} aria-labelledby="reject-title">
       <h2 id="reject-title">Tolak Pengajuan</h2>
@@ -256,7 +293,7 @@ function ReviewDetail({ proposal, trx, role, setState }) {
       <form onSubmit={event => { event.preventDefault(); decide('REJECTED', new FormData(event.currentTarget).get('note')) }}>
         <Field label="Catatan penolakan"><textarea name="note" rows={4} required /></Field>
         {rejectError && <p role="alert" className="error">{rejectError}</p>}
-        <div className="form-actions"><button type="button" className="button" onClick={() => dialog.current.close()}>Batal</button><button className="button danger">Tolak Pengajuan</button></div>
+        <div className="form-actions"><button type="button" className="button" onClick={() => dialog.current.close()}>Batal</button><button className="button danger" disabled={saving}>Tolak Pengajuan</button></div>
       </form>
     </dialog>
   </>
@@ -281,13 +318,13 @@ function ResearchBudget({ state }) {
     </section>
   </>
 }
-function Researchers({ state, setState, role }) {
+function Researchers({ state, write, saving }) {
   const [editing, setEditing] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const selected = state.proposals.find(p => p.id === editing)
-  function change(action, success) {
-    try { setState(action); setError(''); setNotice(success); return true }
+  async function change(action, success) {
+    try { await write(action); setError(''); setNotice(success); return true }
     catch (err) { setNotice(''); setError(err.message); return false }
   }
   return <>
@@ -297,11 +334,11 @@ function Researchers({ state, setState, role }) {
     <div className="researchers-layout">
       <section className="card review-queue">
         <h2>{selected ? 'Edit Periset' : 'Tambah Periset'}</h2>
-        <form key={selected?.id ?? 'new'} onSubmit={event => {
+        <form key={selected?.id ?? 'new'} onSubmit={async event => {
           event.preventDefault()
           const form = event.currentTarget
           const input = Object.fromEntries(new FormData(form))
-          if (change(current => saveResearcher(current, input, editing, role), 'Data periset disimpan.')) {
+          if (await change(api => api.saveResearcher(state, input, editing), 'Data periset disimpan.')) {
             form.reset()
             setEditing(null)
           }
@@ -309,14 +346,14 @@ function Researchers({ state, setState, role }) {
           <Field label="Nama Periset"><input name="researcher_name" defaultValue={selected?.researcher_name} required /></Field>
           <Field label="Judul Proposal"><input name="title" defaultValue={selected?.title} required /></Field>
           <Field label="Pagu Anggaran (Rp)"><input name="total_fund" type="number" min="1" step="1" defaultValue={selected?.total_fund} required /></Field>
-          <div className="form-actions">{selected && <button type="button" className="button" onClick={() => { setEditing(null); setError('') }}>Batal</button>}<button className="button primary"><Save size={16} /> Simpan Periset</button></div>
+          <div className="form-actions">{selected && <button type="button" className="button" onClick={() => { setEditing(null); setError('') }}>Batal</button>}<button className="button primary" disabled={saving}><Save size={16} /> Simpan Periset</button></div>
         </form>
       </section>
       <section className="card review-queue">
         <div><h2>Daftar Periset</h2><p>Data yang sudah terhubung ke transaksi tidak dapat dihapus.</p></div>
         <Table headers={['Periset / Proposal', 'Pagu Anggaran', 'Aksi']}>
-          {state.proposals.length ? state.proposals.map(p => <tr key={p.id}><td><Link to={proposalLink(p)}><strong>{p.researcher_name}</strong><small>{p.title}</small></Link></td><td>{rupiah(p.total_fund)}</td><td><div className="actions"><button className="button" onClick={() => { setEditing(p.id); setError(''); setNotice('') }}>Edit</button><button className="button danger-text" disabled={state.transactions.some(t => t.proposal_id === p.id)} onClick={() => {
-            if (confirm('Hapus data periset ini?') && change(current => deleteResearcher(current, p.id, role), 'Data periset dihapus.') && editing === p.id) setEditing(null)
+          {state.proposals.length ? state.proposals.map(p => <tr key={p.id}><td><Link to={proposalLink(p)}><strong>{p.researcher_name}</strong><small>{p.title}</small></Link></td><td>{rupiah(p.total_fund)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => { setEditing(p.id); setError(''); setNotice('') }}>Edit</button><button className="button danger-text" disabled={saving || state.transactions.some(t => t.proposal_id === p.id)} onClick={async () => {
+            if (confirm('Hapus data periset ini?') && await change(api => api.deleteResearcher(state, p.id), 'Data periset dihapus.') && editing === p.id) setEditing(null)
           }}>Hapus</button></div></td></tr>) : <tr><td colSpan="3" className="empty">Belum ada data periset.</td></tr>}
         </Table>
       </section>
@@ -395,14 +432,19 @@ function ProposalDetails({ proposal: p, state }) {
     {tab === 'CFP' && <div className="card"><h2>Call For Proposal</h2><p>Belum ada CFP untuk proposal ini.</p></div>}
   </>
 }
-function Transactions({ proposal, state, setState }) {
+function Transactions({ proposal, state, write, saving }) {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
+  const [error, setError] = useState('')
   const rows = state.transactions.filter(t => t.proposal_id === proposal.id && (!status || t.status === status) && t.description.toLowerCase().includes(search.toLowerCase()))
   return <><PageHeading title="Transaksi" subtitle={proposal.researcher_name + ' · ' + proposal.title}><Link className="button primary" to={transactionLink(proposal) + '/create'}><Plus size={16} /> Tambah Transaksi</Link></PageHeading>
     <div className="filters"><input aria-label="Cari transaksi" placeholder="Cari transaksi..." value={search} onChange={e => setSearch(e.target.value)} /><select aria-label="Status" value={status} onChange={e => setStatus(e.target.value)}><option value="">Semua Status</option>{Object.entries(labels).map(([k,v]) => <option value={k} key={k}>{v}</option>)}</select></div>
-    <TransactionRows rows={rows} proposal={proposal} manage={t => t.status !== 'APPROVED' && <div className="actions"><Link className="button" to={transactionLink(proposal) + '/' + t.id + '/edit'}>Edit</Link><button className="button danger-text" onClick={() => {
-      if (confirm('Hapus transaksi ini?')) setState(current => ({ ...current, transactions: current.transactions.filter(row => row.id !== t.id || row.status === 'APPROVED') }))
+    {error && <p className="error" role="alert">{error}</p>}
+    <TransactionRows rows={rows} proposal={proposal} manage={t => t.status !== 'APPROVED' && <div className="actions"><Link className="button" to={transactionLink(proposal) + '/' + t.id + '/edit'}>Edit</Link><button className="button danger-text" disabled={saving} onClick={async () => {
+      if (!confirm('Hapus transaksi ini?')) return
+      setError('')
+      try { await write(api => api.deleteTransaction(t.id)) }
+      catch (err) { setError(err.message) }
     }}>Hapus</button></div>} />
   </>
 }
@@ -411,7 +453,7 @@ function TransactionDetail({ proposal, trx }) {
     <div className="card"><h2>{trx.description}</h2><p>{dateLabel(trx.transaction_date)}</p><p>{rupiah(trx.amount)}</p><p>{trx.recipient_name}</p><Status value={trx.status} /><ReviewNote review={trx.review} />{trx.status === 'REJECTED' && <div className="form-actions"><Link className="button primary" to={transactionLink(proposal) + '/' + trx.id + '/edit'}>Perbaiki Pengajuan</Link></div>}</div>
   </>
 }
-function TransactionForm({ proposal: initialProposal, trx, state, save, role }) {
+function TransactionForm({ proposal: initialProposal, trx, state, write, saving }) {
   const [data, setData] = useState(() => ({ proposal_id: initialProposal?.id ?? '', transaction_date: new Date().toLocaleDateString('en-CA'), budget_item_id: '', description: '', amount: '', recipient_name: '', spj_link: '', ...trx }))
   const [error, setError] = useState('')
   const proposal = state.proposals.find(p => p.id === Number(data.proposal_id))
@@ -419,10 +461,11 @@ function TransactionForm({ proposal: initialProposal, trx, state, save, role }) 
   const balance = proposal && budgetSummary(proposal, state.transactions, trx?.id)
   const back = initialProposal ? transactionLink(initialProposal) : '/dashboard'
   const update = e => setData({ ...data, [e.target.name]: e.target.value })
-  const submit = e => {
+  const submit = async e => {
     e.preventDefault()
     const status = e.nativeEvent.submitter?.value || (trx?.status === 'REJECTED' ? 'PENDING' : trx?.status || 'DRAFT')
-    try { save(current => saveTransaction(current, proposal, data, trx?.id, status, role)); go(transactionLink(proposal)) }
+    setError('')
+    try { await write(api => api.saveTransaction(state, proposal, data, trx?.id, status)); go(transactionLink(proposal)) }
     catch (err) { setError(err.message) }
   }
   return <><div className="back-heading"><Link className="icon" to={back} aria-label="Kembali"><ArrowLeft size={16} /></Link><div><h1>{trx ? 'Edit Transaksi' : 'Input Transaksi'}</h1>{proposal && <div className="heading-meta"><code className="code-pill">{proposal.contract_number}</code><strong>{proposal.title}</strong></div>}</div></div>
@@ -441,7 +484,7 @@ function TransactionForm({ proposal: initialProposal, trx, state, save, role }) 
         <Field label="Link Bukti SPJ (Opsional)" help="URL ke Google Drive atau penyimpanan cloud lainnya."><input type="url" name="spj_link" value={data.spj_link} onChange={update} placeholder="https://" /></Field>
         <Field label="Nama Penerima Uang" help="Jika dikosongkan, akan menggunakan nama Ketua Riset."><input name="recipient_name" value={data.recipient_name} onChange={update} placeholder="Opsional" /></Field>
         {error && <p role="alert" className="error">{error}</p>}
-        <div className="form-actions"><Link className="button" to={back}>Batal</Link>{trx?.status !== 'REJECTED' && <button className="button" value="DRAFT"><Save size={16} /> Simpan Draft</button>}<button className="button primary" value="PENDING"><Send size={16} /> {trx?.status === 'REJECTED' ? 'Ajukan Ulang' : 'Ajukan Persetujuan'}</button></div>
+        <div className="form-actions"><Link className="button" to={back}>Batal</Link>{trx?.status !== 'REJECTED' && <button className="button" value="DRAFT" disabled={saving}><Save size={16} /> Simpan Draft</button>}<button className="button primary" value="PENDING" disabled={saving}><Send size={16} /> {trx?.status === 'REJECTED' ? 'Ajukan Ulang' : 'Ajukan Persetujuan'}</button></div>
       </form>
     </section>
   </>
@@ -483,49 +526,20 @@ function Guide() {
     </div></div>
 }
 const settingsNav = [['profile', 'Profile'], ['password', 'Password'], ['two-factor', 'Two-Factor Auth'], ['appearance', 'Appearance']]
-function Settings({ path, state, setState, theme, setTheme, signout }) {
-  const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
-  const [deleting, setDeleting] = useState(false)
+function Settings({ path, state, theme, setTheme }) {
   const user = state.auth.user
-  function handle(e, action) {
-    e.preventDefault()
-    try { action(new FormData(e.currentTarget)); setError(''); setMessage('Saved') }
-    catch (err) { setMessage(''); setError(err.message) }
-  }
   return <><PageHeading title="Settings" subtitle="Manage your profile and account settings" />
     <div className="settings"><nav>{settingsNav.map(([slug, label]) => <Link key={slug} to={'/settings/' + slug} className={path.endsWith('/' + slug) ? 'selected' : ''}>{label}</Link>)}</nav>
       <section>
-        {path.endsWith('/profile') && <><h2>Profile information</h2><p>Update your name and email address</p>
-          <form onSubmit={e => handle(e, data => setState(current => ({ ...current, auth: { user: { ...current.auth.user, name: data.get('name').trim(), email: data.get('email').trim() } } })))}>
-            <Field label="Name"><input name="name" defaultValue={user.name} required /></Field>
-            <Field label="Email address"><input name="email" type="email" defaultValue={user.email} required /></Field>
-            <button className="button primary">Save</button>
-          </form>
-          <section className="delete-account"><h2>Delete account</h2><p>Delete your demo account and its local resources</p><div className="danger-zone"><strong>Warning</strong><p>This resets the local demo only.</p>
-            {!deleting ? <button className="button danger" onClick={() => setDeleting(true)}>Delete account</button> : <form onSubmit={e => handle(e, data => {
-              if (data.get('password') !== state.password) throw new Error('Password tidak sesuai.')
-              setState(seed()); signout()
-            })}><Field label="Password"><input name="password" type="password" required /></Field><div className="actions"><button type="button" className="button" onClick={() => setDeleting(false)}>Cancel</button><button className="button danger">Reset demo account</button></div></form>}
-          </div></section></>}
-        {path.endsWith('/password') && <><h2>Update password</h2><p>Ensure your account is using a long, random password to stay secure</p>
-          <form onSubmit={e => { const form = e.currentTarget; handle(e, data => {
-            if (data.get('current') !== state.password) throw new Error('Password saat ini tidak sesuai.')
-            if (data.get('password') !== data.get('confirm')) throw new Error('Konfirmasi password tidak sama.')
-            setState(current => ({ ...current, password: data.get('password') })); form.reset()
-          }) }}>
-            <Field label="Current password"><input name="current" type="password" placeholder="Current password" required /></Field>
-            <Field label="New password"><input name="password" type="password" placeholder="New password" minLength={8} required /></Field>
-            <Field label="Confirm password"><input name="confirm" type="password" placeholder="Confirm password" minLength={8} required /></Field>
-            <button className="button primary">Save password</button>
-          </form></>}
+        {path.endsWith('/profile') && <><h2>Profile information</h2><p>Akun demo digunakan bersama. Profil tidak dapat diubah dari aplikasi.</p>
+          <dl className="proposal-summary"><div><dt>Nama</dt><dd>{user.name}</dd></div><div><dt>Alamat email</dt><dd>{user.email}</dd></div></dl></>}
+        {path.endsWith('/password') && <><h2>Password settings</h2><p>Kata sandi akun demo bersama tidak dapat diubah dari aplikasi.</p></>}
         {path.endsWith('/appearance') && <><h2>Appearance settings</h2><p>Update your account's appearance settings</p>
           <div className="theme segmented">{[['light',Sun],['dark',Moon],['system',Monitor]].map(([option,Icon]) => <button key={option} className="button" aria-pressed={theme === option} onClick={() => setTheme(option)}><Icon size={16} /> {option}</button>)}</div></>}
         {path.endsWith('/two-factor') && <><h2>Two-Factor Authentication</h2><p>Two-factor authentication is not connected in this local demo.</p></>}
-        {error && <p className="error" role="alert">{error}</p>}{message && <p role="status">{message}</p>}
       </section>
     </div>
   </>
 }
 
-createRoot(document.getElementById('root')).render(<App />)
+createRoot(document.getElementById('root')).render(<App api={dfri} />)
