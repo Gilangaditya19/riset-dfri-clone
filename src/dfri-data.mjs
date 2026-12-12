@@ -73,7 +73,10 @@ export function createDfriData(client) {
         centers: centers.map(row => ({ ...row, id: Number(row.id) })).sort((a, b) => a.name.localeCompare(b.name, 'id')) }
     },
     async saveResearcher(state, input, id) {
-      const row = researcherPayload(state, input, id)
+      const researcher = researcherPayload(state, input, id)
+      const pusat_riset_id = Number(input.pusat_riset_id)
+      if (!state.centers.some(center => center.id === pusat_riset_id)) throw new Error('Pilih pusat riset yang valid.')
+      const row = { ...researcher, pusat_riset_id }
       if (id) await requireChanged(researcherUpdate(client, state, row, id))
       else await result(client.from('periset').insert(row))
     },

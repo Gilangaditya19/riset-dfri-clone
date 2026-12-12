@@ -440,6 +440,7 @@ function Researchers({ state, write, saving }) {
   const [editing, setEditing] = useState(null)
   const [error, setError] = useState('')
   const selected = state.proposals.find(p => p.id === editing)
+  const centers = new Map(state.centers.map(center => [center.id, center.name]))
   async function change(action, success, form = false) {
     setError('')
     try { await write(action); toast.success(success); return true }
@@ -451,6 +452,7 @@ function Researchers({ state, write, saving }) {
     <div className="researchers-layout">
       <section className="card review-queue">
         <h2>{selected ? 'Edit Periset' : 'Tambah Periset'}</h2>
+        {!state.centers.length && <p>Belum ada pusat riset. <Link className="text-link" to="/proposals">Kelola Pusat Riset di Daftar Proposal</Link></p>}
         <form key={selected?.id ?? 'new'} onSubmit={async event => {
           event.preventDefault()
           const form = event.currentTarget
@@ -461,6 +463,10 @@ function Researchers({ state, write, saving }) {
           }
         }}>
           <Field label="Nama Periset"><input name="researcher_name" defaultValue={selected?.researcher_name} required /></Field>
+          <Field label="Pusat Riset"><select name="pusat_riset_id" defaultValue={selected?.pusat_riset_id ?? ''} required>
+            <option value="">Pilih Pusat Riset</option>
+            {state.centers.map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
+          </select></Field>
           <Field label="Judul Proposal"><input name="title" defaultValue={selected?.title} required /></Field>
           <Field label="Pagu Anggaran (Rp)"><input name="total_fund" type="number" min="1" step="1" defaultValue={selected?.total_fund} required /></Field>
           <div className="form-actions">{selected && <button type="button" className="button" onClick={() => { setEditing(null); setError('') }}>Batal</button>}<button className="button primary" disabled={saving}><Save size={16} /> Simpan Periset</button></div>
@@ -468,10 +474,10 @@ function Researchers({ state, write, saving }) {
       </section>
       <section className="card review-queue">
         <div><h2>Daftar Periset</h2><p>Data yang sudah terhubung ke transaksi tidak dapat dihapus.</p></div>
-        <Table headers={['Periset / Proposal', 'Pagu Anggaran', 'Aksi']}>
-          {state.proposals.length ? state.proposals.map(p => <tr key={p.id}><td><Link to={proposalLink(p)}><strong>{p.researcher_name}</strong><small>{p.title}</small></Link></td><td>{rupiah(p.total_fund)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => { setEditing(p.id); setError('') }}>Edit</button><button className="button danger-text" disabled={saving || state.transactions.some(t => t.proposal_id === p.id)} onClick={async () => {
+        <Table headers={['Periset / Proposal', 'Pusat Riset', 'Pagu Anggaran', 'Aksi']}>
+          {state.proposals.length ? state.proposals.map(p => <tr key={p.id}><td><Link to={proposalLink(p)}><strong>{p.researcher_name}</strong><small>{p.title}</small></Link></td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.total_fund)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => { setEditing(p.id); setError('') }}>Edit</button><button className="button danger-text" disabled={saving || state.transactions.some(t => t.proposal_id === p.id)} onClick={async () => {
             if (await confirmAction({ title: 'Hapus data periset ini?', detail: p.researcher_name, label: 'Hapus', destructive: true }) && await change(api => api.deleteResearcher(state, p.id), 'Data periset dihapus.') && editing === p.id) setEditing(null)
-          }}>Hapus</button></div></td></tr>) : <tr><td colSpan="3" className="empty">Belum ada data periset.</td></tr>}
+          }}>Hapus</button></div></td></tr>) : <tr><td colSpan="4" className="empty">Belum ada data periset.</td></tr>}
         </Table>
       </section>
     </div>
