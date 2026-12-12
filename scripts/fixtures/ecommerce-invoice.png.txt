@@ -1,0 +1,18 @@
+Tokopedia | INVOICE
+
+No. Invoice: INV/20260421/QA/108735
+Tanggal Pembayaran: 21 April 2026
+
+Penjual: Toko Sinar Teknik
+
+INFO PRODUK
+
+2 x Kabel Data USB Rp25.000 Rp50.000
+3 x Adaptor HDMI Rp40.000 Rpl20.000
+Subtotal Produk: Rp170.000
+
+Ongkos Kirim: Rp9.000
+
+Biaya Layanan: Rp3.000
+
+Total Pembayaran: Rp182.000

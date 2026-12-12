@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react'
+import React, { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, FileSpreadsheet, FileText, History, LayoutDashboard, Monitor, Moon, PanelLeft, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
 import { approvedTotal, available, budgetItems, credentials, dateLabel, demoNotices, guide, organizations, proposals, rupiah, saveTransaction, seed, types } from './demo.mjs'
 import '@fontsource-variable/instrument-sans'
 import './style.css'
+
+const Kwitanku = lazy(() => import('./kwitanku/Workspace.jsx'))
 
 const key = 'dfri-demo-data'
 const session = 'dfri-demo-session'
@@ -14,6 +16,7 @@ const titles = {
   '/reports/budget-card': 'Kartu Kendali Anggaran', '/user-guide': 'Panduan Pengguna',
   '/settings/profile': 'Profile settings', '/settings/password': 'Password settings', '/settings/appearance': 'Appearance settings',
   '/settings/two-factor': 'Two-Factor Authentication',
+  '/kwitanku': 'Kwitanku',
 }
 function getState() {
   try { return JSON.parse(localStorage.getItem(key)) || seed() } catch { return seed() }
@@ -63,6 +66,7 @@ function App() {
   else if (path === '/reports/budget-card') page = <BudgetReport state={state} />
   else if (path === '/transactions/approvals') page = <Approvals state={state} />
   else if (path === '/user-guide') page = <Guide />
+  else if (path === '/kwitanku') page = <Suspense fallback={<p>Memuat Kwitanku…</p>}><Kwitanku /></Suspense>
   else if (path.startsWith('/settings/') && titles[path]) page = <Settings key={path} path={path} {...props} />
   else if (proposal) {
     if (match[2] === 'create' || match[3] === 'edit' && trx) {
@@ -102,7 +106,7 @@ function Login({ state, signin }) {
 }
 const navGroups = [
   ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals']]],
-  ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals']]],
+  ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Kwitanku', '/kwitanku']]],
   ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card']]],
 ]
 function Shell({ path, heading, state, signout, children }) {
@@ -132,7 +136,7 @@ function Shell({ path, heading, state, signout, children }) {
         <span className="header-user"><strong>{user.name}</strong><small>operator • {user.organization.name}</small></span>
         <details className="notifications"><summary aria-label="Notifikasi"><Bell size={18} /><span className="notice-count">9+</span></summary><div className="popover"><strong>Notifikasi Demo</strong>{demoNotices.map(n => <p key={n.id}>{n.text}</p>)}</div></details>
       </header>
-      <main className={path === '/user-guide' ? 'guide-page' : path.startsWith('/settings/') ? 'settings-page' : ''}>{children}</main>
+      <main className={path === '/user-guide' ? 'guide-page' : path === '/kwitanku' ? 'kwitanku-page' : path.startsWith('/settings/') ? 'settings-page' : ''}>{children}</main>
     </section>
   </div>
 }

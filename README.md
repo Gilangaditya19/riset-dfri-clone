@@ -17,4 +17,6 @@ The demo covers the operator dashboard, proposal list and detail, transaction li
 
 Payment approvals, budget card, and the transaction list are reconstructions from shipped frontend code; the original views could not be verified. Production authentication, two-factor enrollment, document services, server-side authorization, and other roles are not implemented. See [the sitemap](docs/SITEMAP.md) for the source UI contract. Captured site data is not included.
 
-Run `npm test` for transaction-rule tests and `npm run build` for the static bundle.
+Under **Transaksi & Keuangan → Kwitanku**, try a fictional invoice sample or a non-sensitive local file, edit the receipt, and export the Excel workbook. Kwitanku also includes its PPN and DPP calculator. Receipts are separate from DFRI transactions.
+
+Run `npm test` for the DFRI and Kwitanku suites, `npm run lint` for lint, and `npm run build` for the static bundle.
