@@ -293,14 +293,17 @@ function ReviewDashboard({ state }) {
 }
 function ReviewDetail({ proposal, trx, state, write, saving }) {
   const confirmAction = useActionConfirmation()
+  const rejectionNote = useRef('')
   async function decide(status) {
     const rejecting = status === 'REJECTED'
     const confirmed = await confirmAction(rejecting
-      ? { title: 'Tolak pengajuan ini?', detail: 'Catatan ini akan ditampilkan kepada operator agar pengajuan dapat diperbaiki.', label: 'Tolak Pengajuan', destructive: true, noteLabel: 'Catatan penolakan' }
+      ? { title: 'Tolak pengajuan ini?', detail: 'Catatan ini akan ditampilkan kepada operator agar pengajuan dapat diperbaiki.', label: 'Tolak Pengajuan', destructive: true, noteLabel: 'Catatan penolakan', initialNote: rejectionNote.current }
       : { title: 'Setujui pengajuan ini?', detail: trx.description, label: 'Setujui Pengajuan' })
     if (!confirmed) return
+    if (rejecting) rejectionNote.current = confirmed.note
     try {
       await write(api => api.reviewTransaction(state, trx.id, status, confirmed.note))
+      if (rejecting) rejectionNote.current = ''
       toast.success(rejecting ? 'Pengajuan ditolak.' : 'Pengajuan disetujui.')
     } catch (err) { toast.error(err.message) }
   }

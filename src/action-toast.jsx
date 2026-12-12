@@ -10,7 +10,7 @@ export function ActionToaster() {
   }} />
 }
 
-function Confirmation({ title, detail, label, destructive, noteLabel, finish }) {
+function Confirmation({ title, detail, label, destructive, noteLabel, initialNote, finish }) {
   const cancel = useRef(null)
   const titleId = useId()
   const [error, setError] = useState('')
@@ -30,7 +30,7 @@ function Confirmation({ title, detail, label, destructive, noteLabel, finish }) 
     }}>
     <strong id={titleId}>{title}</strong>
     {detail && <span>{detail}</span>}
-    {noteLabel && <label>{noteLabel}<textarea name="note" required rows={3} onChange={() => setError('')} /></label>}
+    {noteLabel && <label>{noteLabel}<textarea name="note" defaultValue={initialNote} required rows={3} onChange={() => setError('')} /></label>}
     {error && <p className="error" role="alert">{error}</p>}
     <div className="actions">
       <button ref={cancel} type="button" className="button" onClick={() => finish(null)}>Batal</button>
