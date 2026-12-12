@@ -4,15 +4,19 @@ insert into public.profiles values ('00000000-0000-4000-8000-000000000001', 'ope
 insert into public.periset(researcher_name,title,total_fund,budget_items) values ('QA','QA BKU',200,'[{"id":1,"name":"QA","amount":200}]');
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
-insert into public.transactions (periset_id,budget_item_id,amount,description,transaction_date,recipient_name,status,transaction_number,transaction_kind,procurement_method,proposed_by)
-select id,1,100,'QA credit','2026-02-05','QA','PENDING','QA-1','KREDIT','E-COM','QA' from public.periset where title='QA BKU';
+insert into public.pusat_riset(name) values ('QA BKU');
+insert into public.researchers(name,pusat_riset_id,proposal_id)
+select 'QA',c.id,p.id from public.periset p cross join public.pusat_riset c where p.title='QA BKU' and c.name='QA BKU';
+insert into public.transactions (periset_id,budget_item_id,amount,description,transaction_date,recipient_name,status,transaction_number,transaction_kind,procurement_method,proposed_by,researcher_id)
+select id,1,100,'QA credit','2026-02-05','QA','PENDING','QA-1','KREDIT','E-COM','QA',
+  (select r.id from public.researchers r where r.proposal_id=periset.id) from public.periset where title='QA BKU';
 insert into public.transactions (periset_id,amount,description,transaction_date,recipient_name,status,transaction_number,transaction_kind,proposed_by)
 select id,500,'QA debit','2026-02-06','QA','PENDING','QA-2','DEBET','QA' from public.periset where title='QA BKU'
 union all
-select id,500,'QA next month','2026-03-01'::date,'QA','PENDING','QA-3','DEBET','QA' from public.periset where title='QA BKU';
+select null,500,'QA next month','2026-03-01'::date,'QA','PENDING','QA-3','DEBET','QA';
 update public.transactions set transaction_date='2026-02-10' where transaction_number='QA-1';
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
-update public.transactions set status='APPROVED' where transaction_number in ('QA-1','QA-2');
+update public.transactions set status='APPROVED' where transaction_number in ('QA-1','QA-2','QA-3');
 do $$
 begin
   if (select array_agg(bku_number order by transaction_number) from public.transactions where transaction_number in ('QA-1','QA-2','QA-3'))
@@ -21,6 +25,10 @@ begin
   end if;
   if (select count(*) from public.transactions where transaction_number in ('QA-1','QA-2') and status='APPROVED') <> 2 then
     raise exception 'Expected approval for both transaction types';
+  end if;
+  if not exists (select 1 from public.transactions where transaction_number='QA-3' and periset_id is null
+    and researcher_id is null and status='APPROVED') then
+    raise exception 'Global Debet could not be approved';
   end if;
 end
 $$;

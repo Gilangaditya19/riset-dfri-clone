@@ -27,7 +27,7 @@ export function aggregateReport({ proposals, transactions }, { centerId = '', pr
   for (const transaction of transactions) {
     const budget = byProposal.get(transaction.proposal_id)
     const status = byStatus.get(transaction.status)
-    if (!budget || !status) continue
+    if (!status || (!budget && !(transaction.proposal_id === null && isDebit(transaction) && !centerId && !proposalId))) continue
 
     const amount = Number(transaction.amount)
     status.amount += amount

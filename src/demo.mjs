@@ -111,13 +111,13 @@ export function available(item, transactions, editingId) {
 export function saveTransaction(state, proposal, input, editingId, status, role = 'operator') {
   if (role !== 'operator' || !['DRAFT', 'PENDING'].includes(status)) throw new Error('Operator hanya dapat menyimpan draf atau mengajukan transaksi.')
   proposal = state.proposals.find(p => p.id === proposal?.id)
-  if (!proposal) throw new Error('Pilih periset untuk transaksi.')
-  const previous = state.transactions.find(t => t.id === editingId && t.proposal_id === proposal.id)
+  const previous = state.transactions.find(t => t.id === editingId)
   if (editingId && !['DRAFT', 'PENDING', 'REJECTED'].includes(previous?.status)) throw new Error('Transaksi tidak dapat diedit.')
   if (previous?.status === 'REJECTED' && status !== 'PENDING') throw new Error('Transaksi ditolak harus diajukan ulang.')
   const transaction_kind = input.transaction_kind ?? 'KREDIT'
   if (!Object.hasOwn(transactionKinds, transaction_kind)) throw new Error('Pilih jenis transaksi.')
   const debit = isDebit({ transaction_kind })
+  if (!debit && (!proposal || previous?.proposal_id != null && previous.proposal_id !== proposal.id)) throw new Error('Pilih periset untuk transaksi.')
   const transaction_number = input.transaction_number?.trim()
   const proposed_by = input.proposed_by?.trim()
   const procurement_method = debit ? null : input.procurement_method
@@ -132,7 +132,7 @@ export function saveTransaction(state, proposal, input, editingId, status, role 
     const { remaining, pending } = budgetSummary(proposal, state.transactions, editingId)
     if (amount > Math.min(remaining - pending, available(item, state.transactions, editingId))) throw new Error('Nominal melebihi sisa anggaran yang tersedia.')
   }
-  const t = { ...previous, id: previous?.id ?? Math.max(0, ...state.transactions.map(row => row.id)) + 1, proposal_id: proposal.id, budget_item_id: item?.id ?? null, transaction_number, transaction_kind, procurement_method, proposed_by, description: input.description.trim(), amount: String(amount), transaction_date: input.transaction_date, recipient_name: input.recipient_name.trim() || proposal.researcher_name, spj_link: input.spj_link.trim(), status }
+  const t = { ...previous, id: previous?.id ?? Math.max(0, ...state.transactions.map(row => row.id)) + 1, proposal_id: debit ? null : proposal.id, budget_item_id: item?.id ?? null, transaction_number, transaction_kind, procurement_method, proposed_by, description: input.description.trim(), amount: String(amount), transaction_date: input.transaction_date, recipient_name: input.recipient_name.trim() || (debit ? proposed_by : proposal.researcher_name), spj_link: input.spj_link.trim(), status }
   delete t.review
   return { ...state, transactions: [t, ...state.transactions.filter(row => row.id !== t.id)] }
 }

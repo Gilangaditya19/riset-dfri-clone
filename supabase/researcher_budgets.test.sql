@@ -71,6 +71,11 @@ begin
     or saved.periset_id is distinct from (select id from public.periset where title='Pagu 1') then
     raise exception 'Rejected transaction was not reassigned and resubmitted';
   end if;
+  update public.transactions set periset_id=null,researcher_id=null where transaction_number='QA-LINKED'
+  returning * into strict saved;
+  if saved.periset_id is not null or saved.researcher_id is not null then
+    raise exception 'Global Debet retained proposal or researcher';
+  end if;
 end
 $$;
 select 'Researcher allocations, proposal reductions, and transaction links verified' as result;

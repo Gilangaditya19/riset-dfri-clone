@@ -12,6 +12,7 @@ test('only approved Debet increases cash and Debet never consumes the proposal b
   const debit = { ...input, transaction_kind: 'DEBET', budget_item_id: '', amount: '200000000' }
   const submitted = saveTransaction(initial, proposal, debit, null, 'PENDING')
   const [row] = submitted.transactions
+  assert.equal(row.proposal_id, null)
   assert.equal(row.budget_item_id, null)
   assert.equal(row.procurement_method, null)
   assert.equal(cashBalance(submitted.transactions), cashBalance(initial.transactions))
