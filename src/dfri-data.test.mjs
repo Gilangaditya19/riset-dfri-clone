@@ -29,6 +29,7 @@ function fakeClient(rows, failure) {
         update(payload) { query.update = payload; return builder },
         delete() { query.delete = true; return builder },
         eq(field, value) { query.filters.push([field, value]); return builder },
+        is(field, value) { query.filters.push([field, value, 'is']); return builder },
         neq(field, value) { query.filters.push([field, value, 'neq']); return builder },
         single() { query.single = true; return builder },
         maybeSingle() { query.single = true; return builder },
@@ -36,7 +37,8 @@ function fakeClient(rows, failure) {
           if (failure) return resolve(failure)
           const data = table === 'pusat_riset' && !Object.hasOwn(rows, table) ? pusat_riset : rows[table]
           if (query.single && Array.isArray(data)) {
-            const row = data.find(row => query.filters.every(([column, value]) => row[column] === value))
+            const row = data.find(row => query.filters.every(([column, value, operator]) =>
+              operator === 'is' ? row[column] === value : value !== null && row[column] === value))
             return resolve({ data: row ? { id: row.id } : null })
           }
           return resolve({ data: query.range ? data.slice(query.range[0], query.range[1] + 1) : data })
@@ -168,6 +170,23 @@ test('requires a valid research center when creating or editing a researcher', a
   assert.equal(writer.calls.length, 0)
   await api.saveResearcher(state, { ...values, pusat_riset_id: '5' }, 3)
   assert.equal(writer.calls.at(-1).update.pusat_riset_id, 5)
+})
+
+test('rejects stale researcher edits after a center assignment changes', async () => {
+  for (const previousCenter of [null, 5]) {
+    const seenRow = { ...periset[0], pusat_riset_id: previousCenter }
+    const seen = await createDfriData(fakeClient({ profiles, periset: [seenRow], transactions: [] }).client).load(operator)
+    const currentRow = { ...seenRow, id: 3, total_fund: '500000', pusat_riset_id: 6 }
+    const api = createDfriData(fakeClient({ periset: [currentRow] }).client)
+    const values = { ...seen.proposals[0], title: 'Studi Baru', pusat_riset_id: '5' }
+    await assert.rejects(api.saveResearcher(seen, values, 3), /Data sudah berubah/)
+
+    const unchanged = fakeClient({ periset: [{ ...currentRow, pusat_riset_id: previousCenter }] })
+    await createDfriData(unchanged.client).saveResearcher(seen, values, 3)
+    assert.deepEqual(unchanged.calls[0].filters.at(-1), previousCenter === null
+      ? ['pusat_riset_id', null, 'is']
+      : ['pusat_riset_id', previousCenter])
+  }
 })
 
 test('manages centers and reports in-use and duplicate constraints clearly', async () => {

@@ -42,8 +42,11 @@ function researcherPayload(state, input, id) {
 
 function researcherUpdate(client, state, row, id) {
   const previous = state.proposals.find(p => p.id === id)
-  return client.from('periset').update(row).eq('id', id).eq('title', previous.title)
+  const query = client.from('periset').update(row).eq('id', id).eq('title', previous.title)
     .eq('researcher_name', previous.researcher_name).eq('total_fund', previous.total_fund)
+  return previous.pusat_riset_id === null
+    ? query.is('pusat_riset_id', null)
+    : query.eq('pusat_riset_id', previous.pusat_riset_id)
 }
 
 function requireOperator(state) {
