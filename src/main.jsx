@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, FileSpreadsheet, FileText, History, LayoutDashboard, LogIn, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
 import { approvedTotal, available, budgetSummary, canAccessRoute, credentials, dateLabel, demoNotices, divisionHead, guide, organizations, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
+import { proposalStatuses } from './dfri-data.mjs'
 import '@fontsource-variable/instrument-sans'
 import './style.css'
 
@@ -122,7 +123,7 @@ function Workspace({ api, user }) {
   } else if (path === '/dashboard') page = <Dashboard state={state} />
   else if (path === '/periset') page = <Researchers {...props} />
   else if (path === '/transactions/create') page = <TransactionForm key={path} {...props} />
-  else if (path === '/proposals') page = <ProposalList state={state} />
+  else if (path === '/proposals') page = <ProposalList {...props} />
   else if (path === '/reports/budget-card') page = <BudgetReport state={state} />
   else if (path === '/transactions/approvals') page = <Approvals state={state} />
   else if (path === '/user-guide') page = <Guide />
@@ -215,6 +216,7 @@ function Shell({ path, heading, state, signout, role, children }) {
   const user = state.auth.user
   const navigation = <nav key={path} className="site-nav" aria-label="Navigasi utama">
     <Link to="/dashboard" className={path === '/dashboard' ? 'selected' : ''} aria-current={path === '/dashboard' ? 'page' : undefined}>Dashboard</Link>
+    {isKetua && <Link to="/proposals" className={path.startsWith('/proposals') ? 'selected' : ''}>Daftar Proposal</Link>}
     {!isKetua && navGroups.map(([label, Icon, links]) => <details key={label} name="site-menu">
       <summary className={links.some(([, href]) => path.startsWith(href)) ? 'selected' : ''}>{label}<ChevronDown size={14} aria-hidden="true" /></summary>
       <div className="popover">{links.map(([name, href]) => <Link key={href} to={href} className={path.startsWith(href) ? 'selected' : ''} aria-current={path === href ? 'page' : undefined}><Icon size={15} aria-hidden="true" />{name}</Link>)}</div>
@@ -248,9 +250,9 @@ function PageHeading({ title, subtitle, children }) { return <div className="pag
 function Table({ headers, children }) {
   return <div className="table-scroll"><table><thead><tr>{headers.map((label, i) => <th key={label || i}>{label}</th>)}</tr></thead><tbody>{children}</tbody></table></div>
 }
-function TransactionRows({ rows, proposal, manage }) {
+function TransactionRows({ rows, proposal, manage, readOnly }) {
   return <Table headers={['Tanggal', 'No. Dokumen', 'Keterangan', 'Jumlah', 'Status', ...(manage ? ['Aksi'] : [])]}>
-    {rows.length ? rows.map(trx => <tr key={trx.id}><td>{dateLabel(trx.transaction_date)}</td><td className="doc-numbers">{[trx.receipt_number,trx.spby_number].filter(Boolean).map(code => <code key={code}>{code}</code>)}{!trx.receipt_number && !trx.spby_number && '—'}</td><td><Link to={transactionLink(proposal) + '/' + trx.id}>{trx.description}</Link></td><td>{rupiah(trx.amount)}</td><td><Status value={trx.status} /><ReviewNote review={trx.review} /></td>
+    {rows.length ? rows.map(trx => <tr key={trx.id}><td>{dateLabel(trx.transaction_date)}</td><td className="doc-numbers">{[trx.receipt_number,trx.spby_number].filter(Boolean).map(code => <code key={code}>{code}</code>)}{!trx.receipt_number && !trx.spby_number && '—'}</td><td>{readOnly ? trx.description : <Link to={transactionLink(proposal) + '/' + trx.id}>{trx.description}</Link>}</td><td>{rupiah(trx.amount)}</td><td><Status value={trx.status} /><ReviewNote review={trx.review} /></td>
       {manage && <td>{manage(trx)}</td>}</tr>) : <tr><td colSpan={manage ? 6 : 5} className="empty">Belum ada transaksi.</td></tr>}
   </Table>
 }
@@ -403,30 +405,102 @@ function Dashboard({ state }) {
     })}
   </>
 }
-function ProposalList({ state }) {
+function ProposalEditor({ proposal, centers, center, onCenter, onSave, onCancel, saving }) {
+  return <section className="card proposal-editor">
+    <h2>{proposal ? 'Edit Proposal' : 'Tambah Proposal'}</h2>
+    <form onSubmit={e => { e.preventDefault(); onSave(Object.fromEntries(new FormData(e.currentTarget))) }}>
+      <div className="proposal-fields">
+        <Field label="Judul Proposal"><input name="title" required defaultValue={proposal?.title} /></Field>
+        <Field label="Nama Periset"><input name="researcher_name" required defaultValue={proposal?.researcher_name} /></Field>
+        <Field label="Nomor Kontrak"><input name="contract_number" required maxLength={120} defaultValue={proposal?.contract_number} /></Field>
+        <Field label="Pagu Anggaran (Rp)"><input name="total_fund" type="number" required min="1" step="1" defaultValue={proposal?.total_fund} /></Field>
+        <Field label="Jenis"><select name="type" defaultValue={proposal?.type ?? 'UNCLASSIFIED'}>{Object.entries(types).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
+        <Field label="Status Proposal"><select name="proposal_status" defaultValue={proposal?.proposal_status ?? 'ACTIVE'}>{Object.entries(proposalStatuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
+        <Field label="Skema"><input name="scheme" maxLength={120} defaultValue={proposal?.scheme ?? ''} /></Field>
+        <Field label="Periode"><input name="period" maxLength={80} defaultValue={proposal?.period ?? ''} /></Field>
+        <Field label="Pusat Riset"><select name="pusat_riset_id" required value={center} onChange={e => onCenter(e.target.value)}><option value="">Pilih Pusat Riset</option>{centers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+      </div>
+      <div className="form-actions"><button type="button" className="button" onClick={onCancel}>Batal</button><button className="button primary" disabled={saving}><Save size={16} /> Simpan Proposal</button></div>
+    </form>
+  </section>
+}
+function ProposalList({ state, write, saving, role }) {
   const [search, setSearch] = useState('')
   const [type, setType] = useState('')
-  const [org, setOrg] = useState('')
-  const rows = state.proposals.filter(p => [p.title,p.researcher_name,p.contract_number].join(' ').toLowerCase().includes(search.toLowerCase()) && (!type || type === p.type) && (!org || Number(org) === p.organization_id))
+  const [centerFilter, setCenterFilter] = useState('')
+  const [editing, setEditing] = useState(null)
+  const [selectedCenter, setSelectedCenter] = useState('')
+  const [centerEditor, setCenterEditor] = useState(null)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const operator = role === 'operator'
+  const centers = new Map(state.centers.map(c => [c.id, c.name]))
+  const rows = state.proposals.filter(p => [p.title,p.researcher_name,p.contract_number,centers.get(p.pusat_riset_id)].join(' ').toLowerCase().includes(search.toLowerCase()) && (!type || type === p.type) && (!centerFilter || Number(centerFilter) === p.pusat_riset_id))
+  async function change(action, message) {
+    setError('')
+    setNotice('')
+    try {
+      let result
+      await write(async api => { result = await action(api) })
+      setNotice(message)
+      return { result }
+    } catch (err) { setError(err.message); return null }
+  }
+  function edit(proposal) {
+    setEditing(proposal?.id ?? 'new')
+    setSelectedCenter(String(proposal?.pusat_riset_id ?? ''))
+    setError('')
+    setNotice('')
+  }
   function exportList() {
     const csvCell = value => '"' + String(value).replace(/^[\s]*[=+@-]/, match => "'" + match).replaceAll('"', '""') + '"'
-    const csv = [['Proposal','Nomor kontrak','Pelaksana','Jenis','Total pendanaan'], ...rows.map(p => [p.title,p.contract_number,p.researcher_name,types[p.type],p.total_fund])].map(row => row.map(csvCell).join(',')).join('\n')
+    const csv = [['Proposal','Nomor kontrak','Pelaksana','Jenis','Total pendanaan','Pusat riset','Skema','Periode','Status'], ...rows.map(p => [p.title,p.contract_number,p.researcher_name,types[p.type],p.total_fund,centers.get(p.pusat_riset_id) ?? '',p.scheme ?? '',p.period ?? '',proposalStatuses[p.proposal_status]])].map(row => row.map(csvCell).join(',')).join('\n')
     const url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}))
     Object.assign(document.createElement('a'), {href:url,download:'proposal-demo.csv'}).click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
-  return <><PageHeading title="Daftar Proposal Riset" subtitle={'Total ' + rows.length + ' proposal ditemukan.'}><button className="button" onClick={exportList}><FileSpreadsheet size={15} /> Export CSV</button></PageHeading>
+  return <><PageHeading title="Daftar Proposal Riset" subtitle={'Total ' + rows.length + ' proposal ditemukan.'}><div className="actions">{operator && <button className="button primary" onClick={() => edit()}><Plus size={16} /> Tambah Proposal</button>}<button className="button" onClick={exportList}><FileSpreadsheet size={15} /> Export CSV</button></div></PageHeading>
+    {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p className="notice" role="status">{notice}</p>}
+    {operator && editing !== null && <div className="proposal-management">
+      <ProposalEditor key={editing} proposal={state.proposals.find(p => p.id === editing)} centers={state.centers} center={selectedCenter} onCenter={setSelectedCenter} saving={saving} onCancel={() => { setEditing(null); setCenterEditor(null) }} onSave={async input => {
+        if (await change(api => api.saveProposal(state, input, editing === 'new' ? null : editing), 'Proposal disimpan.')) { setEditing(null); setCenterEditor(null) }
+      }} />
+      <button className="button" type="button" onClick={() => setCenterEditor('new')}><Plus size={16} /> Tambah Pusat Riset</button>
+      {centerEditor === 'new' && <form className="card" key="inline-center" onSubmit={async e => {
+        e.preventDefault()
+        const name = new FormData(e.currentTarget).get('center_name')
+        const saved = await change(api => api.saveCenter(state, name), 'Pusat riset disimpan.')
+        if (saved) { setSelectedCenter(String(saved.result)); setCenterEditor(null) }
+      }}><Field label="Nama Pusat Riset Baru"><input name="center_name" required maxLength={120} /></Field><div className="form-actions"><button className="button primary" disabled={saving}>Simpan Pusat Riset</button></div></form>}
+    </div>}
     <section className="card proposal-directory" aria-label="Daftar proposal"><div className="filters proposal-filters"><label className="search"><Search size={16} /><input aria-label="Cari proposal" placeholder="Cari judul, nomor kontrak, atau peneliti..." value={search} onChange={e => setSearch(e.target.value)} /></label>
       <select aria-label="Jenis" value={type} onChange={e => setType(e.target.value)}><option value="">Semua Jenis</option>{Object.entries(types).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-      <select aria-label="Organisasi" value={org} onChange={e => setOrg(e.target.value)}><option value="">Semua Organisasi</option>{organizations.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
-      {(search || type || org) && <button className="button" onClick={() => { setSearch(''); setType(''); setOrg('') }}>Reset Filter</button>}
+      <select aria-label="Filter Pusat Riset" value={centerFilter} onChange={e => setCenterFilter(e.target.value)}><option value="">Semua Pusat Riset</option>{state.centers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+      {(search || type || centerFilter) && <button className="button" onClick={() => { setSearch(''); setType(''); setCenterFilter('') }}>Reset Filter</button>}
     </div>
-    <Table headers={['Proposal', 'Pelaksana', 'Jenis', 'Total Pendanaan', 'Progres', 'Verifikasi Transaksi', 'Aksi']}>{rows.length ? rows.map(p => {
+    <Table headers={['Proposal', 'Pelaksana / Pusat Riset', 'Jenis / Status', 'Total Pendanaan', 'Progres', 'Verifikasi Transaksi', 'Aksi']}>{rows.length ? rows.map(p => {
       const submissions = state.transactions.filter(t => t.proposal_id === p.id && t.status !== 'DRAFT')
       const total = approvedTotal(submissions)
-      return <tr key={p.id}><td><Link to={proposalLink(p)}><strong>{p.title}</strong></Link><small><code>{p.contract_number}</code></small></td><td>{p.researcher_name}<small>{organizations[0].name}</small></td><td><span className="status">{types[p.type]}</span></td><td><code>{rupiah(p.total_fund)}</code></td><td className="list-progress">{Math.round(total * 100 / p.total_fund)}% <progress value={total} max={p.total_fund} /><small><code>{rupiah(total)}</code></small></td><td>{submissions.length ? <ul className="review-list">{submissions.map(trx => <li key={trx.id}><Link to={transactionLink(p) + '/' + trx.id}>{trx.description}</Link> <Status value={trx.status} /><ReviewNote review={trx.review} /></li>)}</ul> : '—'}</td><td><Link className="icon details-link" to={proposalLink(p)} aria-label="Lihat Detail Proposal"><FileText size={16} /></Link></td></tr>
+      return <tr key={p.id}><td><Link to={proposalLink(p)}><strong>{p.title}</strong></Link><small><code>{p.contract_number}</code></small><small>{[p.scheme, p.period].filter(Boolean).join(' · ')}</small></td><td>{p.researcher_name}<small>{centers.get(p.pusat_riset_id) ?? 'Belum ditentukan'}</small></td><td><span className="status">{types[p.type]}</span><small>{proposalStatuses[p.proposal_status]}</small></td><td><code>{rupiah(p.total_fund)}</code></td><td className="list-progress">{Math.round(total * 100 / p.total_fund)}% <progress value={total} max={p.total_fund} /><small><code>{rupiah(total)}</code></small></td><td>{submissions.length ? <ul className="review-list">{submissions.map(trx => <li key={trx.id}><Link to={operator ? transactionLink(p) + '/' + trx.id : '/verifikasi/' + trx.id}>{trx.description}</Link> <Status value={trx.status} /><ReviewNote review={trx.review} /></li>)}</ul> : '—'}</td><td><div className="actions"><Link className="icon details-link" to={proposalLink(p)} aria-label="Lihat Detail Proposal"><FileText size={16} /></Link>{operator && <><button className="button" onClick={() => edit(p)}>Edit Proposal</button><button className="button danger-text" disabled={saving} onClick={async () => {
+        if (confirm('Hapus proposal ini?') && await change(api => api.deleteProposal(state, p.id), 'Proposal dihapus.') && editing === p.id) setEditing(null)
+      }}>Hapus Proposal</button></>}</div></td></tr>
     }) : <tr><td colSpan="7" className="empty">Tidak ada data proposal yang cocok.</td></tr>}</Table>
     <div className="pagination"><button className="button" disabled aria-label="Halaman sebelumnya"><ChevronLeft size={15} /></button><span className="button primary" aria-current="page">1</span><button className="button" disabled aria-label="Halaman berikutnya"><ChevronRight size={15} /></button></div></section>
+    {operator && <section className="card proposal-management"><h2>Kelola Pusat Riset</h2>
+      <Table headers={['Pusat Riset', 'Aksi']}>{state.centers.map(c => <tr key={c.id}><td>{c.name}</td><td><div className="actions"><button className="button" onClick={() => setCenterEditor(c.id)}>Edit Pusat Riset</button><button className="button danger-text" disabled={saving} onClick={async () => {
+        if (confirm('Hapus pusat riset ini?') && await change(api => api.deleteCenter(state, c.id), 'Pusat riset dihapus.')) {
+          if (centerFilter === String(c.id)) setCenterFilter('')
+          if (selectedCenter === String(c.id)) setSelectedCenter('')
+          if (centerEditor === c.id) setCenterEditor(null)
+        }
+      }}>Hapus Pusat Riset</button></div></td></tr>)}</Table>
+      {typeof centerEditor === 'number' && <form key={centerEditor} onSubmit={async e => {
+        e.preventDefault()
+        const name = new FormData(e.currentTarget).get('center_name')
+        if (await change(api => api.saveCenter(state, name, centerEditor), 'Pusat riset disimpan.')) setCenterEditor(null)
+      }}><Field label="Nama Pusat Riset"><input name="center_name" required maxLength={120} defaultValue={centers.get(centerEditor)} /></Field><div className="form-actions"><button type="button" className="button" onClick={() => setCenterEditor(null)}>Batal</button><button className="button primary" disabled={saving}>Simpan Pusat Riset</button></div></form>}
+    </section>}
   </>
 }
 function ProposalDetails({ proposal: p, state }) {
@@ -437,12 +511,13 @@ function ProposalDetails({ proposal: p, state }) {
     <div className="segmented" aria-label="Bagian proposal">{['Informasi Umum','Dokumen Legalitas','RAB / Anggaran','Transaksi / SPBY','CFP'].map(label => <button key={label} className="button" aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}</div>
     {tab === 'Informasi Umum' && <div className="card"><h2>Informasi Proposal</h2><div className="proposal-summary">
       <div><small>Judul Riset</small><strong>{p.title}</strong></div><div><small>Jenis Pendanaan</small><strong>{types[p.type]}</strong></div>
-      <div><small>Organisasi</small><strong>{organizations[0].name}</strong></div><div><small>Ketua Tim Riset</small><strong>{p.researcher_name}</strong></div>
+      <div><small>Pusat Riset</small><strong>{state.centers.find(c => c.id === p.pusat_riset_id)?.name ?? 'Belum ditentukan'}</strong></div><div><small>Ketua Tim Riset</small><strong>{p.researcher_name}</strong></div>
+      <div><small>Status Proposal</small><strong>{proposalStatuses[p.proposal_status]}</strong></div><div><small>Skema / Periode</small><strong>{[p.scheme, p.period].filter(Boolean).join(' · ') || '—'}</strong></div>
       <div><small>Total Pagu Dana</small><code className="amount-green">{rupiah(p.total_fund)}</code></div><div><small>Total RAB Terplot</small><code className="amount-blue">{rupiah(budget)}</code></div>
       <div><small>Nomor Kontrak</small><code>{p.contract_number}</code></div><div className="disbursement"><small>Status Pencairan</small>{[70,30].map((n,i)=><div key={n}><span>Termin {i+1} ({n}%)</span><b>Sudah Cair</b><progress value="1" max="1" /></div>)}</div></div></div>}
     {tab === 'Dokumen Legalitas' && <div className="card"><h2>Dokumen Legalitas</h2><p>Tidak ada dokumen asli yang disalin ke demo.</p></div>}
     {tab === 'RAB / Anggaran' && <BudgetTable proposal={p} state={state} />}
-    {tab === 'Transaksi / SPBY' && <><TransactionRows proposal={p} rows={rows} /><Link className="text-link" to={transactionLink(p)}>Lihat Semua Transaksi →</Link></>}
+    {tab === 'Transaksi / SPBY' && <><TransactionRows proposal={p} rows={rows.filter(t => state.role === 'operator' || t.status !== 'DRAFT')} readOnly={state.role !== 'operator'} />{state.role === 'operator' && <Link className="text-link" to={transactionLink(p)}>Lihat Semua Transaksi →</Link>}</>}
     {tab === 'CFP' && <div className="card"><h2>Call For Proposal</h2><p>Belum ada CFP untuk proposal ini.</p></div>}
   </>
 }

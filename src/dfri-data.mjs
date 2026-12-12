@@ -1,7 +1,9 @@
-import { deleteResearcher, organizations, reviewTransaction, saveResearcher, saveTransaction } from './demo.mjs'
+import { deleteResearcher, organizations, reviewTransaction, saveResearcher, saveTransaction, types } from './demo.mjs'
+
+export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
 
 export function mapProposal(row) {
-  return { ...row, id: Number(row.id), organization_id: organizations[0].id, total_fund: String(row.total_fund),
+  return { ...row, id: Number(row.id), organization_id: organizations[0].id, pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id), total_fund: String(row.total_fund),
     contract_number: row.contract_number ?? 'DEMO/' + String(row.id).padStart(3, '0'),
     budget_items: row.budget_items.map(item => ({ id: Number(item.id), proposal_id: Number(row.id), name: item.name, amount: String(item.amount) })) }
 }
@@ -14,7 +16,7 @@ export function mapTransaction(row, profiles) {
 
 async function result(request) {
   const { data, error } = await request
-  if (error) throw new Error(error.message)
+  if (error) throw Object.assign(new Error(error.message), { code: error.code })
   return data
 }
 
@@ -33,6 +35,22 @@ async function requireChanged(query, message = 'Data sudah berubah atau Anda tid
   if (!row) throw new Error(message)
 }
 
+function researcherPayload(state, input, id) {
+  const { proposals } = saveResearcher(state, input, id, state.role)
+  const { researcher_name, title, total_fund, budget_items } = id ? proposals.find(p => p.id === id) : proposals.at(-1)
+  return { researcher_name, title, total_fund, budget_items: budget_items.map(({ id, name, amount }) => ({ id, name, amount })) }
+}
+
+function researcherUpdate(client, state, row, id) {
+  const previous = state.proposals.find(p => p.id === id)
+  return client.from('periset').update(row).eq('id', id).eq('title', previous.title)
+    .eq('researcher_name', previous.researcher_name).eq('total_fund', previous.total_fund)
+}
+
+function requireOperator(state) {
+  if (state.role !== 'operator') throw new Error('Hanya operator yang dapat mengubah proposal dan pusat riset.')
+}
+
 export function createDfriData(client) {
   return {
     subscribe(onSession) {
@@ -49,24 +67,71 @@ export function createDfriData(client) {
       const profiles = await result(client.from('profiles').select('id,role,display_name'))
       const profile = profiles.find(p => p.id === user.id)
       if (!profile || !['operator', 'ketua_divisi'].includes(profile.role)) throw new Error('Profil akun DFRI belum tersedia.')
-      const [proposals, transactions] = await Promise.all([allRows(client, 'periset', true), allRows(client, 'transactions', false)])
+      const [proposals, transactions, centers] = await Promise.all([allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true)])
       return { role: profile.role === 'ketua_divisi' ? 'ketua' : 'operator',
         auth: { user: { id: user.id, email: user.email, name: profile.display_name, organization: organizations[0] } },
-        proposals: proposals.map(mapProposal), transactions: transactions.map(row => mapTransaction(row, profiles)) }
+        proposals: proposals.map(mapProposal), transactions: transactions.map(row => mapTransaction(row, profiles)),
+        centers: centers.map(row => ({ ...row, id: Number(row.id) })).sort((a, b) => a.name.localeCompare(b.name, 'id')) }
     },
     async saveResearcher(state, input, id) {
-      const { proposals } = saveResearcher(state, input, id, state.role)
-      const { researcher_name, title, total_fund, budget_items } = id ? proposals.find(p => p.id === id) : proposals.at(-1)
-      const row = { researcher_name, title, total_fund, budget_items: budget_items.map(({ id, name, amount }) => ({ id, name, amount })) }
-      const table = client.from('periset')
-      const previous = state.proposals.find(p => p.id === id)
-      if (previous) {
-        await requireChanged(table.update(row).eq('id', id).eq('title', previous.title).eq('researcher_name', previous.researcher_name).eq('total_fund', previous.total_fund))
-      } else await result(table.insert(row))
+      const row = researcherPayload(state, input, id)
+      if (id) await requireChanged(researcherUpdate(client, state, row, id))
+      else await result(client.from('periset').insert(row))
     },
     async deleteResearcher(state, id) {
       deleteResearcher(state, id, state.role)
       await requireChanged(client.from('periset').delete().eq('id', id))
+    },
+    async saveProposal(state, input, id) {
+      requireOperator(state)
+      const contract_number = input.contract_number.trim()
+      const scheme = input.scheme.trim()
+      const period = input.period.trim()
+      const { type, proposal_status } = input
+      const pusat_riset_id = Number(input.pusat_riset_id)
+      if (!contract_number || contract_number.length > 120) throw new Error('Isi nomor kontrak (maksimal 120 karakter).')
+      if (scheme.length > 120 || period.length > 80) throw new Error('Skema atau periode terlalu panjang.')
+      if (!Object.hasOwn(types, type) || !Object.hasOwn(proposalStatuses, proposal_status)) throw new Error('Pilih jenis dan status proposal yang valid.')
+      if (!state.centers.some(center => center.id === pusat_riset_id)) throw new Error('Pilih pusat riset yang valid.')
+      const row = { ...researcherPayload(state, input, id), contract_number, scheme: scheme || null, period: period || null, type, proposal_status, pusat_riset_id }
+      if (id) await requireChanged(researcherUpdate(client, state, row, id))
+      else await result(client.from('periset').insert(row))
+    },
+    async deleteProposal(state, id) {
+      requireOperator(state)
+      if (state.transactions.some(row => row.proposal_id === id)) throw new Error('Proposal masih memiliki transaksi dan tidak dapat dihapus.')
+      try {
+        await requireChanged(client.from('periset').delete().eq('id', id))
+      } catch (error) {
+        if (error.code === '23503') throw new Error('Proposal masih memiliki transaksi dan tidak dapat dihapus.')
+        throw error
+      }
+    },
+    async saveCenter(state, input, id) {
+      requireOperator(state)
+      const name = input.trim()
+      if (!name || name.length > 120) throw new Error('Isi nama pusat riset (maksimal 120 karakter).')
+      try {
+        if (id) {
+          await requireChanged(client.from('pusat_riset').update({ name }).eq('id', id))
+          return id
+        }
+        const row = await result(client.from('pusat_riset').insert({ name }).select('id').single())
+        return Number(row.id)
+      } catch (error) {
+        if (error.code === '23505') throw new Error('Nama pusat riset sudah digunakan.')
+        throw error
+      }
+    },
+    async deleteCenter(state, id) {
+      requireOperator(state)
+      if (state.proposals.some(row => row.pusat_riset_id === id)) throw new Error('Pusat riset masih digunakan oleh proposal dan tidak dapat dihapus.')
+      try {
+        await requireChanged(client.from('pusat_riset').delete().eq('id', id))
+      } catch (error) {
+        if (error.code === '23503') throw new Error('Pusat riset masih digunakan oleh proposal dan tidak dapat dihapus.')
+        throw error
+      }
     },
     async saveTransaction(state, proposal, input, id, status) {
       const { transactions: [saved] } = saveTransaction(state, proposal, input, id, status, state.role)

@@ -36,6 +36,8 @@ test('authenticates either demo role and only allows their own routes and action
   assert.equal(canAccessRoute('ketua', '/verifikasi/2'), true)
   assert.equal(canAccessRoute('operator', '/verifikasi/2'), false)
   assert.equal(canAccessRoute('ketua', '/proposals/1/transactions/create'), false)
+  assert.equal(canAccessRoute('ketua', '/proposals'), true)
+  assert.equal(canAccessRoute('ketua', '/proposals/1'), true)
   assert.throws(() => reviewTransaction(state, 2, 'APPROVED', '', 'operator'), /Hanya Ketua Divisi/)
   assert.throws(() => saveTransaction(state, proposal, input, null, 'PENDING', 'ketua'), /Operator hanya/)
   assert.throws(() => saveTransaction(state, proposal, input, null, 'APPROVED', 'operator'), /Operator hanya/)

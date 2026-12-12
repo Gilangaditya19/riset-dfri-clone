@@ -25,6 +25,8 @@ Submit a transaction as Operator, then sign in as Ketua Divisi to approve it or 
 
 Under **Manajemen Riset → Data Periset**, operators can manage researcher names, proposal titles, and budget ceilings. When adding a transaction, choose its researcher and proposal. Approved transactions reduce the remaining budget; pending transactions reserve funds without reducing it until approval. Both dashboards show the same budget summary.
 
+Under **Manajemen Riset → Daftar Proposal**, operators can manage the same proposal records, including contract number, type, scheme, period, status, and research center. Add a new center from the proposal form; filter by center or rename and remove unused centers from the list. Proposals linked to transactions and centers used by proposals cannot be deleted. Ketua Divisi can browse the proposal list and details without editing them.
+
 The demo covers the operator dashboard, proposal list and detail, transaction list/detail and create/edit/delete, payment and budget views, the user guide, and appearance settings. Transactions can be saved as drafts or submitted to the shared payment queue. The browser can export the proposal list as CSV and print the proposal detail. Profile, password, and account reset are not editable for shared demo accounts.
 
 Payment approvals, budget card, and the transaction list are reconstructions from shipped frontend code; the original views could not be verified. The migrations define demo roles, row-level security, and server-side transaction validation. This is not production authentication; two-factor enrollment and document services are not implemented. See [the sitemap](docs/SITEMAP.md) for the source UI contract. Captured site data is not included.
