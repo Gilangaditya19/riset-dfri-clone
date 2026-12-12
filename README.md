@@ -1,5 +1,7 @@
 # Pendanaan Riset Organisasi Riset Penerbangan dan Antariksa
 
+The main navigation adapts the [React Bits Gooey Nav](https://github.com/DavidHDev/react-bits/tree/c58b18c20c0ef0e22a22b01fec3ae2ff59f5d5e3/src/content/Components/GooeyNav) JavaScript/CSS component; its [license](src/gooey-nav/LICENSE.md) is included.
+
 A standalone React/Vite recreation with fictional data. It does not connect to BRIN. Do not enter production credentials or sensitive information.
 
 ## Run locally

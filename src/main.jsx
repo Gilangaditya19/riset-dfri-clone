@@ -4,6 +4,8 @@ import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDo
 import { approvedTotal, available, budgetSummary, canAccessRoute, credentials, dateLabel, demoNotices, divisionHead, guide, organizations, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
 import { proposalStatuses } from './dfri-data.mjs'
+import GooeyNav from './gooey-nav/GooeyNav.jsx'
+import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import '@fontsource-variable/instrument-sans'
 import './style.css'
 
@@ -21,12 +23,15 @@ const titles = {
   '/kwitanku': 'Kwitanku',
   '/periset': 'Data Periset', '/transactions/create': 'Tambah Transaksi',
 }
-function Link({ to, className, children, ...props }) {
-  return <a href={to} className={className} onClick={e => {
+function navigateLink(to) {
+  return e => {
     if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     e.preventDefault()
     go(to)
-  }} {...props}>{children}</a>
+  }
+}
+function Link({ to, className, children, ...props }) {
+  return <a href={to} className={className} onClick={navigateLink(to)} {...props}>{children}</a>
 }
 function go(path, replace = false) {
   history[replace ? 'replaceState' : 'pushState'](null, '', path)
@@ -211,17 +216,21 @@ const navGroups = [
   ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Kwitanku', '/kwitanku']]],
   ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card']]],
 ]
+function navLink(label, href, path) {
+  return { label, href, current: path === href, onClick: navigateLink(href) }
+}
 function Shell({ path, heading, state, signout, role, children }) {
   const isKetua = role === 'ketua'
   const user = state.auth.user
-  const navigation = <nav key={path} className="site-nav" aria-label="Navigasi utama">
-    <Link to="/dashboard" className={path === '/dashboard' ? 'selected' : ''} aria-current={path === '/dashboard' ? 'page' : undefined}>Dashboard</Link>
-    {isKetua && <Link to="/proposals" className={path.startsWith('/proposals') ? 'selected' : ''}>Daftar Proposal</Link>}
-    {!isKetua && navGroups.map(([label, Icon, links]) => <details key={label} name="site-menu">
-      <summary className={links.some(([, href]) => path.startsWith(href)) ? 'selected' : ''}>{label}<ChevronDown size={14} aria-hidden="true" /></summary>
-      <div className="popover">{links.map(([name, href]) => <Link key={href} to={href} className={path.startsWith(href) ? 'selected' : ''} aria-current={path === href ? 'page' : undefined}><Icon size={15} aria-hidden="true" />{name}</Link>)}</div>
-    </details>)}
-  </nav>
+  const items = [navLink('Dashboard', '/dashboard', path), ...(isKetua ? [navLink('Daftar Proposal', '/proposals', path)] :
+    navGroups.map(([label, Icon, links]) => ({
+      label: <>{label}<ChevronDown size={14} aria-hidden="true" /></>,
+      route: path,
+      routes: links.map(([, href]) => href),
+      submenu: <div className="popover">{links.map(([name, href]) => <Link key={href} to={href} className={isNavRoute(path, href) ? 'selected' : ''} aria-current={path === href ? 'page' : undefined}><Icon size={15} aria-hidden="true" />{name}</Link>)}</div>,
+    })))]
+  const navigation = <GooeyNav items={items} activeIndex={activeNavIndex(path, items)} label="Navigasi utama" className="site-nav" theme="light"
+    color="#1e3a7b" activeTextColor="#fff" colors={['#1e3a7b', '#a7202b', '#c64152']} size="sm" spread={21} />
   const account = <React.Fragment key={path}>
     {!isKetua && <details className="notifications" name="site-menu"><summary aria-label="Notifikasi"><Bell size={18} /><span className="notice-count">9+</span></summary><div className="popover"><strong>Notifikasi Demo</strong>{demoNotices.map(n => <p key={n.id}>{n.text}</p>)}</div></details>}
     <details className="user-menu" name="site-menu">
