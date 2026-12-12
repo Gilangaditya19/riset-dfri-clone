@@ -441,7 +441,8 @@ function Researchers({ state, write, saving }) {
   const [error, setError] = useState('')
   const selected = state.researchers.find(p => p.id === editing)
   const centers = new Map(state.centers.map(center => [center.id, center.name]))
-  const proposals = new Map(state.proposals.map(proposal => [proposal.id, proposal.title]))
+  const proposalOptions = budgetProposalOptions(state.proposals.map(proposal => ({ proposal })))
+  const proposals = new Map(proposalOptions.map(({ id, label }) => [id, label]))
   async function change(action, success, form = false) {
     setError('')
     try { await write(action); toast.success(success); return true }
@@ -466,7 +467,7 @@ function Researchers({ state, write, saving }) {
           <Field label="Nama Periset"><input name="name" defaultValue={selected?.name} required /></Field>
           <Field label="Proposal"><select name="proposal_id" defaultValue={selected?.proposal_id ?? ''} required>
             <option value="">Pilih Proposal</option>
-            {state.proposals.map(proposal => <option key={proposal.id} value={proposal.id}>{proposal.title}</option>)}
+            {proposalOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </select></Field>
           <Field label="Pusat Riset"><select name="pusat_riset_id" defaultValue={selected?.pusat_riset_id ?? ''} required>
             <option value="">Pilih Pusat Riset</option>
