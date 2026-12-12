@@ -187,6 +187,11 @@ function SiteFrame({ brandPath, navigation, account, hideFooter, children }) {
     </footer>}
   </div>
 }
+class LoginBackgroundBoundary extends React.Component {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() { return this.state.failed ? null : this.props.children }
+}
 function Login({ signin }) {
   const reduceMotion = useSyncExternalStore(subscribeToMotionPreference, prefersReducedMotion)
   const [error, setError] = useState('')
@@ -203,11 +208,13 @@ function Login({ signin }) {
     <main className="login-page">
     <section className="login-intro">
       {!reduceMotion && <div className="login-intro-lightfall" aria-hidden="true">
-        <Suspense fallback={null}>
-          <Lightfall colors={['#ffffff', '#ec2425']} backgroundColor="#742041" speed={0.3} streakCount={2}
-            streakWidth={0.8} twinkle={0.3} backgroundGlow={0.1} headGlow={0.6} bloom={0.35}
-            opacity={0.38} dpr={1} mouseInteraction holdToWarp intro />
-        </Suspense>
+        <LoginBackgroundBoundary>
+          <Suspense fallback={null}>
+            <Lightfall colors={['#ffffff', '#ec2425']} backgroundColor="#742041" speed={0.3} streakCount={2}
+              streakWidth={0.8} twinkle={0.3} backgroundGlow={0.1} headGlow={0.6} bloom={0.35}
+              opacity={0.38} dpr={1} mouseInteraction holdToWarp intro />
+          </Suspense>
+        </LoginBackgroundBoundary>
       </div>}
       <div>
         <p className="eyebrow">Badan Riset dan Inovasi Nasional</p>
