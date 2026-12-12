@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
+import toast from 'react-hot-toast';
 import { Header } from './components/Header';
 import { Stepper } from './components/Stepper';
 import { AlertBanner } from './components/AlertBanner';
@@ -93,7 +94,7 @@ export default function App() {
       }
       setCurrentStep(2);
     } catch (err) {
-      alert(`Gagal mengekstrak berkas: ${err.message || 'Terjadi kesalahan'}`);
+      toast.error(`Gagal mengekstrak berkas: ${err.message || 'Terjadi kesalahan'}`);
     } finally {
       setIsProcessing(false);
       setOcrProgress(0);
@@ -208,7 +209,7 @@ export default function App() {
       } catch {
       }
     } catch (err) {
-      alert(`Gagal membuat file Excel: ${err.message}`);
+      toast.error(`Gagal membuat file Excel: ${err.message}`);
       setCurrentStep(2);
     } finally {
       setIsProcessing(false);
