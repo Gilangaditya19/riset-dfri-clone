@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createDfriData, researcherBudget } from './dfri-data.mjs'
+import { createDfriData, researcherBudget, researcherNamesById } from './dfri-data.mjs'
 
 const operator = { id: 'op', email: 'operator@example.test' }
 const ketua = { id: 'head', email: 'ketua@example.test' }
@@ -217,6 +217,18 @@ test('only approved credits linked to the researcher reduce their remaining pagu
   assert.equal(state.transactions[0].researcherName, 'Nama Periset')
   assert.equal(state.transactions[3].researcher_id, null)
   assert.deepEqual(researcherBudget(state.researchers[0], state.transactions), { remaining: 240000, pending: 10000 })
+})
+
+test('disambiguates equal names on the same proposal in lists and transactions', async () => {
+  const duplicates = [...researchers, { ...researchers[0], id: '4' }, { ...researchers[0], id: '6', proposal_id: '7' }]
+  const state = await createDfriData(fakeClient({ profiles, periset, researchers: duplicates, transactions: [
+    { ...pending, researcher_id: '4' }, { ...pending, researcher_id: null },
+  ] }).client).load(operator)
+  assert.deepEqual([...researcherNamesById(state.researchers)], [
+    [2, 'Nama Periset (#2)'], [4, 'Nama Periset (#4)'], [6, 'Nama Periset'],
+  ])
+  assert.equal(state.transactions[0].researcherName, 'Nama Periset (#4)')
+  assert.equal(state.transactions[1].researcherName, undefined)
 })
 
 test('rejects stale researcher edits after a center assignment changes', async () => {

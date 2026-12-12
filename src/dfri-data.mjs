@@ -3,6 +3,16 @@ import { isDebit } from './transaction-ledger.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
 
+export function researcherNamesById(researchers) {
+  const counts = new Map()
+  const keys = researchers.map(({ proposal_id, name }) => {
+    const key = JSON.stringify([proposal_id, name])
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+    return key
+  })
+  return new Map(researchers.map(({ id, name }, i) => [id, counts.get(keys[i]) > 1 ? name + ' (#' + id + ')' : name]))
+}
+
 export function researcherAllowance(proposal, researchers, editingId) {
   return researchers.reduce((remaining, researcher) => researcher.proposal_id === proposal.id && researcher.id !== editingId
     ? remaining - Number(researcher.pagu) : remaining, Number(proposal.total_fund))
@@ -82,7 +92,7 @@ export function createDfriData(client) {
       ])
       const researchers = researcherRows.map(row => ({ ...row, id: Number(row.id), proposal_id: Number(row.proposal_id),
         pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) }))
-      const researcherNames = new Map(researchers.map(row => [row.id, row.name]))
+      const researcherNames = researcherNamesById(researchers)
       const proposalCenters = new Map()
       for (const row of researchers) {
         if (!proposalCenters.has(row.proposal_id)) proposalCenters.set(row.proposal_id, new Set())

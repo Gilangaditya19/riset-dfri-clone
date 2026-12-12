@@ -4,7 +4,7 @@ import toast from 'react-hot-toast'
 import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LayoutDashboard, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
 import { approvedTotal, available, budgetSummary, canAccessRoute, dateLabel, demoNotices, guide, organizations, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
-import { proposalStatuses, researcherAllowance, researcherBudget } from './dfri-data.mjs'
+import { proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
@@ -453,6 +453,7 @@ function Researchers({ state, write, saving }) {
   const centers = new Map(state.centers.map(center => [center.id, center.name]))
   const proposalOptions = budgetProposalOptions(state.proposals.map(proposal => ({ proposal })))
   const proposals = new Map(proposalOptions.map(({ id, label }) => [id, label]))
+  const researcherNames = researcherNamesById(state.researchers)
   async function change(action, success, form = false) {
     setError('')
     try { await write(action); toast.success(success); return true }
@@ -490,7 +491,7 @@ function Researchers({ state, write, saving }) {
       <section className="card review-queue">
         <h2>Daftar Periset</h2>
         <Table headers={['Nama Periset', 'Proposal', 'Pusat Riset', 'Pagu Anggaran', 'Sisa Pagu', 'Aksi']}>
-          {state.researchers.length ? state.researchers.map(p => <tr key={p.id}><td><strong>{p.name}</strong></td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.pagu)}</td><td>{rupiah(researcherBudget(p, state.transactions).remaining)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => edit(p)}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
+          {state.researchers.length ? state.researchers.map(p => <tr key={p.id}><td><strong>{researcherNames.get(p.id)}</strong></td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.pagu)}</td><td>{rupiah(researcherBudget(p, state.transactions).remaining)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => edit(p)}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
             if (await confirmAction({ title: 'Hapus data periset ini?', detail: p.name, label: 'Hapus', destructive: true }) && await change(api => api.deleteResearcher(state, p.id), 'Data periset dihapus.') && editing === p.id) edit(null)
           }}>Hapus</button></div></td></tr>) : <tr><td colSpan="6" className="empty">Belum ada data periset.</td></tr>}
         </Table>
@@ -654,6 +655,7 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
   const [data, setData] = useState(() => ({ researcher_id: '', transaction_date: new Date().toLocaleDateString('en-CA'), budget_item_id: '', description: '', amount: '', recipient_name: '', spj_link: '', transaction_number: '', transaction_kind: 'KREDIT', proposed_by: '', ...trx, procurement_method: trx?.procurement_method ?? '' }))
   const [error, setError] = useState('')
   const researcherOptions = trx ? state.researchers.filter(p => p.proposal_id === trx.proposal_id) : state.researchers
+  const researcherNames = researcherNamesById(researcherOptions)
   const researcher = researcherOptions.find(p => p.id === Number(data.researcher_id))
   const proposal = state.proposals.find(p => p.id === (trx?.proposal_id ?? researcher?.proposal_id)) ?? initialProposal
   const proposalLabels = new Map(budgetProposalOptions(state.proposals.map(proposal => ({ proposal }))).map(({ id, label }) => [id, label]))
@@ -685,7 +687,7 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
         {!debit && <Field label="Metode Pengadaan"><select name="procurement_method" value={data.procurement_method} onChange={update} required><option value="">Pilih metode pengadaan</option>{procurementMethods.map(method => <option key={method}>{method}</option>)}</select></Field>}
         <Field label="Untuk Periset" help={pagu && <>Pagu Periset: {rupiah(researcher.pagu)}<br />Sisa Pagu: {rupiah(pagu.remaining)}<br />Menunggu Verifikasi: {rupiah(pagu.pending)}</>}><select name="researcher_id" value={data.researcher_id ?? ''} required={!trx || trx.researcher_id !== null} onChange={e => setData({ ...data, researcher_id: e.target.value, budget_item_id: trx ? data.budget_item_id : '' })}>
           <option value="">{trx?.researcher_id === null ? '—' : 'Pilih periset dan proposal'}</option>
-          {researcherOptions.map(p => <option key={p.id} value={p.id}>{p.name} · {proposalLabels.get(p.proposal_id)}</option>)}
+          {researcherOptions.map(p => <option key={p.id} value={p.id}>{researcherNames.get(p.id)} · {proposalLabels.get(p.proposal_id)}</option>)}
         </select></Field>
         {!researcherOptions.length && <p>Belum ada periset. <Link className="text-link" to="/periset">Buka Data Periset</Link></p>}
         <Field label="Tanggal Transaksi"><input name="transaction_date" type="date" value={data.transaction_date} onChange={update} required /></Field>
