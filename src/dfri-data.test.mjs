@@ -139,6 +139,25 @@ test('can reassign an edited or rejected transaction to a researcher on the same
   assert.equal(writer.calls[0].update.researcher_id, null)
 })
 
+test('saves and converts Debet as a cash entry without a proposal or researcher', async () => {
+  const state = await createDfriData(fakeClient({ profiles, periset, transactions: [
+    { ...pending, researcher_id: 2 },
+    { ...pending, id: 9, periset_id: null, researcher_id: null, transaction_kind: 'DEBET' },
+  ] }).client).load(operator)
+  assert.equal(state.transactions[1].proposal_id, null)
+  const writer = fakeClient({ transactions: { id: 8 } })
+  const api = createDfriData(writer.client)
+  const debit = { ...input, researcher_id: 2, transaction_kind: 'DEBET' }
+  await api.saveTransaction(state, debit, null, 'PENDING')
+  for (const column of ['periset_id', 'researcher_id', 'budget_item_id']) assert.equal(writer.calls[0].insert[column], null)
+  await api.saveTransaction(state, debit, 8, 'PENDING')
+  assert.equal(writer.calls[1].update.periset_id, null)
+  assert.equal(writer.calls[1].update.researcher_id, null)
+  await api.saveTransaction(state, { ...input, researcher_id: 2 }, 9, 'PENDING')
+  assert.equal(writer.calls[2].update.periset_id, 3)
+  assert.equal(writer.calls[2].update.researcher_id, 2)
+})
+
 test('surfaces Supabase errors and zero-row updates instead of assuming success', async () => {
   const { client } = fakeClient({ transactions: null })
   await assert.rejects(createDfriData(client).deleteTransaction(8), /Data sudah berubah/)
