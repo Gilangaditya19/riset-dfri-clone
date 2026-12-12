@@ -42,8 +42,11 @@ function researcherPayload(state, input, id) {
 
 function researcherUpdate(client, state, row, id) {
   const previous = state.proposals.find(p => p.id === id)
-  return client.from('periset').update(row).eq('id', id).eq('title', previous.title)
+  const query = client.from('periset').update(row).eq('id', id).eq('title', previous.title)
     .eq('researcher_name', previous.researcher_name).eq('total_fund', previous.total_fund)
+  return previous.pusat_riset_id === null
+    ? query.is('pusat_riset_id', null)
+    : query.eq('pusat_riset_id', previous.pusat_riset_id)
 }
 
 function requireOperator(state) {
@@ -73,7 +76,10 @@ export function createDfriData(client) {
         centers: centers.map(row => ({ ...row, id: Number(row.id) })).sort((a, b) => a.name.localeCompare(b.name, 'id')) }
     },
     async saveResearcher(state, input, id) {
-      const row = researcherPayload(state, input, id)
+      const researcher = researcherPayload(state, input, id)
+      const pusat_riset_id = Number(input.pusat_riset_id)
+      if (!state.centers.some(center => center.id === pusat_riset_id)) throw new Error('Pilih pusat riset yang valid.')
+      const row = { ...researcher, pusat_riset_id }
       if (id) await requireChanged(researcherUpdate(client, state, row, id))
       else await result(client.from('periset').insert(row))
     },
