@@ -1,6 +1,30 @@
-import { organizations, reviewTransaction, saveProposal, saveTransaction, types } from './demo.mjs'
+import { approvedTotal, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
+import { isDebit } from './transaction-ledger.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
+
+export function researcherNamesById(researchers) {
+  const counts = new Map()
+  const keys = researchers.map(({ proposal_id, name }) => {
+    const key = JSON.stringify([proposal_id, name])
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+    return key
+  })
+  return new Map(researchers.map(({ id, name }, i) => [id, counts.get(keys[i]) > 1 ? name + ' (#' + id + ')' : name]))
+}
+
+export function researcherAllowance(proposal, researchers, editingId) {
+  return researchers.reduce((remaining, researcher) => researcher.proposal_id === proposal.id && researcher.id !== editingId
+    ? remaining - Number(researcher.pagu) : remaining, Number(proposal.total_fund))
+}
+
+export function researcherBudget(researcher, transactions) {
+  const rows = transactions.filter(row => row.researcher_id === researcher.id)
+  return {
+    remaining: Number(researcher.pagu) - approvedTotal(rows),
+    pending: rows.filter(row => row.status === 'PENDING' && !isDebit(row)).reduce((sum, row) => sum + Number(row.amount), 0),
+  }
+}
 
 function mapProposal(row, linkedCenters) {
   const pusat_riset_id = row.pusat_riset_id == null ? null : Number(row.pusat_riset_id)
@@ -12,7 +36,7 @@ function mapProposal(row, linkedCenters) {
 
 export function mapTransaction(row, profiles) {
   const { periset_id, reviewer_note, verified_at, verified_by, ...transaction } = row
-  return { ...transaction, id: Number(row.id), proposal_id: Number(periset_id), budget_item_id: row.budget_item_id == null ? null : Number(row.budget_item_id), amount: String(row.amount),
+  return { ...transaction, id: Number(row.id), proposal_id: Number(periset_id), researcher_id: row.researcher_id == null ? null : Number(row.researcher_id), budget_item_id: row.budget_item_id == null ? null : Number(row.budget_item_id), amount: String(row.amount),
     ...(verified_at && { review: { reviewer: profiles.find(profile => profile.id === verified_by)?.display_name ?? 'Ketua Divisi', note: reviewer_note ?? '', timestamp: verified_at } }) }
 }
 
@@ -68,6 +92,7 @@ export function createDfriData(client) {
       ])
       const researchers = researcherRows.map(row => ({ ...row, id: Number(row.id), proposal_id: Number(row.proposal_id),
         pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) }))
+      const researcherNames = researcherNamesById(researchers)
       const proposalCenters = new Map()
       for (const row of researchers) {
         if (!proposalCenters.has(row.proposal_id)) proposalCenters.set(row.proposal_id, new Set())
@@ -76,7 +101,7 @@ export function createDfriData(client) {
       return { role: profile.role === 'ketua_divisi' ? 'ketua' : 'operator',
         auth: { user: { id: user.id, email: user.email, name: profile.display_name, organization: organizations[0] } },
         researchers, proposals: proposals.map(row => mapProposal(row, proposalCenters.get(Number(row.id)))),
-        transactions: transactions.map(row => mapTransaction(row, profiles)),
+        transactions: transactions.map(row => ({ ...mapTransaction(row, profiles), researcherName: researcherNames.get(Number(row.researcher_id)) })),
         centers: centers.map(row => ({ ...row, id: Number(row.id) })).sort((a, b) => a.name.localeCompare(b.name, 'id')) }
     },
     async saveResearcher(state, input, id) {
@@ -86,13 +111,18 @@ export function createDfriData(client) {
       const pusat_riset_id = Number(input.pusat_riset_id)
       if (!state.centers.some(center => center.id === pusat_riset_id)) throw new Error('Pilih pusat riset yang valid.')
       const proposal_id = Number(input.proposal_id)
-      if (!state.proposals.some(proposal => proposal.id === proposal_id)) throw new Error('Pilih proposal yang valid.')
-      const row = { name, pusat_riset_id, proposal_id }
+      const proposal = state.proposals.find(proposal => proposal.id === proposal_id)
+      if (!proposal) throw new Error('Pilih proposal yang valid.')
+      const pagu = Number(input.pagu)
+      if (!String(input.pagu ?? '').trim() || !Number.isSafeInteger(pagu) || pagu < 0) throw new Error('Isi pagu anggaran yang valid.')
+      const allowance = researcherAllowance(proposal, state.researchers, id)
+      if (pagu > allowance) throw new Error('Pagu anggaran melebihi sisa pagu proposal: ' + rupiah(allowance) + '.')
+      const row = { name, pusat_riset_id, proposal_id, pagu }
       const table = client.from('researchers')
       if (id) {
         const previous = state.researchers.find(researcher => researcher.id === id)
         if (!previous) throw new Error('Data periset tidak ditemukan.')
-        const query = table.update(row).eq('id', id).eq('name', previous.name).eq('proposal_id', previous.proposal_id)
+        const query = table.update(row).eq('id', id).eq('name', previous.name).eq('proposal_id', previous.proposal_id).eq('pagu', previous.pagu)
         await requireChanged(previous.pusat_riset_id === null
           ? query.is('pusat_riset_id', null)
           : query.eq('pusat_riset_id', previous.pusat_riset_id))
@@ -100,7 +130,12 @@ export function createDfriData(client) {
     },
     async deleteResearcher(state, id) {
       requireOperator(state)
-      await requireChanged(client.from('researchers').delete().eq('id', id))
+      try {
+        await requireChanged(client.from('researchers').delete().eq('id', id))
+      } catch (error) {
+        if (error.code === '23503') throw new Error('Periset masih memiliki transaksi dan tidak dapat dihapus.')
+        throw error
+      }
     },
     async saveProposal(state, input, id) {
       requireOperator(state)
@@ -165,13 +200,26 @@ export function createDfriData(client) {
         throw error
       }
     },
-    async saveTransaction(state, proposal, input, id, status) {
+    async saveTransaction(state, input, id, status) {
+      const previous = state.transactions.find(t => t.id === id)
+      const researcher = state.researchers.find(row => row.id === Number(input.researcher_id))
+      const legacy = previous?.researcher_id === null && !input.researcher_id
+      if (!researcher && !legacy) throw new Error('Pilih periset untuk transaksi.')
+      if (previous && researcher && researcher.proposal_id !== previous.proposal_id) {
+        throw new Error('Pilih periset dari proposal transaksi ini.')
+      }
+      const proposal = state.proposals.find(p => p.id === (id ? previous?.proposal_id : researcher.proposal_id))
       const { transactions: [saved] } = saveTransaction(state, proposal, input, id, status, state.role)
       const { budget_item_id, transaction_date, description, amount, recipient_name, spj_link, transaction_number, transaction_kind, procurement_method, proposed_by } = saved
-      const row = { budget_item_id, transaction_date, description, amount, recipient_name, spj_link, transaction_number, transaction_kind, procurement_method, proposed_by, status }
+      const row = { budget_item_id, transaction_date, description, amount, recipient_name, spj_link, transaction_number, transaction_kind, procurement_method, proposed_by, status,
+        researcher_id: researcher?.id ?? null }
       const table = client.from('transactions')
-      if (id) await requireChanged(table.update(row).eq('id', id).eq('status', state.transactions.find(t => t.id === id).status))
-      else await result(table.insert({ ...row, periset_id: saved.proposal_id }))
+      if (id) {
+        const query = table.update(row).eq('id', id).eq('status', previous.status)
+        await requireChanged(previous.researcher_id === null
+          ? query.is('researcher_id', null)
+          : query.eq('researcher_id', previous.researcher_id))
+      } else await result(table.insert({ ...row, periset_id: saved.proposal_id }))
     },
     async deleteTransaction(id) {
       await requireChanged(client.from('transactions').delete().eq('id', id).neq('status', 'APPROVED'))

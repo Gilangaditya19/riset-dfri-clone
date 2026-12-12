@@ -1,6 +1,6 @@
 begin;
 
--- Run after applying all migrations to a fresh local database.
+-- Run after applying all migrations, including 202612120011_disable_demo_accounts.sql, to a fresh local database.
 do $$
 begin
   if (select count(*) from auth.users
