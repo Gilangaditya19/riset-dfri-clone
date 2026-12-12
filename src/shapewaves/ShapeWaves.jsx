@@ -482,6 +482,7 @@ export default function ShapeWaves({
         gpu = await init({ powerPreference: 'low-power' });
         if (disposed) return gpu.dispose();
         unsubscribeGpuError = gpu.onError(reportFailure);
+        void gpu.lost.then(({ message }) => reportFailure(new Error(message || 'GPU device lost')));
 
         const initialSize = measureSurface();
         const outputFormat = navigator.gpu.getPreferredCanvasFormat();
@@ -546,7 +547,7 @@ export default function ShapeWaves({
           blurY.compile(glowB),
           composite.compile({ colors: [outputFormat] })
         ]);
-        if (disposed) return;
+        if (disposed || failed) return;
 
         const glowEnabled = () => settingsRef.current.glow > 0;
         let lastIntro = false;
@@ -630,33 +631,35 @@ export default function ShapeWaves({
           const deltaSeconds = lastFrameTime ? Math.min(0.1, (now - lastFrameTime) / 1000) : 0;
           lastFrameTime = now;
           const animating = isAnimating();
+          let hovering;
+          let introPlaying;
           if (animating) {
             time += deltaSeconds * TIME_RATE * settings.speed;
             const angle = (settings.direction * Math.PI) / 180;
             const distance = settings.flow * cellPx * deltaSeconds;
             drift = [drift[0] + Math.cos(angle) * distance, drift[1] + Math.sin(angle) * distance];
           }
-          const hovering = visible && !document.hidden && updateCharges(deltaSeconds);
-          if (introArmed) {
-            introArmed = false;
-            introStart = now;
-            introProgress = 0;
-          }
-          const introPlaying = introProgress < INTRO_END;
-          if (introPlaying) {
-            introProgress = Math.min(INTRO_END, ((now - introStart) / 1000 / settings.introDuration) * INTRO_END);
-          }
-          params.set({ placement: [gridOrigin[0], gridOrigin[1], rows, introProgress] });
-          params.set({
-            field: [
-              NOISE_CELLS * cellPx * settings.scale,
-              0.5 - (settings.brightness - 0.5) * 0.4,
-              2.8 * settings.contrast,
-              time
-            ]
-          });
-          params.set({ motion: [drift[0], drift[1], settings.text.trim() ? 1 : 0, settings.fade] });
           try {
+            hovering = visible && !document.hidden && updateCharges(deltaSeconds);
+            if (introArmed) {
+              introArmed = false;
+              introStart = now;
+              introProgress = 0;
+            }
+            introPlaying = introProgress < INTRO_END;
+            if (introPlaying) {
+              introProgress = Math.min(INTRO_END, ((now - introStart) / 1000 / settings.introDuration) * INTRO_END);
+            }
+            params.set({ placement: [gridOrigin[0], gridOrigin[1], rows, introProgress] });
+            params.set({
+              field: [
+                NOISE_CELLS * cellPx * settings.scale,
+                0.5 - (settings.brightness - 0.5) * 0.4,
+                2.8 * settings.contrast,
+                time
+              ]
+            });
+            params.set({ motion: [drift[0], drift[1], settings.text.trim() ? 1 : 0, settings.fade] });
             frame(gpu, currentFrame => {
               if (!glowEnabled()) {
                 currentFrame.pass(output, scene);
