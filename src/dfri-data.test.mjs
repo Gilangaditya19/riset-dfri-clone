@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDfriData, researcherBudget, researcherNamesById } from './dfri-data.mjs'
 
-const operator = { id: 'op', email: 'operator@example.test' }
-const ketua = { id: 'head', email: 'ketua@example.test' }
+const operator = { id: 'op', email: 'operator-fixture@example.test' }
+const ketua = { id: 'head', email: 'ketua-fixture@example.test' }
 const profiles = [
   { id: operator.id, role: 'operator', display_name: 'Operator Demo' },
   { id: ketua.id, role: 'ketua_divisi', display_name: 'Ketua Demo' },
@@ -65,13 +65,13 @@ test('routes session changes, sign-in, and local sign-out through Supabase Auth'
   const users = []
   const unsubscribe = api.subscribe(user => users.push(user))
   emit('INITIAL_SESSION', null)
-  assert.deepEqual(await api.signIn(operator.email, 'demo-operator'), { user: operator })
+  assert.deepEqual(await api.signIn(operator.email, 'fixture-password'), { user: operator })
   emit('SIGNED_IN', { user: operator })
   await api.signOut()
   emit('SIGNED_OUT', null)
   unsubscribe()
   assert.deepEqual(users, [null, operator, null])
-  assert.deepEqual(calls, [{ email: operator.email, password: 'demo-operator' }, { scope: 'local' }, 'unsubscribe'])
+  assert.deepEqual(calls, [{ email: operator.email, password: 'fixture-password' }, { scope: 'local' }, 'unsubscribe'])
 })
 
 test('loads Supabase rows and derives the UI role from the authenticated profile', async () => {

@@ -744,9 +744,9 @@ function Settings({ path, state, theme, setTheme }) {
   return <><PageHeading title="Settings" subtitle="Manage your profile and account settings" />
     <div className="settings"><nav>{settingsNav.map(([slug, label]) => <Link key={slug} to={'/settings/' + slug} className={path.endsWith('/' + slug) ? 'selected' : ''}>{label}</Link>)}</nav>
       <section>
-        {path.endsWith('/profile') && <><h2>Profile information</h2><p>Akun demo digunakan bersama. Profil tidak dapat diubah dari aplikasi.</p>
+        {path.endsWith('/profile') && <><h2>Profile information</h2><p>Hubungi administrator untuk mengubah profil.</p>
           <dl className="proposal-summary"><div><dt>Nama</dt><dd>{user.name}</dd></div><div><dt>Alamat email</dt><dd>{user.email}</dd></div></dl></>}
-        {path.endsWith('/password') && <><h2>Password settings</h2><p>Kata sandi akun demo bersama tidak dapat diubah dari aplikasi.</p></>}
+        {path.endsWith('/password') && <><h2>Password settings</h2><p>Hubungi administrator untuk mengatur ulang kata sandi.</p></>}
         {path.endsWith('/appearance') && <><h2>Appearance settings</h2><p>Update your account's appearance settings</p>
           <div className="theme segmented">{[['light',Sun],['dark',Moon],['system',Monitor]].map(([option,Icon]) => <button key={option} className="button" aria-pressed={theme === option} onClick={() => setTheme(option)}><Icon size={16} /> {option}</button>)}</div></>}
         {path.endsWith('/two-factor') && <><h2>Two-Factor Authentication</h2><p>Two-factor authentication is not connected in this local demo.</p></>}
