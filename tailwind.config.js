@@ -29,11 +29,11 @@ export default {
       },
       colors: {
         // Low-glare workspace surfaces; white text and export styling stay unchanged.
-        canvas: '#e0e5ec',
-        surface: '#edf0f4',
-        field: '#f4f5f7',
+        canvas: '#f4f5f7',
+        surface: '#fff',
+        field: '#f8f9fc',
         paper: '#f3f2ee',
-        line: '#c5ceda',
+        line: '#dce3ed',
         red: brinRed,
         rose: brinRed,
         blue: {
@@ -44,8 +44,8 @@ export default {
           400: '#6f98d7',
           500: '#4471b7',
           600: '#2b57a4',
-          700: '#234f94',
-          800: '#1e417b',
+          700: '#1e3a7b',
+          800: '#192f65',
           900: '#19365f',
           950: '#132b4b',
         },

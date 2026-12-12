@@ -50,8 +50,8 @@ export function ReceiptPreview({
 
   return (
     <div className="flex flex-col gap-3.5 sm:gap-4 w-full">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-auto min-w-0 items-center gap-2">
           <Eye className="w-4 h-4 text-slate-600 shrink-0" />
           <div className="text-left">
             <h2 className="text-sm md:text-base font-bold text-blue-950 tracking-wide font-serif">
@@ -63,8 +63,8 @@ export function ReceiptPreview({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-          <div className="grid grid-cols-2 sm:flex items-center bg-surface p-1 rounded-lg border border-line w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 items-stretch bg-surface p-1 rounded-lg border border-line">
             <button
               type="button"
               onClick={() => setActiveSheetTab('sheet1')}

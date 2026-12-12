@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, FileSpreadsheet, FileText, History, LayoutDashboard, Monitor, Moon, PanelLeft, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
+import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, FileSpreadsheet, FileText, History, LayoutDashboard, LogIn, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
 import { approvedTotal, available, budgetItems, credentials, dateLabel, demoNotices, guide, organizations, proposals, rupiah, saveTransaction, seed, types } from './demo.mjs'
 import '@fontsource-variable/instrument-sans'
 import './style.css'
@@ -84,11 +84,37 @@ function App() {
   return <Shell path={path} heading={heading} {...props}>{page || <><h1>{heading}</h1><Link to="/dashboard">Kembali ke Dashboard</Link></>}</Shell>
 }
 
-function Brand() { return <span className="brand"><img src="/logo.svg" alt="BRIN" /><strong>Pendanaan Riset DFRI</strong></span> }
+function SiteFrame({ brandPath, title, navigation, account, children }) {
+  return <div className="site-frame">
+    <div className="site-hero">
+      <header className="site-header" onKeyDown={event => {
+        const menu = event.target.closest('details[open]')
+        if (event.key === 'Escape' && menu) {
+          menu.open = false
+          menu.querySelector('summary').focus()
+        }
+      }}>
+        <Link to={brandPath} className="site-brand" aria-label="Pendanaan Riset DFRI"><img src="/kwitanku/brin_logo_official.svg" alt="BRIN" /></Link>
+        {navigation}
+        <div className="site-account">{account || <CircleUserRound size={34} aria-hidden="true" />}</div>
+      </header>
+      <div className="site-hero-copy">
+        <p>Pendanaan Riset DFRI</p>
+        <div className="site-hero-title">{title}</div>
+      </div>
+    </div>
+    {children}
+    <footer className="site-footer">
+      <h2>Organisasi Riset Penerbangan dan Antariksa</h2>
+      <p>Badan Riset dan Inovasi Nasional</p>
+    </footer>
+  </div>
+}
 function Login({ state, signin }) {
   const [error, setError] = useState('')
-  return <div className="login-page"><section className="login-card">
-    <Brand /><h1>Log in to your account</h1><p>Enter your email and password below to log in</p>
+  return <SiteFrame brandPath="/login" title="Portal Pendanaan Riset" navigation={<nav className="site-nav" aria-label="Navigasi utama"><Link to="/login" className="selected" aria-current="page">Masuk</Link></nav>}>
+    <main className="login-page"><section className="login-card">
+    <h1>Log in to your account</h1><p>Enter your email and password below to log in</p>
     <div className="notice"><strong>Demo lokal</strong> — gunakan akun demo, bukan kredensial BRIN.<br /><code>{credentials.email}</code> / <code>{credentials.password}</code></div>
     <form onSubmit={e => {
       e.preventDefault()
@@ -100,9 +126,9 @@ function Login({ state, signin }) {
       <Field label="Password"><input name="password" type="password" placeholder="Password" autoComplete="current-password" required /></Field>
       <label className="check"><input type="checkbox" name="remember" /> Remember me</label>
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="button primary" type="submit">Log in</button>
+      <button className="button primary" type="submit"><LogIn size={16} aria-hidden="true" /> Log in</button>
     </form>
-  </section></div>
+  </section></main></SiteFrame>
 }
 const navGroups = [
   ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals']]],
@@ -110,35 +136,27 @@ const navGroups = [
   ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card']]],
 ]
 function Shell({ path, heading, state, signout, children }) {
-  const [sidebar, toggle] = useState(true)
   const user = state.auth.user
-  const crumbs = path.startsWith('/proposals/') ? ['Daftar Proposal', ...(path.includes('/transactions') ? ['Detail Proposal', 'Transaksi'] : []), path === '/proposals/1' || path === '/proposals/2' ? 'Detail Proposal' : heading].filter((crumb,i,list) => i === 0 || crumb !== list[i-1])
-    : path === '/user-guide' ? ['Bantuan', heading] : [heading]
-  return <div className={'shell ' + (sidebar ? '' : 'collapsed')}>
-    <aside className="sidebar">
-      <Link to="/dashboard" className="sidebar-brand"><Brand /></Link>
-      <div className="sidebar-label">Platform</div>
-      <nav>
-        <Link to="/dashboard" className={path === '/dashboard' ? 'selected' : ''}><LayoutDashboard size={16} /> Dashboard</Link>
-        {navGroups.map(([label, Icon, links]) => <details key={label} open>
-          <summary><Icon size={16} /> {label}<ChevronDown size={14} className="chevron" /></summary>
-          {links.map(([name, href]) => <Link key={href} to={href} className={path.startsWith(href) ? 'selected' : ''}>{name}</Link>)}
-        </details>)}
-      </nav>
-      <div className="sidebar-bottom"><Link to="/user-guide"><BookOpen size={16} /> User Guide</Link>
-        <details className="user-menu"><summary><span className="avatar">{user.name.split(' ').map(x => x[0]).slice(0, 2).join('')}</span><span><strong>{user.name}</strong></span><ChevronDown size={14} /></summary>
-          <div className="popover"><Link to="/settings/profile">Settings</Link><button onClick={signout}>Log out</button></div>
-        </details>
+  const navigation = <nav key={path} className="site-nav" aria-label="Navigasi utama">
+    <Link to="/dashboard" className={path === '/dashboard' ? 'selected' : ''} aria-current={path === '/dashboard' ? 'page' : undefined}>Dashboard</Link>
+    {navGroups.map(([label, Icon, links]) => <details key={label} name="site-menu">
+      <summary className={links.some(([, href]) => path.startsWith(href)) ? 'selected' : ''}>{label}<ChevronDown size={14} aria-hidden="true" /></summary>
+      <div className="popover">{links.map(([name, href]) => <Link key={href} to={href} className={path.startsWith(href) ? 'selected' : ''} aria-current={path === href ? 'page' : undefined}><Icon size={15} aria-hidden="true" />{name}</Link>)}</div>
+    </details>)}
+  </nav>
+  const account = <React.Fragment key={path}>
+    <details className="notifications" name="site-menu"><summary aria-label="Notifikasi"><Bell size={18} /><span className="notice-count">9+</span></summary><div className="popover"><strong>Notifikasi Demo</strong>{demoNotices.map(n => <p key={n.id}>{n.text}</p>)}</div></details>
+    <details className="user-menu" name="site-menu">
+      <summary className="avatar" aria-label={user.name}><CircleUserRound size={27} aria-hidden="true" /></summary>
+      <div className="popover">
+        <div className="account-info"><strong>{user.name}</strong><small>operator • {user.organization.name}</small></div>
+        <Link to="/user-guide">User Guide</Link><Link to="/settings/profile">Settings</Link><button onClick={signout}>Log out</button>
       </div>
-    </aside>
-    <section className="workspace">
-      <header><button className="icon" onClick={() => toggle(!sidebar)} aria-label="Toggle Sidebar"><PanelLeft size={17} /></button><span className="breadcrumb">{crumbs.map((crumb,i) => <React.Fragment key={i}>{i>0 && <ChevronRight size={13} />}<span>{crumb}</span></React.Fragment>)}</span>
-        <span className="header-user"><strong>{user.name}</strong><small>operator • {user.organization.name}</small></span>
-        <details className="notifications"><summary aria-label="Notifikasi"><Bell size={18} /><span className="notice-count">9+</span></summary><div className="popover"><strong>Notifikasi Demo</strong>{demoNotices.map(n => <p key={n.id}>{n.text}</p>)}</div></details>
-      </header>
-      <main className={path === '/user-guide' ? 'guide-page' : path === '/kwitanku' ? 'kwitanku-page' : path.startsWith('/settings/') ? 'settings-page' : ''}>{children}</main>
-    </section>
-  </div>
+    </details>
+  </React.Fragment>
+  return <SiteFrame brandPath="/dashboard" title={heading} navigation={navigation} account={account}>
+    <main className={path === '/user-guide' ? 'guide-page' : path === '/kwitanku' ? 'kwitanku-page' : path.startsWith('/settings/') ? 'settings-page' : ''} aria-label={heading}>{children}</main>
+  </SiteFrame>
 }
 function Field({ label, help, children }) { return <label className="field"><span>{label}</span>{children}{help && <small>{help}</small>}</label> }
 const labels = { DRAFT: 'Draf', PENDING: 'Menunggu', APPROVED: 'Disetujui', REJECTED: 'Ditolak' }
