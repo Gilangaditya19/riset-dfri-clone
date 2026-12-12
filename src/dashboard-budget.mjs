@@ -1,4 +1,5 @@
 import { budgetSummary } from './demo.mjs'
+import { isDebit } from './transaction-ledger.mjs'
 
 export function dashboardBudget({ proposals, transactions }) {
   const totals = { ceiling: 0, realized: 0, remaining: 0, pending: 0 }
@@ -7,7 +8,7 @@ export function dashboardBudget({ proposals, transactions }) {
     for (const key of Object.keys(totals)) totals[key] += budget[key]
     return { proposal, ...budget }
   })
-  return { rows, totals, pendingCount: transactions.filter(({ status }) => status === 'PENDING').length }
+  return { rows, totals, pendingCount: transactions.filter(t => t.status === 'PENDING' && !isDebit(t)).length }
 }
 
 export function filterBudgetRows(rows, search, proposalId) {

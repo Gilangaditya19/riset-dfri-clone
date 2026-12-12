@@ -1,4 +1,5 @@
 import { chartsReportPath } from './report-charts.mjs'
+import { isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 
 export const credentials = { email: 'operator@example.test', password: 'demo-operator' }
 export const divisionHead = { name: 'Ketua Divisi Demo', email: 'ketua@example.test', password: 'demo-ketua' }
@@ -23,12 +24,12 @@ export const budgetItems = [
   { id: 2, proposal_id: 1, name: 'Pengujian Laboratorium', amount: '85000000' },
   { id: 3, proposal_id: 2, name: 'Operasional Penelitian', amount: '85000000' },
 ]
-export const approvedTotal = rows => rows.filter(t => t.status === 'APPROVED').reduce((sum, t) => sum + Number(t.amount), 0)
+export const approvedTotal = rows => rows.filter(t => t.status === 'APPROVED' && !isDebit(t)).reduce((sum, t) => sum + Number(t.amount), 0)
 export function budgetSummary(proposal, transactions, editingId) {
   const rows = transactions.filter(t => t.proposal_id === proposal.id && t.id !== editingId)
   const ceiling = Number(proposal.total_fund)
   const realized = approvedTotal(rows)
-  const pending = rows.filter(t => t.status === 'PENDING').reduce((sum, t) => sum + Number(t.amount), 0)
+  const pending = rows.filter(t => t.status === 'PENDING' && !isDebit(t)).reduce((sum, t) => sum + Number(t.amount), 0)
   return { ceiling, realized, pending, remaining: ceiling - realized }
 }
 export function proposalBudgetItems(proposal) {
@@ -105,7 +106,7 @@ export function seed() {
 export const rupiah = value => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value)
 export const dateLabel = value => new Date(value + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
 export function available(item, transactions, editingId) {
-  return Number(item.amount) - transactions.filter(t => t.proposal_id === item.proposal_id && t.budget_item_id === item.id && t.id !== editingId && ['APPROVED', 'PENDING'].includes(t.status)).reduce((sum, t) => sum + Number(t.amount), 0)
+  return Number(item.amount) - transactions.filter(t => !isDebit(t) && t.proposal_id === item.proposal_id && t.budget_item_id === item.id && t.id !== editingId && ['APPROVED', 'PENDING'].includes(t.status)).reduce((sum, t) => sum + Number(t.amount), 0)
 }
 export function saveTransaction(state, proposal, input, editingId, status, role = 'operator') {
   if (role !== 'operator' || !['DRAFT', 'PENDING'].includes(status)) throw new Error('Operator hanya dapat menyimpan draf atau mengajukan transaksi.')
@@ -114,14 +115,24 @@ export function saveTransaction(state, proposal, input, editingId, status, role 
   const previous = state.transactions.find(t => t.id === editingId && t.proposal_id === proposal.id)
   if (editingId && !['DRAFT', 'PENDING', 'REJECTED'].includes(previous?.status)) throw new Error('Transaksi tidak dapat diedit.')
   if (previous?.status === 'REJECTED' && status !== 'PENDING') throw new Error('Transaksi ditolak harus diajukan ulang.')
-  const item = proposalBudgetItems(proposal).find(b => b.id === Number(input.budget_item_id))
-  if (!item) throw new Error('Pilih pos anggaran.')
+  const transaction_kind = input.transaction_kind ?? 'KREDIT'
+  if (!Object.hasOwn(transactionKinds, transaction_kind)) throw new Error('Pilih jenis transaksi.')
+  const debit = isDebit({ transaction_kind })
+  const transaction_number = input.transaction_number?.trim()
+  const proposed_by = input.proposed_by?.trim()
+  const procurement_method = debit ? null : input.procurement_method
+  if (!transaction_number || !proposed_by) throw new Error('Isi No Transaksi dan Pengusul.')
+  if (!debit && !procurementMethods.includes(procurement_method)) throw new Error('Pilih metode pengadaan.')
+  const item = debit ? null : proposalBudgetItems(proposal).find(b => b.id === Number(input.budget_item_id))
+  if (!debit && !item) throw new Error('Pilih pos anggaran.')
   if (!input.description.trim() || !input.transaction_date) throw new Error('Isi tanggal dan uraian transaksi.')
   const amount = Number(input.amount)
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Masukkan nominal yang valid.')
-  const { remaining, pending } = budgetSummary(proposal, state.transactions, editingId)
-  if (amount > Math.min(remaining - pending, available(item, state.transactions, editingId))) throw new Error('Nominal melebihi sisa anggaran yang tersedia.')
-  const t = { ...previous, id: previous?.id ?? Math.max(0, ...state.transactions.map(row => row.id)) + 1, proposal_id: proposal.id, budget_item_id: item.id, description: input.description.trim(), amount: String(amount), transaction_date: input.transaction_date, recipient_name: input.recipient_name.trim() || proposal.researcher_name, spj_link: input.spj_link.trim(), status }
+  if (!debit) {
+    const { remaining, pending } = budgetSummary(proposal, state.transactions, editingId)
+    if (amount > Math.min(remaining - pending, available(item, state.transactions, editingId))) throw new Error('Nominal melebihi sisa anggaran yang tersedia.')
+  }
+  const t = { ...previous, id: previous?.id ?? Math.max(0, ...state.transactions.map(row => row.id)) + 1, proposal_id: proposal.id, budget_item_id: item?.id ?? null, transaction_number, transaction_kind, procurement_method, proposed_by, description: input.description.trim(), amount: String(amount), transaction_date: input.transaction_date, recipient_name: input.recipient_name.trim() || proposal.researcher_name, spj_link: input.spj_link.trim(), status }
   delete t.review
   return { ...state, transactions: [t, ...state.transactions.filter(row => row.id !== t.id)] }
 }
