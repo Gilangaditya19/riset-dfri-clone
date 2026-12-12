@@ -1,8 +1,8 @@
 import React, { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import toast from 'react-hot-toast'
-import { ArrowLeft, ArrowRight, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LayoutDashboard, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
-import { approvedTotal, available, budgetSummary, canAccessRoute, credentials, dateLabel, demoNotices, divisionHead, guide, organizations, proposalBudgetItems, rupiah, types } from './demo.mjs'
+import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LayoutDashboard, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
+import { approvedTotal, available, budgetSummary, canAccessRoute, dateLabel, demoNotices, guide, organizations, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
 import { proposalStatuses } from './dfri-data.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
@@ -204,10 +204,7 @@ function Login({ signin }) {
   const reduceMotion = useSyncExternalStore(subscribeToMotionPreference, prefersReducedMotion)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const emailField = useRef(null)
   useEffect(() => {
     document.title = portalName
     if (location.pathname !== '/login') go('/login', true)
@@ -239,22 +236,7 @@ function Login({ signin }) {
       </div>
     </section>
     <section className="login-card">
-    <p className="eyebrow">Akses ruang kerja</p><h1>Masuk ke akun demo</h1><p>Pilih salah satu akun demo di bawah untuk mengisi kredensial otomatis, atau masukkan secara manual.</p>
-    <div className="demo-accounts">
-      <div className="demo-accounts-heading"><div><strong>Data fiktif bersama</strong><p>Gunakan akun demo, bukan kredensial BRIN.</p></div><span>Klik untuk isi</span></div>
-      <div className="demo-account-options">
-        {[['Operator', credentials], ['Ketua Divisi', divisionHead]].map(([label, account]) => <button type="button" key={label} disabled={pending}
-          aria-label={'Isi akun ' + label} onClick={() => {
-            setEmail(account.email)
-            setPassword(account.password)
-            setShowPassword(false)
-            setError('')
-            emailField.current?.focus()
-          }}>
-          <strong>{label}<ArrowRight size={14} aria-hidden="true" /></strong><code>{account.email}</code><code>{account.password}</code>
-        </button>)}
-      </div>
-    </div>
+    <p className="eyebrow">Akses ruang kerja</p><h1>Masuk ke akun</h1><p>Masukkan email dan kata sandi Anda untuk melanjutkan.</p>
     <form onSubmit={async e => {
       e.preventDefault()
       const data = new FormData(e.currentTarget)
@@ -267,11 +249,11 @@ function Login({ signin }) {
     }}>
       <div className="field">
         <label htmlFor="login-email">Alamat email</label>
-        <div className="login-input"><Mail size={16} aria-hidden="true" /><input id="login-email" ref={emailField} name="email" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="email@example.com" autoComplete="username" required /></div>
+        <div className="login-input"><Mail size={16} aria-hidden="true" /><input id="login-email" name="email" type="email" placeholder="email@example.com" autoComplete="username" required /></div>
       </div>
       <div className="field">
         <div className="login-field-heading"><label htmlFor="login-password">Kata sandi</label><button className="login-help" type="button" onClick={() => toast('Hubungi administrator untuk bantuan masuk.')}>Lupa kata sandi?</button></div>
-        <div className="login-input"><LockKeyhole size={16} aria-hidden="true" /><input id="login-password" name="password" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="Masukkan kata sandi" autoComplete="current-password" required />
+        <div className="login-input"><LockKeyhole size={16} aria-hidden="true" /><input id="login-password" name="password" type={showPassword ? 'text' : 'password'} placeholder="Masukkan kata sandi" autoComplete="current-password" required />
           <button className="login-password-toggle" type="button" aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'} onClick={() => setShowPassword(visible => !visible)}>{showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button>
         </div>
       </div>
