@@ -47,11 +47,11 @@ async function result(request) {
   return data
 }
 
-async function allRows(client, table, ascending) {
+async function allRows(client, table, ascending, columns = '*') {
   const rows = []
   const limit = 100
   for (let from = 0; ; from += limit) {
-    const page = await result(client.from(table).select('*').order('id', { ascending }).range(from, from + limit - 1))
+    const page = await result(client.from(table).select(columns).order('id', { ascending }).range(from, from + limit - 1))
     rows.push(...page)
     if (page.length < limit) return rows
   }
@@ -84,6 +84,13 @@ export function createDfriData(client) {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, () => onChange())
         .subscribe(status => { if (status === 'SUBSCRIBED') onChange() })
       return () => { void client.removeChannel(channel) }
+    },
+    async loadNotificationTransactions() {
+      const rows = await allRows(client, 'transactions', false, 'id,periset_id,version,status,description,created_by,transaction_date,verified_at')
+      return rows.map(row => ({
+        ...row, id: Number(row.id), proposal_id: row.periset_id == null ? null : Number(row.periset_id),
+        review: row.verified_at ? { timestamp: row.verified_at } : undefined,
+      }))
     },
     signIn(email, password) {
       return result(client.auth.signInWithPassword({ email, password }))

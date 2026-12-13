@@ -79,27 +79,35 @@ function App({ api }) {
 function Workspace({ api, user }) {
   const [path, setPath] = useState(location.pathname)
   const [state, setState] = useState(null)
+  const [notificationTransactions, setNotificationTransactions] = useState([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const mutation = useRef(false)
   const revision = useRef(0)
+  const notificationRevision = useRef(0)
   const role = state?.role
   const [theme, setTheme] = useState(() => localStorage.getItem('dfri-demo-theme') || 'system')
   useEffect(() => { const change = () => setPath(location.pathname); addEventListener('popstate', change); return () => removeEventListener('popstate', change) }, [])
-  const refresh = useCallback(async (isActive, background = false) => {
+  const applyWorkspace = useCallback(next => {
+    notificationRevision.current += 1
+    setNotificationTransactions(next.transactions)
+    setState(next)
+    setError('')
+  }, [])
+  const refresh = useCallback(async isActive => {
     if (mutation.current) return
     const version = ++revision.current
     const isCurrent = () => isActive() && revision.current === version
     try {
       const next = await api.load(user)
-      if (isCurrent()) { setState(next); setError('') }
+      if (isCurrent()) applyWorkspace(next)
     } catch (err) {
-      if (isCurrent() && !background) setError(err.message)
+      if (isCurrent()) setError(err.message)
     } finally {
       if (isCurrent()) setLoading(false)
     }
-  }, [api, user])
+  }, [api, applyWorkspace, user])
   useEffect(() => {
     let active = true
     const timer = setTimeout(() => void refresh(() => active), 0)
@@ -109,10 +117,19 @@ function Workspace({ api, user }) {
     if (!role) return
     let active = true
     let timer
+    const refreshNotifications = async () => {
+      const version = ++notificationRevision.current
+      try {
+        const rows = await api.loadNotificationTransactions()
+        if (active && notificationRevision.current === version) setNotificationTransactions(rows)
+      } catch {
+        return
+      }
+    }
     const scheduleRefresh = () => {
       if (!active) return
       clearTimeout(timer)
-      timer = setTimeout(() => void refresh(() => active, true), 150)
+      timer = setTimeout(() => void refreshNotifications(), 150)
     }
     const unsubscribe = api.subscribeToTransactions(scheduleRefresh)
     const interval = setInterval(scheduleRefresh, 60_000)
@@ -124,9 +141,9 @@ function Workspace({ api, user }) {
       clearTimeout(timer)
       window.removeEventListener('focus', scheduleRefresh)
     }
-  }, [api, refresh, role])
+  }, [api, role])
   async function reload() {
-    try { setState(await api.load(user)); setError('') }
+    try { applyWorkspace(await api.load(user)) }
     catch (err) { setError(err.message) }
     finally { setLoading(false) }
   }
@@ -198,7 +215,7 @@ function Workspace({ api, user }) {
     }
   }
   document.title = heading + ' — ' + portalName
-  return <Shell path={path} heading={heading} {...props}>{page || <><h1>{heading}</h1><Link to="/dashboard">Kembali ke Dashboard</Link></>}</Shell>
+  return <Shell path={path} heading={heading} notificationTransactions={notificationTransactions} {...props}>{page || <><h1>{heading}</h1><Link to="/dashboard">Kembali ke Dashboard</Link></>}</Shell>
 }
 
 function SiteFrame({ brandPath, navigation, account, children }) {
@@ -334,7 +351,7 @@ function NotificationBell({ transactions, role, userId }) {
     </div>
   </details>
 }
-function Shell({ path, heading, state, signout, role, children }) {
+function Shell({ path, heading, state, signout, role, notificationTransactions, children }) {
   const isKetua = role === 'ketua'
   const user = state.auth.user
   const groups = navGroups.flatMap(([label, Icon, entries]) => {
@@ -350,7 +367,7 @@ function Shell({ path, heading, state, signout, role, children }) {
   const navigation = <GooeyNav items={items} activeIndex={activeNavIndex(path, items)} label="Navigasi utama" className="site-nav" theme="light"
     color="#1e3a7b" activeTextColor="#fff" colors={['#1e3a7b', '#a7202b', '#c64152']} size="sm" spread={21} />
   const account = <>
-    <NotificationBell transactions={state.transactions} role={role} userId={user.id} />
+    <NotificationBell transactions={notificationTransactions} role={role} userId={user.id} />
     <details key={path} className="user-menu" name="site-menu">
       <summary className="avatar" aria-label={user.name}><CircleUserRound size={27} aria-hidden="true" /></summary>
       <div className="popover">
