@@ -59,6 +59,7 @@ main{display:grid;align-content:start;gap:20px;padding:clamp(20px,3vw,40px) clam
 @keyframes rocket-trail{from{opacity:.45}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.rocket-loader-flight,.rocket-loader-trail{animation:none}}
 .kwitanku-page{gap:18px}
+.kwitanku-workspace{isolation:isolate}
 .dashboard-page{gap:24px;padding:24px clamp(14px,1.55vw,20px) 32px}
 .page-heading,.card-title{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .page-heading h1,.back-heading h1{font-size:clamp(25px,3.3vw,36px);line-height:1.15}
