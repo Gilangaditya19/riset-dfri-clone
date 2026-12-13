@@ -36,7 +36,6 @@ const titles = {
   '/dashboard': 'Dashboard Operator', '/proposals': 'Daftar Proposal Riset', '/transactions/approvals': 'Verifikasi Pembayaran',
   '/reports/budget-card': 'Kartu Kendali Anggaran', [chartsReportPath]: 'Laporan Diagram', '/user-guide': 'Panduan Pengguna',
   '/settings/profile': 'Profile settings', '/settings/password': 'Password settings', '/settings/appearance': 'Appearance settings',
-  '/settings/two-factor': 'Two-Factor Authentication',
   '/kwitanku': 'Kwitanku',
   '/periset': 'Data Periset', '/transactions/create': 'Tambah Transaksi',
 }
@@ -753,7 +752,7 @@ function Guide() {
       {guide.slice(2).map(([title,content],i)=>{const Icon=icons[i+2];return <section id={'panduan-'+(i+2)} key={title}><h2><Icon size={22} />{title}</h2><div className="card"><p>{content}</p></div></section>})}
     </div></div>
 }
-const settingsNav = [['profile', 'Profile'], ['password', 'Password'], ['two-factor', 'Two-Factor Auth'], ['appearance', 'Appearance']]
+const settingsNav = [['profile', 'Profile'], ['password', 'Password'], ['appearance', 'Appearance']]
 function Settings({ path, state, theme, setTheme }) {
   const user = state.auth.user
   return <><PageHeading title="Settings" subtitle="Manage your profile and account settings" />
@@ -764,7 +763,6 @@ function Settings({ path, state, theme, setTheme }) {
         {path.endsWith('/password') && <><h2>Password settings</h2><p>Hubungi administrator untuk mengatur ulang kata sandi.</p></>}
         {path.endsWith('/appearance') && <><h2>Appearance settings</h2><p>Update your account's appearance settings</p>
           <div className="theme segmented">{[['light',Sun],['dark',Moon],['system',Monitor]].map(([option,Icon]) => <button key={option} className="button" aria-pressed={theme === option} onClick={() => setTheme(option)}><Icon size={16} /> {option}</button>)}</div></>}
-        {path.endsWith('/two-factor') && <><h2>Two-Factor Authentication</h2><p>Two-factor authentication is not connected in this local demo.</p></>}
       </section>
     </div>
   </>
