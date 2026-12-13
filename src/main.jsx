@@ -4,7 +4,7 @@ import toast from 'react-hot-toast'
 import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LayoutDashboard, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
 import { approvedTotal, available, budgetSummary, canAccessRoute, dateLabel, demoNotices, guide, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
-import { proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
+import { minPasswordLength, proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
@@ -161,7 +161,7 @@ function Workspace({ api, user }) {
   else if (path === '/transactions/approvals') page = <Approvals state={state} />
   else if (path === '/user-guide') page = <Guide />
   else if (path === '/kwitanku') page = <Suspense fallback={<RocketLoader />}><Kwitanku /></Suspense>
-  else if (path.startsWith('/settings/') && titles[path]) page = <Settings key={path} path={path} {...props} />
+  else if (path.startsWith('/settings/') && titles[path]) page = <Settings key={path} path={path} changePassword={api.changePassword} {...props} />
   else if (proposal) {
     if (match[2] === 'create' || match[3] === 'edit' && trx) {
       heading = trx ? 'Edit Transaksi' : 'Input SPBY'
@@ -753,18 +753,45 @@ function Guide() {
     </div></div>
 }
 const settingsNav = [['profile', 'Profile'], ['password', 'Password'], ['appearance', 'Appearance']]
-function Settings({ path, state, theme, setTheme }) {
+function Settings({ path, state, theme, setTheme, changePassword }) {
   const user = state.auth.user
   return <><PageHeading title="Settings" subtitle="Manage your profile and account settings" />
     <div className="settings"><nav>{settingsNav.map(([slug, label]) => <Link key={slug} to={'/settings/' + slug} className={path.endsWith('/' + slug) ? 'selected' : ''}>{label}</Link>)}</nav>
       <section>
         {path.endsWith('/profile') && <><h2>Profile information</h2><p>Hubungi administrator untuk mengubah profil.</p>
           <dl className="proposal-summary"><div><dt>Nama</dt><dd>{user.name}</dd></div><div><dt>Alamat email</dt><dd>{user.email}</dd></div></dl></>}
-        {path.endsWith('/password') && <><h2>Password settings</h2><p>Hubungi administrator untuk mengatur ulang kata sandi.</p></>}
+        {path.endsWith('/password') && <PasswordSettings changePassword={changePassword} />}
         {path.endsWith('/appearance') && <><h2>Appearance settings</h2><p>Update your account's appearance settings</p>
           <div className="theme segmented">{[['light',Sun],['dark',Moon],['system',Monitor]].map(([option,Icon]) => <button key={option} className="button" aria-pressed={theme === option} onClick={() => setTheme(option)}><Icon size={16} /> {option}</button>)}</div></>}
       </section>
     </div>
+  </>
+}
+
+function PasswordSettings({ changePassword }) {
+  const [pending, setPending] = useState(false)
+  async function submit(e) {
+    e.preventDefault()
+    if (pending) return
+    const form = e.currentTarget
+    const values = new FormData(form)
+    setPending(true)
+    try {
+      await changePassword(values.get('password'), values.get('confirmation'))
+      form.reset()
+      toast.success('Kata sandi berhasil diubah.')
+    } catch (err) {
+      toast.error(err.message)
+    } finally {
+      setPending(false)
+    }
+  }
+  return <><h2>Password settings</h2><p>Ubah kata sandi akun Anda. Gunakan minimal {minPasswordLength} karakter.</p>
+    <form onSubmit={submit} noValidate aria-busy={pending}>
+      <Field label="Kata sandi baru"><input type="password" name="password" autoComplete="new-password" minLength={minPasswordLength} required disabled={pending} /></Field>
+      <Field label="Konfirmasi kata sandi baru"><input type="password" name="confirmation" autoComplete="new-password" required disabled={pending} /></Field>
+      <button className="button primary" type="submit" disabled={pending}>{pending ? 'Menyimpan…' : 'Ubah kata sandi'}</button>
+    </form>
   </>
 }
 
