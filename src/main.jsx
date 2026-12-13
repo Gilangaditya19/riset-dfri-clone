@@ -401,20 +401,21 @@ function ReviewDetail({ proposal, trx, state, write, saving }) {
 function ResearchBudget({ state }) {
   const [search, setSearch] = useState('')
   const [proposalId, setProposalId] = useState('')
-  const { rows, totals, pendingCount } = dashboardBudget(state)
+  const { rows, totals, pendingSubmissions } = dashboardBudget(state)
   const filtered = filterBudgetRows(rows, search, proposalId)
   const researcherLabel = rows.every(({ proposal }) => proposal.proposal_status === 'ACTIVE') ? 'periset aktif' : 'periset'
   const stats = [
-    ['Total Pagu Anggaran', 'ceiling', Wallet, rows.length + ' Proposal'],
-    ['Total Terealisasi', 'realized', ChartNoAxesCombined, budgetPercent(totals.realized, totals.ceiling) + ' Serapan'],
-    ['Total Sisa Anggaran', 'remaining', ClipboardList, budgetPercent(totals.remaining, totals.ceiling) + ' Tersedia'],
-    [labels.PENDING, 'pending', History, pendingCount + ' Pengajuan'],
+    ['Total Pagu Anggaran', 'ceiling', Wallet, rows.length + ' Proposal', totals.ceiling],
+    ['Total Terealisasi', 'realized', ChartNoAxesCombined, budgetPercent(totals.realized, totals.ceiling) + ' Serapan', totals.realized],
+    ['Total Sisa Anggaran', 'remaining', ClipboardList, budgetPercent(totals.remaining, totals.ceiling) + ' Tersedia', totals.remaining],
+    [labels.PENDING, 'pending', History, pendingSubmissions.count + ' Pengajuan', pendingSubmissions.credit + pendingSubmissions.debit],
   ]
   return <>
     <section className="dashboard-stats" aria-label="Ringkasan anggaran">
-      {stats.map(([label, key, Icon, badge]) => <div className="card stat-card" key={key}>
+      {stats.map(([label, key, Icon, badge, amount]) => <div className="card stat-card" key={key}>
         <div className="stat-card-top"><span className="stat-icon"><Icon size={19} aria-hidden="true" /></span><span className={'budget-pill budget-pill--' + key}>{badge}</span></div>
-        <span>{label}</span><strong>{rupiah(totals[key])}</strong>
+        <span>{label}</span><strong>{rupiah(amount)}</strong>
+        {key === 'pending' && <small>Kredit {rupiah(pendingSubmissions.credit)} · Debet {rupiah(pendingSubmissions.debit)}</small>}
       </div>)}
     </section>
     <section className="card stat-card"><h2>Saldo Kas</h2><strong>{rupiah(cashBalance(state.transactions))}</strong><small>Debet disetujui dikurangi kredit disetujui.</small></section>

@@ -8,7 +8,13 @@ export function dashboardBudget({ proposals, transactions }) {
     for (const key of Object.keys(totals)) totals[key] += budget[key]
     return { proposal, ...budget }
   })
-  return { rows, totals, pendingCount: transactions.filter(t => t.status === 'PENDING' && !isDebit(t)).length }
+  const pendingSubmissions = { count: 0, credit: 0, debit: 0 }
+  for (const transaction of transactions) {
+    if (transaction.status !== 'PENDING') continue
+    pendingSubmissions.count++
+    pendingSubmissions[isDebit(transaction) ? 'debit' : 'credit'] += Number(transaction.amount)
+  }
+  return { rows, totals, pendingSubmissions }
 }
 
 export function filterBudgetRows(rows, search, proposalId) {
