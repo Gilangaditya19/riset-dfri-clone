@@ -3,7 +3,7 @@ import { BarChart, Bar, CartesianGrid, LineChart, Line, PieChart, Pie, Responsiv
 import { ChartNoAxesCombined, ClipboardList, History, Wallet } from 'lucide-react'
 import { rupiah } from './demo.mjs'
 import { budgetProposalOptions } from './dashboard-budget.mjs'
-import { aggregateReport, matchesReportCenter, reportYear, statusLabels } from './report-charts.mjs'
+import { aggregateReport, reportYear, statusLabels } from './report-charts.mjs'
 import './report-charts.css'
 
 const series = [
@@ -110,7 +110,7 @@ function MonthlyLine({ months, annualCount }) {
 export default function ChartsReport({ state }) {
   const [centerId, setCenterId] = useState('')
   const [proposalId, setProposalId] = useState('')
-  const options = budgetProposalOptions(state.proposals.filter(p => matchesReportCenter(p, centerId)).map(proposal => ({ proposal })))
+  const options = budgetProposalOptions(state.proposals.map(proposal => ({ proposal })))
   const { budgets, totals, statuses, months, annualCount } = aggregateReport(state, { centerId, proposalId })
   const kpis = [['Total Pagu', totals.ceiling, Wallet], ['Total Realisasi', totals.realized, ChartNoAxesCombined],
     ['Sisa Anggaran', totals.remaining, ClipboardList], [statusLabels.PENDING, totals.pending, History]]
@@ -135,6 +135,7 @@ export default function ChartsReport({ state }) {
       </section>
       <div className="report-grid"><BudgetBars budgets={budgets} /><TransactionDonut statuses={statuses} /></div>
       <MonthlyLine months={months} annualCount={annualCount} />
-    </> : <p className="card report-empty" role="status">Tidak ada proposal yang cocok dengan filter ini.</p>}
+    </> : statuses.some(status => status.count > 0) ? <TransactionDonut statuses={statuses} />
+      : <p className="card report-empty" role="status">Tidak ada proposal yang cocok dengan filter ini.</p>}
   </div>
 }

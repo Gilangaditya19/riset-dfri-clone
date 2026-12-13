@@ -10,7 +10,7 @@ export const statusLabels = {
 
 const monthLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 
-export function matchesReportCenter(proposal, centerId) {
+function matchesReportCenter(proposal, centerId) {
   return !centerId || (proposal.centerIds ?? [proposal.pusat_riset_id]).includes(Number(centerId))
 }
 

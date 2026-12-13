@@ -45,3 +45,18 @@ test('monthly line includes twelve months and only approved amounts dated in 202
   assert.deepEqual(months.map(m => m.realized), [180, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 150])
   assert.equal(aggregateReport({ proposals: [], transactions }).annualCount, 0)
 })
+
+test('Kas Umum contributes to unfiltered status totals but not to a selected proposal', () => {
+  const cash = { ...row(null, 'APPROVED', '500', '2026-01-02'), transaction_kind: 'DEBET' }
+  const state = { proposals, transactions: [...transactions, cash] }
+  const all = aggregateReport(state)
+  assert.equal(all.statuses[0].amount, 850)
+  assert.equal(all.totals.realized, 350)
+  assert.equal(aggregateReport({ proposals: [], transactions: [cash] }).statuses[0].amount, 500)
+
+  const selected = aggregateReport(state, { proposalId: '1' })
+  assert.deepEqual(selected.budgets.map(b => b.id), [1])
+  assert.deepEqual(selected.totals, { ceiling: 1000, realized: 280, pending: 140, remaining: 720 })
+  assert.deepEqual(selected.statuses.map(s => [s.amount, s.count]), [[280, 3], [140, 1], [80, 1]])
+  assert.equal(selected.months[0].realized, 110)
+})
