@@ -115,10 +115,18 @@ export default function ChartsReport({ state }) {
   const kpis = [['Total Pagu', totals.ceiling, Wallet], ['Total Realisasi', totals.realized, ChartNoAxesCombined],
     ['Sisa Anggaran', totals.remaining, ClipboardList], [statusLabels.PENDING, totals.pending, History]]
 
+  function changeCenter(event) {
+    const nextCenterId = event.target.value
+    setCenterId(nextCenterId)
+    if (proposalId && !state.proposals.some(p => String(p.id) === proposalId && matchesReportCenter(p, nextCenterId))) {
+      setProposalId('')
+    }
+  }
+
   return <div className="charts-report">
     <section className="dashboard-intro"><div><p className="eyebrow">Laporan &amp; Monitoring</p><h1>Laporan Diagram</h1><p>Pantau anggaran dan status transaksi dalam satu tampilan.</p></div></section>
     <section className="card report-filters" aria-label="Filter laporan">
-      <label className="field"><span>Pusat Riset</span><select value={centerId} onChange={event => { setCenterId(event.target.value); setProposalId('') }}>
+      <label className="field"><span>Pusat Riset</span><select value={centerId} onChange={changeCenter}>
         <option value="">Semua Pusat Riset</option>
         {state.centers.map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
       </select></label>
@@ -135,6 +143,7 @@ export default function ChartsReport({ state }) {
       </section>
       <div className="report-grid"><BudgetBars budgets={budgets} /><TransactionDonut statuses={statuses} /></div>
       <MonthlyLine months={months} annualCount={annualCount} />
-    </> : <p className="card report-empty" role="status">Tidak ada proposal yang cocok dengan filter ini.</p>}
+    </> : statuses.some(status => status.count > 0) ? <TransactionDonut statuses={statuses} />
+      : <p className="card report-empty" role="status">Tidak ada proposal yang cocok dengan filter ini.</p>}
   </div>
 }
