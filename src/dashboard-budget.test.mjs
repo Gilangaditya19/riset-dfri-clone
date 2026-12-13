@@ -13,7 +13,7 @@ const researchers = [
 ]
 
 test('dashboard distinguishes realized spending, available funds, and pending submissions', () => {
-  const { totals, pendingSubmissions, rows } = dashboardBudget({ proposals, transactions: [
+  const { totals, pendingSubmissions, rows } = dashboardBudget({ proposals, researchers, transactions: [
     { id: 1, proposal_id: 1, amount: '300', status: 'APPROVED' },
     { id: 2, proposal_id: 1, amount: '150', status: 'PENDING' },
     { id: 3, proposal_id: 2, amount: '250', status: 'PENDING' },
@@ -27,7 +27,7 @@ test('dashboard distinguishes realized spending, available funds, and pending su
 })
 
 test('pending submissions include Debet without counting it toward proposal budgets', () => {
-  const { totals, pendingSubmissions, rows } = dashboardBudget({ proposals, transactions: [
+  const { totals, pendingSubmissions, rows } = dashboardBudget({ proposals, researchers, transactions: [
     { id: 1, proposal_id: 1, amount: '150', status: 'PENDING', transaction_kind: 'KREDIT' },
     { id: 2, proposal_id: null, amount: '500', status: 'PENDING', transaction_kind: 'DEBET' },
     { id: 3, proposal_id: 1, amount: '250', status: 'PENDING', transaction_kind: 'DEBET' },
@@ -54,7 +54,8 @@ test('researcher rows show separate allocations and spending against the same pr
     [20, '2000', { ceiling: 1100, realized: 0, pending: 0, remaining: 1100 }],
     [30, '1000', { ceiling: 400, realized: 0, pending: 70, remaining: 400 }],
   ])
-  const { totals, rows: proposalRows } = dashboardBudget(state)
+  const { totals, rows: proposalRows, researcherCount } = dashboardBudget(state)
+  assert.equal(researcherCount, 3)
   assert.equal(proposalRows.length, 2)
   assert.equal(budgetProposalOptions(proposalRows).length, 2)
   assert.deepEqual(totals, { ceiling: 3000, realized: 350, pending: 70, remaining: 2650 })

@@ -401,7 +401,7 @@ function ReviewDetail({ proposal, trx, state, write, saving }) {
 function ResearchBudget({ state }) {
   const [search, setSearch] = useState('')
   const [proposalId, setProposalId] = useState('')
-  const { rows: proposalRows, totals, pendingSubmissions } = dashboardBudget(state)
+  const { rows: proposalRows, totals, pendingSubmissions, researcherCount } = dashboardBudget(state)
   const rows = researcherBudgetRows(state)
   const filtered = filterBudgetRows(rows, search, proposalId)
   const researcherNames = researcherNamesById(state.researchers)
@@ -411,12 +411,13 @@ function ResearchBudget({ state }) {
     ['Total Terealisasi', 'realized', ChartNoAxesCombined, budgetPercent(totals.realized, totals.ceiling) + ' Serapan', totals.realized],
     ['Total Sisa Anggaran', 'remaining', ClipboardList, budgetPercent(totals.remaining, totals.ceiling) + ' Tersedia', totals.remaining],
     [labels.PENDING, 'pending', History, pendingSubmissions.count + ' Pengajuan', pendingSubmissions.credit + pendingSubmissions.debit],
+    ['Total Periset', 'researchers', Users, null, researcherCount],
   ]
   return <>
-    <section className="dashboard-stats" aria-label="Ringkasan anggaran">
+    <section className="dashboard-stats dashboard-stats--with-researchers" aria-label="Ringkasan anggaran dan periset">
       {stats.map(([label, key, Icon, badge, amount]) => <div className="card stat-card" key={key}>
-        <div className="stat-card-top"><span className="stat-icon"><Icon size={19} aria-hidden="true" /></span><span className={'budget-pill budget-pill--' + key}>{badge}</span></div>
-        <span>{label}</span><strong>{rupiah(amount)}</strong>
+        <div className="stat-card-top"><span className="stat-icon"><Icon size={19} aria-hidden="true" /></span>{badge && <span className={'budget-pill budget-pill--' + key}>{badge}</span>}</div>
+        <span>{label}</span><strong>{key === 'researchers' ? amount.toLocaleString('id-ID') : rupiah(amount)}</strong>
         {key === 'pending' && <small>Kredit {rupiah(pendingSubmissions.credit)} · Debet {rupiah(pendingSubmissions.debit)}</small>}
       </div>)}
     </section>

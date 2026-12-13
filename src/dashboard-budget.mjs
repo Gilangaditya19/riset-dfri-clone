@@ -2,7 +2,7 @@ import { budgetSummary } from './demo.mjs'
 import { researcherBudget } from './dfri-data.mjs'
 import { isDebit } from './transaction-ledger.mjs'
 
-export function dashboardBudget({ proposals, transactions }) {
+export function dashboardBudget({ proposals, researchers, transactions }) {
   const totals = { ceiling: 0, realized: 0, remaining: 0, pending: 0 }
   const rows = proposals.map(proposal => {
     const budget = budgetSummary(proposal, transactions)
@@ -15,7 +15,7 @@ export function dashboardBudget({ proposals, transactions }) {
     pendingSubmissions.count++
     pendingSubmissions[isDebit(transaction) ? 'debit' : 'credit'] += Number(transaction.amount)
   }
-  return { rows, totals, pendingSubmissions }
+  return { rows, totals, pendingSubmissions, researcherCount: researchers.length }
 }
 
 export function researcherBudgetRows({ proposals, researchers, transactions }) {
