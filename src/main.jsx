@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStor
 import { createRoot } from 'react-dom/client'
 import toast from 'react-hot-toast'
 import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LayoutDashboard, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
-import { approvedTotal, available, budgetSummary, canAccessRoute, dateLabel, demoNotices, guide, organizations, proposalBudgetItems, rupiah, types } from './demo.mjs'
+import { approvedTotal, available, budgetSummary, canAccessRoute, dateLabel, demoNotices, guide, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
 import { proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
@@ -720,10 +720,14 @@ function BudgetTable({ proposal, state }) {
   </Table>
 }
 function BudgetReport({ state }) {
-  const [organization, setOrganization] = useState('')
+  const [proposalId, setProposalId] = useState('')
+  const options = budgetProposalOptions(state.proposals.map(proposal => ({ proposal })))
   return <><PageHeading title="Kartu Kendali Anggaran" subtitle="Detail realisasi anggaran per mata anggaran (RAB)." />
-    <div className="filters"><Field label="Filter Organisasi"><select value={organization} onChange={e=>setOrganization(e.target.value)}><option value="">Semua Organisasi</option>{organizations.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field></div>
-    {state.proposals.filter(p=>!organization || p.organization_id===Number(organization)).map(p => {
+    <div className="filters"><Field label="Proposal"><select value={proposalId} onChange={e => setProposalId(e.target.value)}>
+      <option value="">Semua Proposal</option>
+      {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+    </select></Field></div>
+    {state.proposals.filter(p => !proposalId || String(p.id) === proposalId).map(p => {
       const total = approvedTotal(state.transactions.filter(t=>t.proposal_id===p.id))
       return <section className="card" key={p.id}><div className="card-title"><div><h2>{p.title}</h2><p><code>{p.contract_number || '—'}</code> · Termin 1 OK · Termin 2 OK</p></div><Link className="button" to={transactionLink(p)}>Lihat Transaksi</Link></div><div className="proposal-summary"><div><small>Realisasi Dana (SP2D Terbit)</small><strong>{rupiah(total)}</strong></div><div><small>Sisa Dana (70%)</small><strong>{rupiah(Math.max(0,p.total_fund*.7-total))}</strong></div></div><BudgetTable proposal={p} state={state} /></section>
     })}

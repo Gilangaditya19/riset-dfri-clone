@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { aggregateReport } from './report-charts.mjs'
+import { aggregateReport, matchesReportCenter } from './report-charts.mjs'
 
 const proposals = [
   { id: 1, pusat_riset_id: 1, researcher_name: 'Ratna', title: 'Propulsi', total_fund: '1000' },
@@ -38,10 +38,34 @@ test('chart report combines filters and keeps pending amounts out of realization
   assert.deepEqual(aggregateReport({ proposals, transactions }, { centerId: '2', proposalId: '2' }).budgets, [])
 })
 
+test('chart proposal options match linked centers and fall back to legacy centers', () => {
+  const candidates = [{ ...proposals[0], centerIds: [2, 3] }, ...proposals.slice(1)]
+  const idsFor = centerId => candidates.filter(p => matchesReportCenter(p, centerId)).map(p => p.id)
+  assert.deepEqual(idsFor(''), [1, 2, 3])
+  assert.deepEqual(idsFor('1'), [2])
+  assert.deepEqual(idsFor('2'), [1, 3])
+  assert.deepEqual(idsFor('3'), [1])
+})
+
 test('monthly line includes twelve months and only approved amounts dated in 2026', () => {
   const { months, annualCount } = aggregateReport({ proposals, transactions })
   assert.equal(months.length, 12)
   assert.equal(annualCount, 3)
   assert.deepEqual(months.map(m => m.realized), [180, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 150])
   assert.equal(aggregateReport({ proposals: [], transactions }).annualCount, 0)
+})
+
+test('Kas Umum contributes to unfiltered status totals but not to a selected proposal', () => {
+  const cash = { ...row(null, 'APPROVED', '500', '2026-01-02'), transaction_kind: 'DEBET' }
+  const state = { proposals, transactions: [...transactions, cash] }
+  const all = aggregateReport(state)
+  assert.equal(all.statuses[0].amount, 850)
+  assert.equal(all.totals.realized, 350)
+  assert.equal(aggregateReport({ proposals: [], transactions: [cash] }).statuses[0].amount, 500)
+
+  const selected = aggregateReport(state, { proposalId: '1' })
+  assert.deepEqual(selected.budgets.map(b => b.id), [1])
+  assert.deepEqual(selected.totals, { ceiling: 1000, realized: 280, pending: 140, remaining: 720 })
+  assert.deepEqual(selected.statuses.map(s => [s.amount, s.count]), [[280, 3], [140, 1], [80, 1]])
+  assert.equal(selected.months[0].realized, 110)
 })
