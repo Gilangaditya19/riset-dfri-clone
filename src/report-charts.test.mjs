@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { aggregateReport } from './report-charts.mjs'
+import { aggregateReport, matchesReportCenter } from './report-charts.mjs'
 
 const proposals = [
   { id: 1, pusat_riset_id: 1, researcher_name: 'Ratna', title: 'Propulsi', total_fund: '1000' },
@@ -36,6 +36,15 @@ test('chart report combines filters and keeps pending amounts out of realization
   assert.deepEqual(result.statuses.map(s => [s.status, s.amount, s.count]), [['APPROVED', 280, 3], ['PENDING', 220, 2], ['REJECTED', 80, 1]])
   assert.deepEqual(aggregateReport({ proposals, transactions }, { centerId: '1', proposalId: '2' }).budgets.map(b => b.id), [2])
   assert.deepEqual(aggregateReport({ proposals, transactions }, { centerId: '2', proposalId: '2' }).budgets, [])
+})
+
+test('chart proposal options match linked centers and fall back to legacy centers', () => {
+  const candidates = [{ ...proposals[0], centerIds: [2, 3] }, ...proposals.slice(1)]
+  const idsFor = centerId => candidates.filter(p => matchesReportCenter(p, centerId)).map(p => p.id)
+  assert.deepEqual(idsFor(''), [1, 2, 3])
+  assert.deepEqual(idsFor('1'), [2])
+  assert.deepEqual(idsFor('2'), [1, 3])
+  assert.deepEqual(idsFor('3'), [1])
 })
 
 test('monthly line includes twelve months and only approved amounts dated in 2026', () => {

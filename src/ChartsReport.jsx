@@ -3,7 +3,7 @@ import { BarChart, Bar, CartesianGrid, LineChart, Line, PieChart, Pie, Responsiv
 import { ChartNoAxesCombined, ClipboardList, History, Wallet } from 'lucide-react'
 import { rupiah } from './demo.mjs'
 import { budgetProposalOptions } from './dashboard-budget.mjs'
-import { aggregateReport, reportYear, statusLabels } from './report-charts.mjs'
+import { aggregateReport, matchesReportCenter, reportYear, statusLabels } from './report-charts.mjs'
 import './report-charts.css'
 
 const series = [
@@ -110,15 +110,23 @@ function MonthlyLine({ months, annualCount }) {
 export default function ChartsReport({ state }) {
   const [centerId, setCenterId] = useState('')
   const [proposalId, setProposalId] = useState('')
-  const options = budgetProposalOptions(state.proposals.map(proposal => ({ proposal })))
+  const options = budgetProposalOptions(state.proposals.filter(p => matchesReportCenter(p, centerId)).map(proposal => ({ proposal })))
   const { budgets, totals, statuses, months, annualCount } = aggregateReport(state, { centerId, proposalId })
   const kpis = [['Total Pagu', totals.ceiling, Wallet], ['Total Realisasi', totals.realized, ChartNoAxesCombined],
     ['Sisa Anggaran', totals.remaining, ClipboardList], [statusLabels.PENDING, totals.pending, History]]
 
+  function changeCenter(event) {
+    const nextCenterId = event.target.value
+    setCenterId(nextCenterId)
+    if (proposalId && !state.proposals.some(p => String(p.id) === proposalId && matchesReportCenter(p, nextCenterId))) {
+      setProposalId('')
+    }
+  }
+
   return <div className="charts-report">
     <section className="dashboard-intro"><div><p className="eyebrow">Laporan &amp; Monitoring</p><h1>Laporan Diagram</h1><p>Pantau anggaran dan status transaksi dalam satu tampilan.</p></div></section>
     <section className="card report-filters" aria-label="Filter laporan">
-      <label className="field"><span>Pusat Riset</span><select value={centerId} onChange={event => { setCenterId(event.target.value); setProposalId('') }}>
+      <label className="field"><span>Pusat Riset</span><select value={centerId} onChange={changeCenter}>
         <option value="">Semua Pusat Riset</option>
         {state.centers.map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
       </select></label>
