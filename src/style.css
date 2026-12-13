@@ -80,15 +80,18 @@ main{display:grid;align-content:start;gap:20px;padding:clamp(20px,3vw,40px) clam
 .eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:750}
 .dashboard-intro .eyebrow,.login-intro .eyebrow{color:#ffc9cf}
 .dashboard-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.dashboard-stats--with-researchers{grid-template-columns:repeat(5,minmax(0,1fr))}
 .stat-card{display:grid;gap:6px;padding:18px;min-width:0;color:var(--muted);background:linear-gradient(155deg,color-mix(in srgb,var(--selected) 42%,var(--bg)),var(--bg) 66%);transition:border-color .16s ease}
 .stat-card:hover{border-color:#a4b2cb}
 .stat-card strong{font-size:clamp(16px,2.1vw,26px);color:var(--fg);letter-spacing:-.04em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .stat-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:#edf2fa;color:#1e3a7b;margin-bottom:5px}
 .dashboard-stats .stat-card{align-content:start;gap:4px;padding:clamp(12px,1.9vw,24px);background:var(--bg);box-shadow:0 1px 3px #16294f0d}
+.dashboard-stats--with-researchers .stat-card{container-type:inline-size}
 .stat-card-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px;margin-bottom:10px}
 .stat-card-top .stat-icon{margin:0;width:clamp(28px,3.5vw,45px);height:clamp(28px,3.5vw,45px);background:#eceeff}
 .stat-card:nth-child(4) .stat-icon{background:#fdeaea;color:#961c26}
 .dashboard-stats strong{font-size:clamp(15px,1.85vw,24px);letter-spacing:0}
+.dashboard-stats--with-researchers strong{font-size:clamp(15px,10cqi,24px)}
 .budget-pill{display:inline-block;padding:2px 10px;border-radius:999px;background:var(--selected);color:var(--fg);font-size:12px;font-weight:600;white-space:nowrap}
 .stat-card-top .budget-pill{margin-left:auto}
 .budget-pill--ceiling{background:var(--panel)}
@@ -101,11 +104,11 @@ main{display:grid;align-content:start;gap:20px;padding:clamp(20px,3vw,40px) clam
 .research-budget-filters .search,.research-budget-filters select{background:var(--panel);border-radius:12px}
 .research-budget-filters .search input{width:100%;background:transparent}
 .research-budget>.table-scroll{margin:0;border:0;border-radius:0}
-.research-budget table{min-width:740px}
+.research-budget table{min-width:860px}
 .research-budget th,.research-budget td{padding:10px clamp(12px,1.5vw,19px)}
 .research-budget th{font-weight:500;font-size:14px;letter-spacing:0}
 .research-budget :is(th,td):first-child{width:34%;padding-left:clamp(14px,2vw,24px)}
-.research-budget :is(th,td):nth-child(n+2):nth-child(-n+5){text-align:right;white-space:nowrap}
+.research-budget :is(th,td):nth-child(n+2):nth-child(-n+6){text-align:right;white-space:nowrap}
 .budget-researcher{display:flex;align-items:center;gap:14px;line-height:1.25}
 .budget-researcher strong{font-size:16px}
 .budget-researcher small{font-size:13px}
@@ -241,6 +244,7 @@ form{display:grid;gap:15px}
 @media(max-width:900px){.site-frame>main:not(.login-page){grid-template-columns:minmax(0,1fr)}.termin-grid,.settings,.guide,.proposal-filters,.role-cards{grid-template-columns:1fr}.termin-progress{border:0;padding:0}.page-heading,.card-title{flex-wrap:wrap}.card{padding:14px}.guide-content{padding:24px;gap:48px}.guide-content h1{font-size:36px}}
 .report-empty{text-align:center;padding:24px 12px}
 @media(max-width:620px){.site-nav{width:100%;border-radius:18px;--gn-x:5px;--gn-font:12px;--gn-gap:4px}.site-nav .gooey-nav__stage{width:100%}.site-nav .gooey-nav__list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.site-nav .gooey-nav__item>*{width:100%}.site-nav .gooey-nav__link{width:100%;white-space:normal;text-align:center}.site-nav .popover{left:0;transform:none}.site-nav .gooey-nav__item:nth-child(even) .popover{left:auto;right:0}}
+@media(min-width:721px) and (max-width:1050px){.dashboard-stats--with-researchers{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:720px){.login-page{grid-template-columns:1fr}.dashboard-intro{align-items:flex-start;flex-direction:column}.dashboard-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-card{min-width:0}.dashboard-card table{min-width:560px}}
 @media(max-width:480px){.research-budget-filters{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.site-frame .button,.stat-card{transition:none}}
