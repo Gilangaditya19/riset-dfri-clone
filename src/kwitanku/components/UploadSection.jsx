@@ -6,6 +6,7 @@ import { formatRupiah, formatUnitPrice } from '../utils/terbilang';
 import { generateKwitansiFilename } from '../utils/excelGenerator';
 import { calculateRekap, DEFAULT_CANCELLATION_REASON } from '../utils/rekap';
 import { getCustomRekapColumnLabel, optionalRekapColumns } from '../utils/rekapColumns';
+import { formatSampleInvoiceLabel } from '../utils/sampleInvoiceLabel';
 
 export function UploadSection({
   invoiceFile,
@@ -386,7 +387,7 @@ export function UploadSection({
               }`} />
               <span className="font-medium">{sample.platform}</span>
               <span className="text-[10px] text-slate-600">
-                {sample.isBundle ? '(2 Berkas Bundle)' : `(${sample.invoiceNumber.slice(0, 12)}...)`}
+                {formatSampleInvoiceLabel(sample)}
               </span>
               {sample.isBundle && (
                 <span className="px-1.5 py-0.2 rounded bg-blue-50 border border-blue-200 text-[9px] font-bold text-blue-700">
