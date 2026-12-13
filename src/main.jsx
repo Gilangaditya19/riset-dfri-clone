@@ -9,6 +9,7 @@ import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
 import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows } from './dashboard-budget.mjs'
+import { BudgetReportResults } from './budget-report.mjs'
 import { chartsReportPath } from './report-charts.mjs'
 import { cashBalance, isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 import { RocketLoader } from './rocket-loader.mjs'
@@ -727,10 +728,10 @@ function BudgetReport({ state }) {
       <option value="">Semua Proposal</option>
       {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
     </select></Field></div>
-    {state.proposals.filter(p => !proposalId || String(p.id) === proposalId).map(p => {
+    <BudgetReportResults proposals={state.proposals} proposalId={proposalId} renderProposal={p => {
       const total = approvedTotal(state.transactions.filter(t=>t.proposal_id===p.id))
       return <section className="card" key={p.id}><div className="card-title"><div><h2>{p.title}</h2><p><code>{p.contract_number || '—'}</code> · Termin 1 OK · Termin 2 OK</p></div><Link className="button" to={transactionLink(p)}>Lihat Transaksi</Link></div><div className="proposal-summary"><div><small>Realisasi Dana (SP2D Terbit)</small><strong>{rupiah(total)}</strong></div><div><small>Sisa Dana (70%)</small><strong>{rupiah(Math.max(0,p.total_fund*.7-total))}</strong></div></div><BudgetTable proposal={p} state={state} /></section>
-    })}
+    }} />
   </>
 }
 function Approvals({ state }) {
