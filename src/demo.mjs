@@ -82,7 +82,6 @@ export function deleteProposal(state, id, role) {
   if (state.transactions.some(t => t.proposal_id === id)) throw new Error('Data periset yang memiliki transaksi tidak dapat dihapus.')
   return { ...state, lastProposalId: Math.max(state.lastProposalId ?? 0, id), proposals: state.proposals.filter(p => p.id !== id) }
 }
-export const demoNotices = Array.from({ length: 10 }, (_, i) => ({ id: i + 1, text: i < 3 ? 'Catatan audit demo: periksa kelengkapan dokumen.' : 'Pembaruan status transaksi demo.' }))
 export function seed() {
   return {
     proposals,

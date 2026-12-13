@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { canAccessRoute } from './demo.mjs'
+import { markNotificationsRead, readNotificationIds, selectNotificationSnapshot, transactionNotifications } from './transaction-notifications.mjs'
+
+const pending = { id: 3, version: 1, status: 'PENDING', proposal_id: 1, created_by: 'operator', description: 'Pengajuan' }
+const approved = { ...pending, id: 1, status: 'APPROVED', review: { timestamp: '2026-12-12T01:00:00Z' } }
+const rejected = { ...pending, id: 2, status: 'REJECTED', proposal_id: null, review: { timestamp: '2026-12-12T02:00:00Z' } }
+
+test('Ketua Divisi receives pending submissions with links to their verification screens', () => {
+  const [notice] = transactionNotifications([approved, rejected, pending], 'ketua', 'ketua')
+  assert.equal(notice.title, 'Pengajuan menunggu verifikasi')
+  assert.equal(notice.to, '/verifikasi/3')
+  assert.equal(canAccessRoute('ketua', notice.to), true)
+  assert.deepEqual(transactionNotifications([approved, rejected], 'ketua', 'ketua'), [])
+})
+
+test('a delayed dashboard snapshot does not remove a newer unread Realtime submission', async () => {
+  let snapshot = { generation: 0, transactions: [] }
+  let releaseDashboard
+  const dashboard = new Promise(resolve => { releaseDashboard = resolve }).then(rows => {
+    snapshot = selectNotificationSnapshot(snapshot, 1, rows)
+  })
+  const unreadIds = () => transactionNotifications(snapshot.transactions, 'ketua', 'ketua')
+    .filter(notice => notice.id !== '3:PENDING:1').map(notice => notice.id)
+
+  const newSubmission = { ...pending, id: 4 }
+  snapshot = selectNotificationSnapshot(snapshot, 2, [pending, newSubmission])
+  assert.deepEqual(unreadIds(), ['4:PENDING:1'])
+
+  releaseDashboard([pending])
+  await dashboard
+  assert.deepEqual(unreadIds(), ['4:PENDING:1'])
+
+  snapshot = selectNotificationSnapshot(snapshot, 3, [pending])
+  assert.deepEqual(unreadIds(), [])
+})
+
+test('Operator receives only their decisions, newest first, with proposal and cash detail links', () => {
+  const anotherOperatorsDecision = { ...approved, id: 4, created_by: 'other' }
+  const draft = { ...pending, id: 5, status: 'DRAFT' }
+  const notices = transactionNotifications([approved, pending, rejected, anotherOperatorsDecision, draft], 'operator', 'operator')
+  assert.deepEqual(notices.map(({ title, to }) => [title, to]), [
+    ['Pengajuan ditolak', '/transactions/2'],
+    ['Pengajuan disetujui', '/proposals/1/transactions/1'],
+  ])
+  assert.ok(notices.every(notice => canAccessRoute('operator', notice.to)))
+  assert.deepEqual(transactionNotifications([pending, draft], 'operator', 'operator'), [])
+})
+
+test('read state persists by account and a resubmission can be unread again', () => {
+  const notices = transactionNotifications([pending], 'ketua', 'ketua')
+  const data = new Map()
+  const storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }
+  const initial = readNotificationIds(storage, 'ketua')
+  const read = markNotificationsRead(initial, notices, storage, 'ketua')
+  assert.equal(initial.size, 0)
+  assert.equal(readNotificationIds(storage, 'ketua').has(notices[0].id), true)
+  assert.equal(readNotificationIds(storage, 'other').size, 0)
+  const [resubmitted] = transactionNotifications([{ ...pending, version: 3 }], 'ketua', 'ketua')
+  assert.equal(read.has(resubmitted.id), false)
+  data.set('ketua', '{')
+  assert.equal(readNotificationIds(storage, 'ketua').size, 0)
+})
+
+test('marking a notice read from a stale tab preserves IDs saved by another tab', () => {
+  const data = new Map()
+  const storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }
+  const firstTab = readNotificationIds(storage, 'ketua')
+  const secondTab = readNotificationIds(storage, 'ketua')
+  markNotificationsRead(firstTab, [{ id: 'first' }], storage, 'ketua')
+  const result = markNotificationsRead(secondTab, [{ id: 'second' }], storage, 'ketua')
+  assert.deepEqual(result, new Set(['first', 'second']))
+  assert.deepEqual(readNotificationIds(storage, 'ketua'), result)
+})

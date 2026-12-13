@@ -74,6 +74,53 @@ test('routes session changes, sign-in, and local sign-out through Supabase Auth'
   assert.deepEqual(calls, [{ email: operator.email, password: 'fixture-password' }, { scope: 'local' }, 'unsubscribe'])
 })
 
+test('refreshes on transaction events and successful subscriptions and removes the channel', () => {
+  let change
+  let status
+  const channel = {
+    on(type, filter, callback) {
+      assert.equal(type, 'postgres_changes')
+      assert.deepEqual(filter, { event: '*', schema: 'public', table: 'transactions' })
+      change = callback
+      return channel
+    },
+    subscribe(callback) { status = callback; return channel },
+  }
+  const removed = []
+  const api = createDfriData({
+    channel(name) { assert.match(name, /^dfri-transactions:\d+$/); return channel },
+    removeChannel(target) { removed.push(target) },
+  })
+  let refreshes = 0
+  const unsubscribe = api.subscribeToTransactions(() => { refreshes++ })
+  status('SUBSCRIBED')
+  change({ eventType: 'UPDATE' })
+  status('TIMED_OUT')
+  status('SUBSCRIBED')
+  assert.equal(refreshes, 3)
+  unsubscribe()
+  assert.deepEqual(removed, [channel])
+})
+
+test('refreshes only transaction notification data without reloading edit snapshots', async () => {
+  const rows = { profiles, periset, transactions: [pending] }
+  const { client, calls } = fakeClient(rows)
+  const api = createDfriData(client)
+  const editing = await api.load(ketua)
+  calls.length = 0
+  rows.transactions = [rejected, { ...pending, id: '9', periset_id: null }]
+
+  const notices = await api.loadNotificationTransactions()
+  assert.deepEqual(calls.map(({ table, columns }) => [table, columns]), [
+    ['transactions', 'id,periset_id,version,status,description,created_by,transaction_date,verified_at'],
+  ])
+  assert.deepEqual(notices.map(({ id, proposal_id, status, review }) => [id, proposal_id, status, review?.timestamp]), [
+    [8, 3, 'REJECTED', rejected.verified_at],
+    [9, null, 'PENDING', undefined],
+  ])
+  assert.equal(editing.transactions[0].status, 'PENDING')
+})
+
 test('changes the signed-in user’s password through Supabase Auth', async () => {
   const calls = []
   const api = createDfriData({ auth: {
