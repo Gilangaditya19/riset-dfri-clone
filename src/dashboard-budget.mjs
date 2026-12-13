@@ -1,4 +1,5 @@
 import { budgetSummary } from './demo.mjs'
+import { researcherBudget } from './dfri-data.mjs'
 import { isDebit } from './transaction-ledger.mjs'
 
 export function dashboardBudget({ proposals, transactions }) {
@@ -17,11 +18,22 @@ export function dashboardBudget({ proposals, transactions }) {
   return { rows, totals, pendingSubmissions }
 }
 
+export function researcherBudgetRows({ proposals, researchers, transactions }) {
+  const proposalsById = new Map(proposals.map(proposal => [proposal.id, proposal]))
+  return researchers.flatMap(researcher => {
+    const proposal = proposalsById.get(researcher.proposal_id)
+    if (!proposal) return []
+    const ceiling = Number(researcher.pagu)
+    const { pending, remaining } = researcherBudget(researcher, transactions)
+    return [{ researcher, proposal, ceiling, realized: ceiling - remaining, pending, remaining }]
+  })
+}
+
 export function filterBudgetRows(rows, search, proposalId) {
   const query = search.trim().toLocaleLowerCase('id-ID')
-  return rows.filter(({ proposal }) =>
+  return rows.filter(({ researcher, proposal }) =>
     (!proposalId || String(proposal.id) === proposalId) &&
-    [proposal.researcher_name, proposal.title].some(text => text.toLocaleLowerCase('id-ID').includes(query))
+    [researcher.name, proposal.title].some(text => text.toLocaleLowerCase('id-ID').includes(query))
   )
 }
 

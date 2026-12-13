@@ -101,11 +101,11 @@ main{display:grid;align-content:start;gap:20px;padding:clamp(20px,3vw,40px) clam
 .research-budget-filters .search,.research-budget-filters select{background:var(--panel);border-radius:12px}
 .research-budget-filters .search input{width:100%;background:transparent}
 .research-budget>.table-scroll{margin:0;border:0;border-radius:0}
-.research-budget table{min-width:740px}
+.research-budget table{min-width:860px}
 .research-budget th,.research-budget td{padding:10px clamp(12px,1.5vw,19px)}
 .research-budget th{font-weight:500;font-size:14px;letter-spacing:0}
 .research-budget :is(th,td):first-child{width:34%;padding-left:clamp(14px,2vw,24px)}
-.research-budget :is(th,td):nth-child(n+2):nth-child(-n+5){text-align:right;white-space:nowrap}
+.research-budget :is(th,td):nth-child(n+2):nth-child(-n+6){text-align:right;white-space:nowrap}
 .budget-researcher{display:flex;align-items:center;gap:14px;line-height:1.25}
 .budget-researcher strong{font-size:16px}
 .budget-researcher small{font-size:13px}

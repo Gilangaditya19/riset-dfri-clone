@@ -8,7 +8,7 @@ import { proposalStatuses, researcherAllowance, researcherBudget, researcherName
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
-import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows } from './dashboard-budget.mjs'
+import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows, researcherBudgetRows } from './dashboard-budget.mjs'
 import { chartsReportPath } from './report-charts.mjs'
 import { cashBalance, isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 import { RocketLoader } from './rocket-loader.mjs'
@@ -401,11 +401,13 @@ function ReviewDetail({ proposal, trx, state, write, saving }) {
 function ResearchBudget({ state }) {
   const [search, setSearch] = useState('')
   const [proposalId, setProposalId] = useState('')
-  const { rows, totals, pendingSubmissions } = dashboardBudget(state)
+  const { rows: proposalRows, totals, pendingSubmissions } = dashboardBudget(state)
+  const rows = researcherBudgetRows(state)
   const filtered = filterBudgetRows(rows, search, proposalId)
-  const researcherLabel = rows.every(({ proposal }) => proposal.proposal_status === 'ACTIVE') ? 'periset aktif' : 'periset'
+  const researcherNames = researcherNamesById(state.researchers)
+  const researcherLabel = rows.length && rows.every(({ proposal }) => proposal.proposal_status === 'ACTIVE') ? 'periset aktif' : 'periset'
   const stats = [
-    ['Total Pagu Anggaran', 'ceiling', Wallet, rows.length + ' Proposal', totals.ceiling],
+    ['Total Pagu Anggaran', 'ceiling', Wallet, proposalRows.length + ' Proposal', totals.ceiling],
     ['Total Terealisasi', 'realized', ChartNoAxesCombined, budgetPercent(totals.realized, totals.ceiling) + ' Serapan', totals.realized],
     ['Total Sisa Anggaran', 'remaining', ClipboardList, budgetPercent(totals.remaining, totals.ceiling) + ' Tersedia', totals.remaining],
     [labels.PENDING, 'pending', History, pendingSubmissions.count + ' Pengajuan', pendingSubmissions.credit + pendingSubmissions.debit],
@@ -421,23 +423,23 @@ function ResearchBudget({ state }) {
     <section className="card stat-card"><h2>Saldo Kas</h2><strong>{rupiah(cashBalance(state.transactions))}</strong><small>Debet disetujui dikurangi kredit disetujui.</small></section>
     <section className="card research-budget" aria-labelledby="research-budget-heading">
       <div className="research-budget-heading">
-        <div><h2 id="research-budget-heading">Anggaran per Periset</h2><p>Sisa anggaran dihitung dari pagu dikurangi transaksi yang disetujui. Pengajuan yang menunggu verifikasi ditampilkan terpisah.</p></div>
+        <div><h2 id="research-budget-heading">Anggaran per Periset</h2><p>Sisa anggaran periset dihitung dari pagu periset dikurangi transaksi periset yang disetujui. Pengajuan yang menunggu verifikasi ditampilkan terpisah.</p></div>
         <div className="research-budget-filters">
           <label className="search"><Search size={15} aria-hidden="true" /><input type="search" aria-label="Cari periset atau proposal" placeholder="Cari periset atau proposal…" value={search} onChange={e => setSearch(e.target.value)} /></label>
           <select aria-label="Filter proposal" value={proposalId} onChange={e => setProposalId(e.target.value)}>
             <option value="">Semua Proposal</option>
-            {budgetProposalOptions(rows).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            {budgetProposalOptions(proposalRows).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </select>
         </div>
       </div>
-      <Table headers={['Periset / Proposal', 'Pagu', 'Realisasi', labels.PENDING, 'Sisa Anggaran', 'Progres']}>
-        {filtered.length ? filtered.map(({ proposal, ceiling, realized, pending, remaining }) => <tr key={proposal.id}>
-          <td><div className="budget-researcher"><span className="budget-initials" aria-hidden="true">{proposal.researcher_name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('id-ID')}</span><div><strong>{proposal.researcher_name}</strong><small>{proposal.title}</small></div></div></td>
-          <td><code>{rupiah(ceiling)}</code></td><td><code>{rupiah(realized)}</code></td>
+      <Table headers={['Periset / Proposal', 'Pagu Periset', 'Total Pagu Proposal', 'Realisasi', labels.PENDING, 'Sisa Anggaran', 'Progres']}>
+        {filtered.length ? filtered.map(({ researcher, proposal, ceiling, realized, pending, remaining }) => <tr key={researcher.id}>
+          <td><div className="budget-researcher"><span className="budget-initials" aria-hidden="true">{researcher.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('id-ID')}</span><div><strong>{researcherNames.get(researcher.id)}</strong><small>{proposal.title}{proposal.contract_number && <> · {proposal.contract_number}</>}</small></div></div></td>
+          <td><code>{rupiah(ceiling)}</code></td><td><code>{rupiah(proposal.total_fund)}</code></td><td><code>{rupiah(realized)}</code></td>
           <td>{pending ? <code className="budget-pill budget-pill--pending">{rupiah(pending)}</code> : '—'}</td>
           <td><code>{rupiah(remaining)}</code></td>
-          <td><div className="budget-progress"><progress aria-label={'Realisasi ' + proposal.title} value={realized} max={ceiling > 0 ? ceiling : 1} /><span>{budgetPercent(realized, ceiling)}</span></div></td>
-        </tr>) : <tr><td colSpan="6" className="empty">{rows.length ? 'Tidak ada periset yang cocok.' : 'Belum ada data periset.'}</td></tr>}
+          <td><div className="budget-progress"><progress aria-label={'Realisasi ' + researcherNames.get(researcher.id) + ' · ' + proposal.title} value={realized} max={ceiling > 0 ? ceiling : 1} /><span>{budgetPercent(realized, ceiling)}</span></div></td>
+        </tr>) : <tr><td colSpan="7" className="empty">{rows.length ? 'Tidak ada periset yang cocok.' : 'Belum ada data periset.'}</td></tr>}
       </Table>
       <div className="research-budget-footer"><span role="status">Menampilkan {filtered.length} dari {rows.length} {researcherLabel}</span><span>Tahun Anggaran 2026</span></div>
     </section>
