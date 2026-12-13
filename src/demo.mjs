@@ -135,15 +135,3 @@ export function reviewTransaction(state, id, status, note, role, now = new Date(
   const review = { reviewer: 'Ketua Divisi Demo', timestamp: now.toISOString(), note: trimmedNote }
   return { ...state, transactions: state.transactions.map(row => row.id === id ? { ...row, status, review } : row) }
 }
-export const guide = [
-  ['Pengenalan Sistem', 'SBKU membantu pengelolaan pengeluaran riset, verifikasi kuitansi, dan pemantauan realisasi anggaran.'],
-  ['Peran & Hak Akses', 'Operator mencatat transaksi; Ketua Divisi melakukan verifikasi; eksekutif memantau anggaran.'],
-  ['Aturan 70/30 (Termin)', 'Termin pertama menyediakan 70% anggaran. Sisa dana dibuka pada termin kedua.'],
-  ['Batasan RAB', 'Nominal transaksi tidak boleh melebihi saldo mata anggaran yang dipilih.'],
-  ['Revisi RAB', 'Perubahan pagu yang diusulkan ditinjau sebelum diterapkan.'],
-  ['Alur Operator', 'Pilih proposal dan pos anggaran, isi data pengeluaran, lalu simpan draf atau ajukan transaksi.'],
-  ['Alur Ketua Divisi', 'Periksa uraian, nominal, dan bukti sebelum memverifikasi transaksi.'],
-  ['Monitoring & Budget Card', 'Kartu kendali menampilkan pagu, realisasi dan sisa per pos anggaran.'],
-  ['SPJ Link (Cloud)', 'Tambahkan tautan bukti pengeluaran pada transaksi bila tersedia.'],
-  ['Bantuan', 'DFRI menyimpan data demo bersama di Supabase. Demo ini tidak terhubung dengan BRIN.'],
-]

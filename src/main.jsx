@@ -1,14 +1,14 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import toast from 'react-hot-toast'
-import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LayoutDashboard, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
-import { approvedTotal, available, budgetSummary, canAccessRoute, dateLabel, guide, proposalBudgetItems, rupiah, types } from './demo.mjs'
+import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
+import { approvedTotal, available, budgetSummary, canAccessRoute, dateLabel, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
-import { proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
+import { minPasswordLength, proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
-import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows } from './dashboard-budget.mjs'
+import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows, researcherBudgetRows } from './dashboard-budget.mjs'
 import { BudgetReportResults } from './budget-report.mjs'
 import { chartsReportPath } from './report-charts.mjs'
 import { cashBalance, isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
@@ -38,7 +38,6 @@ const titles = {
   '/dashboard': 'Dashboard Operator', '/proposals': 'Daftar Proposal Riset', '/transactions/approvals': 'Verifikasi Pembayaran',
   '/reports/budget-card': 'Kartu Kendali Anggaran', [chartsReportPath]: 'Laporan Diagram', '/user-guide': 'Panduan Pengguna',
   '/settings/profile': 'Profile settings', '/settings/password': 'Password settings', '/settings/appearance': 'Appearance settings',
-  '/settings/two-factor': 'Two-Factor Authentication',
   '/kwitanku': 'Kwitanku',
   '/periset': 'Data Periset', '/transactions/create': 'Tambah Transaksi',
 }
@@ -185,7 +184,7 @@ function Workspace({ api, user }) {
   else if (path === '/transactions/approvals') page = <Approvals state={state} />
   else if (path === '/user-guide') page = <Guide />
   else if (path === '/kwitanku') page = <Suspense fallback={<RocketLoader />}><Kwitanku /></Suspense>
-  else if (path.startsWith('/settings/') && titles[path]) page = <Settings key={path} path={path} {...props} />
+  else if (path.startsWith('/settings/') && titles[path]) page = <Settings key={path} path={path} changePassword={api.changePassword} {...props} />
   else if (proposal) {
     if (match[2] === 'create' || match[3] === 'edit' && trx) {
       heading = trx ? 'Edit Transaksi' : 'Input SPBY'
@@ -459,45 +458,47 @@ function ReviewDetail({ proposal, trx, state, write, saving }) {
 function ResearchBudget({ state }) {
   const [search, setSearch] = useState('')
   const [proposalId, setProposalId] = useState('')
-  const { rows, totals, pendingSubmissions } = dashboardBudget(state)
+  const { rows: proposalRows, totals, pendingSubmissions, researcherCount } = dashboardBudget(state)
+  const rows = researcherBudgetRows(state)
   const filtered = filterBudgetRows(rows, search, proposalId)
-  const researcherLabel = rows.every(({ proposal }) => proposal.proposal_status === 'ACTIVE') ? 'periset aktif' : 'periset'
+  const researcherCountLabel = rows.length && rows.every(({ proposal }) => proposal.proposal_status === 'ACTIVE') ? 'periset aktif' : 'periset'
   const stats = [
-    ['Total Pagu Anggaran', 'ceiling', Wallet, rows.length + ' Proposal', totals.ceiling],
+    ['Total Pagu Anggaran', 'ceiling', Wallet, proposalRows.length + ' Proposal', totals.ceiling],
     ['Total Terealisasi', 'realized', ChartNoAxesCombined, budgetPercent(totals.realized, totals.ceiling) + ' Serapan', totals.realized],
     ['Total Sisa Anggaran', 'remaining', ClipboardList, budgetPercent(totals.remaining, totals.ceiling) + ' Tersedia', totals.remaining],
     [labels.PENDING, 'pending', History, pendingSubmissions.count + ' Pengajuan', pendingSubmissions.credit + pendingSubmissions.debit],
+    ['Total Periset', 'researchers', Users, null, researcherCount],
   ]
   return <>
-    <section className="dashboard-stats" aria-label="Ringkasan anggaran">
+    <section className="dashboard-stats dashboard-stats--with-researchers" aria-label="Ringkasan anggaran dan periset">
       {stats.map(([label, key, Icon, badge, amount]) => <div className="card stat-card" key={key}>
-        <div className="stat-card-top"><span className="stat-icon"><Icon size={19} aria-hidden="true" /></span><span className={'budget-pill budget-pill--' + key}>{badge}</span></div>
-        <span>{label}</span><strong>{rupiah(amount)}</strong>
+        <div className="stat-card-top"><span className="stat-icon"><Icon size={19} aria-hidden="true" /></span>{badge && <span className={'budget-pill budget-pill--' + key}>{badge}</span>}</div>
+        <span>{label}</span><strong>{key === 'researchers' ? amount.toLocaleString('id-ID') : rupiah(amount)}</strong>
         {key === 'pending' && <small>Kredit {rupiah(pendingSubmissions.credit)} · Debet {rupiah(pendingSubmissions.debit)}</small>}
       </div>)}
     </section>
     <section className="card stat-card"><h2>Saldo Kas</h2><strong>{rupiah(cashBalance(state.transactions))}</strong><small>Debet disetujui dikurangi kredit disetujui.</small></section>
     <section className="card research-budget" aria-labelledby="research-budget-heading">
       <div className="research-budget-heading">
-        <div><h2 id="research-budget-heading">Anggaran per Periset</h2><p>Sisa anggaran dihitung dari pagu dikurangi transaksi yang disetujui. Pengajuan yang menunggu verifikasi ditampilkan terpisah.</p></div>
+        <div><h2 id="research-budget-heading">Anggaran per Periset</h2><p>Sisa anggaran periset dihitung dari pagu periset dikurangi transaksi periset yang disetujui. Pengajuan yang menunggu verifikasi ditampilkan terpisah.</p></div>
         <div className="research-budget-filters">
           <label className="search"><Search size={15} aria-hidden="true" /><input type="search" aria-label="Cari periset atau proposal" placeholder="Cari periset atau proposal…" value={search} onChange={e => setSearch(e.target.value)} /></label>
           <select aria-label="Filter proposal" value={proposalId} onChange={e => setProposalId(e.target.value)}>
             <option value="">Semua Proposal</option>
-            {budgetProposalOptions(rows).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            {budgetProposalOptions(proposalRows).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </select>
         </div>
       </div>
-      <Table headers={['Periset / Proposal', 'Pagu', 'Realisasi', labels.PENDING, 'Sisa Anggaran', 'Progres']}>
-        {filtered.length ? filtered.map(({ proposal, ceiling, realized, pending, remaining }) => <tr key={proposal.id}>
-          <td><div className="budget-researcher"><span className="budget-initials" aria-hidden="true">{proposal.researcher_name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('id-ID')}</span><div><strong>{proposal.researcher_name}</strong><small>{proposal.title}</small></div></div></td>
-          <td><code>{rupiah(ceiling)}</code></td><td><code>{rupiah(realized)}</code></td>
+      <Table headers={['Periset / Proposal', 'Pagu Periset', 'Total Pagu Proposal', 'Realisasi', labels.PENDING, 'Sisa Anggaran', 'Progres']}>
+        {filtered.length ? filtered.map(({ researcher, researcherLabel, proposal, ceiling, realized, pending, remaining }) => <tr key={researcher.id}>
+          <td><div className="budget-researcher"><span className="budget-initials" aria-hidden="true">{researcher.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('id-ID')}</span><div><strong>{researcherLabel}</strong><small>{proposal.title}{proposal.contract_number && <> · {proposal.contract_number}</>}</small></div></div></td>
+          <td><code>{rupiah(ceiling)}</code></td><td><code>{rupiah(proposal.total_fund)}</code></td><td><code>{rupiah(realized)}</code></td>
           <td>{pending ? <code className="budget-pill budget-pill--pending">{rupiah(pending)}</code> : '—'}</td>
           <td><code>{rupiah(remaining)}</code></td>
-          <td><div className="budget-progress"><progress aria-label={'Realisasi ' + proposal.title} value={realized} max={ceiling > 0 ? ceiling : 1} /><span>{budgetPercent(realized, ceiling)}</span></div></td>
-        </tr>) : <tr><td colSpan="6" className="empty">{rows.length ? 'Tidak ada periset yang cocok.' : 'Belum ada data periset.'}</td></tr>}
+          <td><div className="budget-progress"><progress aria-label={'Realisasi ' + researcherLabel + ' · ' + proposal.title} value={realized} max={ceiling > 0 ? ceiling : 1} /><span>{budgetPercent(realized, ceiling)}</span></div></td>
+        </tr>) : <tr><td colSpan="7" className="empty">{rows.length ? 'Tidak ada periset yang cocok.' : 'Belum ada data periset.'}</td></tr>}
       </Table>
-      <div className="research-budget-footer"><span role="status">Menampilkan {filtered.length} dari {rows.length} {researcherLabel}</span><span>Tahun Anggaran 2026</span></div>
+      <div className="research-budget-footer"><span role="status">Menampilkan {filtered.length} dari {rows.length} {researcherCountLabel}</span><span>Tahun Anggaran 2026</span></div>
     </section>
   </>
 }
@@ -801,30 +802,104 @@ function Approvals({ state }) {
   </>
 }
 function Guide() {
-  const icons = [CircleAlert,Users,Shield,ClipboardList,Shield,CircleUserRound,CheckCircle2,LayoutDashboard,FileText,BookOpen]
-  return <div className="guide"><nav><h2>Daftar Isi</h2>{guide.map(([title], i) => {const Icon=icons[i];return <a key={title} href={'#panduan-' + i}><Icon size={15} />{title}</a>})}<div className="guide-version"><small>Versi Dokumentasi</small><strong>SBKU v2.4.1 · Demo</strong></div></nav>
+  const sections = [
+    { title: 'Peran & Hak Akses', Icon: Users, content: <div className="role-cards">
+      <div className="card"><CircleUserRound size={24} aria-hidden="true" /><h3>Operator</h3><p>Buka <strong>Manajemen Riset</strong> untuk mengelola proposal, pusat riset, dan periset. Buat transaksi dari <strong>Dashboard</strong>, lalu pantau hasilnya di <strong>Transaksi &amp; Keuangan → Verifikasi Pembayaran</strong>. Menu yang sama memuat Kwitanku. Buka <strong>Laporan &amp; Monitoring</strong> untuk melihat laporan anggaran.</p></div>
+      <div className="card"><CheckCircle2 size={24} aria-hidden="true" /><h3>Ketua Divisi</h3><p>Periksa dan putuskan pengajuan dari <strong>Dashboard</strong>. <strong>Daftar Proposal</strong> dan <strong>Laporan &amp; Monitoring → Laporan Diagram</strong> dapat dibuka untuk pemantauan, tanpa mengubah data proposal atau membuat transaksi.</p></div>
+    </div> },
+    { title: 'Proposal & Pusat Riset', Icon: ClipboardList, content: <div className="card"><ol>
+      <li>Masuk ke <strong>Manajemen Riset → Daftar Proposal</strong> dan pilih <strong>Tambah Proposal</strong>. Isi <strong>Judul Proposal</strong>, <strong>Pelaksana</strong> sebagai teks bebas, dan <strong>Pagu Anggaran (Rp)</strong>. Atur jenis, status, dan periode sesuai kebutuhan, lalu pilih <strong>Simpan Proposal</strong>.</li>
+      <li>Di halaman yang sama, buka <strong>Kelola Pusat Riset → Tambah Pusat Riset</strong>. Isi nama lalu pilih <strong>Simpan Pusat Riset</strong>. Jika pusat riset sudah tersedia, tidak perlu menambahkannya lagi. Siapkan proposal dan pusat riset sebelum menambah periset.</li>
+    </ol></div> },
+    { title: 'Data Periset & Pagu', Icon: CircleUserRound, content: <div className="card">
+      <p>Buka <strong>Manajemen Riset → Data Periset</strong>. Di <strong>Tambah Periset</strong>, isi nama, pilih <strong>Proposal</strong> dan <strong>Pusat Riset</strong> yang sudah tersedia, lalu isi <strong>Pagu Anggaran (Rp)</strong> dan pilih <strong>Simpan Periset</strong>. Menyimpan proposal tidak otomatis membuat periset.</p>
+      <p>Total pagu seluruh periset dalam satu proposal tidak boleh melebihi pagu proposal. Saat mengisi atau mengedit pagu periset, gunakan informasi <strong>Sisa pagu proposal</strong> untuk melihat batas yang masih dapat dialokasikan. <strong>Sisa Pagu</strong> di daftar periset adalah alokasi periset dikurangi Kredit periset yang sudah disetujui.</p>
+    </div> },
+    { title: 'Tambah Transaksi', Icon: Wallet, content: <div className="card">
+      <p>Dari <strong>Dashboard</strong>, pilih <strong>Tambah Transaksi</strong> dan tentukan <strong>Jenis Transaksi</strong>:</p>
+      <ul>
+        <li><strong>Kredit</strong> untuk pengeluaran. Pilih <strong>Metode Pengadaan</strong>, <strong>Untuk Periset</strong>, dan <strong>Pos Anggaran Proposal (RAB)</strong>. Proposal mengikuti pilihan periset. Periksa pagu periset dan sisa anggaran yang tersedia; pengajuan Kredit yang menunggu verifikasi ikut membatasi nominal yang dapat diajukan pada proposal dan pos terkait.</li>
+        <li><strong>Debet</strong> untuk dana masuk. Transaksi dicatat di <strong>Kas Umum</strong> tanpa proposal, periset, pos RAB, atau metode pengadaan.</li>
+      </ul>
+      <p>Isi <strong>No Transaksi</strong>, <strong>Pengusul</strong>, <strong>Tanggal Transaksi</strong>, uraian, dan nominal. Nama penerima dan <strong>Link Bukti SPJ</strong> bersifat opsional. Sistem membuat <strong>No BKU</strong> saat transaksi disimpan, dengan nomor urut per bulan berdasarkan tanggal transaksi, misalnya <code>001/KAS-BKU/02/2026</code>.</p>
+      <p>Pilih <strong>Simpan Draft</strong> untuk melanjutkan nanti atau <strong>Ajukan Persetujuan</strong> untuk mengirimkannya ke Ketua Divisi.</p>
+    </div> },
+    { title: 'Verifikasi & Pengajuan Ulang', Icon: CheckCircle2, content: <div className="card"><ol>
+      <li><strong>Ketua Divisi:</strong> Di <strong>Dashboard → Antrian Verifikasi</strong>, buka <strong>Lihat Detail</strong> pada transaksi <strong>Menunggu Verifikasi</strong>. Periksa jenis transaksi, uraian, nominal, dan bukti SPJ jika tersedia.</li>
+      <li>Pilih <strong>Setujui Pengajuan</strong> dan konfirmasi, atau pilih <strong>Tolak Pengajuan</strong> dan isi <strong>Catatan penolakan</strong> yang wajib diisi.</li>
+      <li><strong>Operator:</strong> Pantau hasilnya di <strong>Transaksi &amp; Keuangan → Verifikasi Pembayaran</strong>. Buka detail transaksi yang ditolak, baca catatannya, pilih <strong>Perbaiki Pengajuan</strong>, lalu <strong>Ajukan Ulang</strong>. Status kembali ke <strong>Menunggu Verifikasi</strong>.</li>
+    </ol></div> },
+    { title: 'Saldo Kas & Sisa Anggaran', Icon: ChartNoAxesCombined, content: <div className="card"><ul>
+      <li><strong>Menunggu Verifikasi</strong> di Dashboard merangkum jumlah dan total nominal pengajuan Kredit dan Debet, dengan nominal masing-masing ditampilkan terpisah. Draf tidak termasuk.</li>
+      <li><strong>Sisa Anggaran</strong> proposal dan <strong>Sisa Pagu</strong> periset berkurang hanya setelah Kredit terkait disetujui. Kredit yang masih menunggu ditampilkan terpisah, bukan sebagai realisasi.</li>
+      <li><strong>Saldo Kas</strong> adalah total Debet disetujui dikurangi Kredit disetujui. Debet yang masih menunggu atau ditolak tidak menambah saldo, dan Debet tidak mengubah pagu proposal atau periset.</li>
+    </ul></div> },
+    { title: 'Laporan & Monitoring', Icon: FileText, content: <div className="card"><ul>
+      <li><strong>Kartu Kendali Anggaran</strong> menampilkan pagu, realisasi, dan sisa per mata anggaran (RAB). Pilih <strong>Semua Proposal</strong> atau satu proposal untuk melihat rinciannya.</li>
+      <li><strong>Laporan Diagram</strong> menampilkan pagu dan realisasi, status transaksi, serta tren realisasi bulanan. Pilih <strong>Pusat Riset</strong> untuk mempersempit pilihan <strong>Proposal</strong>. Untuk menyertakan transaksi Kas Umum dalam diagram status, gunakan <strong>Semua Pusat Riset</strong> dan <strong>Semua Proposal</strong>.</li>
+    </ul></div> },
+    { title: 'Kwitanku', Icon: FileSpreadsheet, content: <div className="card">
+      <p>Buka <strong>Transaksi &amp; Keuangan → Kwitanku</strong>. Di <strong>Buat Kwitansi</strong>, unggah invoice, periksa dan validasi data, proses, lalu unduh kwitansi Excel (.xlsx). Gunakan tab <strong>Cek PPN &amp; DPP</strong> untuk menghitung pajak secara terpisah.</p>
+      <p>Membuat kwitansi di Kwitanku tidak mengajukan transaksi. Gunakan <strong>Tambah Transaksi</strong> untuk mencatatnya di portal, dan sertakan tautan bukti SPJ jika ada.</p>
+    </div> },
+  ]
+
+  return <div className="guide">
+    <nav aria-label="Daftar isi panduan"><h2>Daftar Isi</h2>
+      <a href="#panduan-0"><BookOpen size={15} aria-hidden="true" />Pengenalan</a>
+      {sections.map(({ title, Icon }, i) => <a key={title} href={'#panduan-' + (i + 1)}><Icon size={15} aria-hidden="true" />{title}</a>)}
+      <div className="guide-version"><small>Panduan Pengguna</small><strong>Pendanaan Riset · SBKU</strong></div>
+    </nav>
     <div className="guide-content">
-      <section id="panduan-0"><span className="guide-badge">Dokumentasi Resmi · Demo</span><h1>Sistem Manajemen <span>SBKU</span></h1><p>Platform terintegrasi untuk pengelolaan Rencana Anggaran Biaya (RAB), verifikasi realisasi, dan monitoring dana riset secara transparan di Badan Riset dan Inovasi Nasional.</p>
-        <div className="guide-goal"><CircleAlert size={16} /><div><strong>Tujuan Utama</strong><p>Mengotomatiskan proses verifikasi kuitansi dan memastikan tertib administrasi keuangan sesuai pagu yang ditetapkan.</p></div></div>
+      <section id="panduan-0"><span className="guide-badge">Pendanaan Riset</span><h1>Panduan Pengguna <span>SBKU</span></h1>
+        <p>Pelajari cara menyiapkan data riset, mengajukan dan memverifikasi transaksi, serta membaca laporan anggaran. Panduan ini dapat dibuka dari menu profil → <strong>User Guide</strong>.</p>
+        <div className="guide-goal"><CircleAlert size={16} aria-hidden="true" /><div><strong>Alur singkat</strong><p>Siapkan proposal dan pusat riset, tambahkan periset, lalu ajukan transaksi. Ketua Divisi memverifikasi pengajuan sebelum dana masuk atau pengeluaran mengubah saldo kas.</p></div></div>
       </section>
-      <section id="panduan-1"><h2><Users size={22} /> Peran &amp; Hak Akses</h2><div className="role-cards">{[['Operator','INPUTTER',CircleUserRound,'Mencatat transaksi dan memantau sisa anggaran.'],['Ketua Tim','VERIFIER',CheckCircle2,'Memeriksa dan memverifikasi pengajuan pengeluaran.'],['Executive / Admin','MONITOR',LayoutDashboard,'Memantau rekapitulasi dan realisasi lintas organisasi.']].map(([role,label,Icon,detail])=><div className="card" key={role}><Icon size={24} /><h3>{role}</h3><span className="status">{label}</span><p>{detail}</p></div>)}</div></section>
-      {guide.slice(2).map(([title,content],i)=>{const Icon=icons[i+2];return <section id={'panduan-'+(i+2)} key={title}><h2><Icon size={22} />{title}</h2><div className="card"><p>{content}</p></div></section>})}
+      {sections.map(({ title, Icon, content }, i) => <section id={'panduan-' + (i + 1)} key={title}>
+        <h2><Icon size={22} aria-hidden="true" />{title}</h2>{content}
+      </section>)}
     </div></div>
 }
-const settingsNav = [['profile', 'Profile'], ['password', 'Password'], ['two-factor', 'Two-Factor Auth'], ['appearance', 'Appearance']]
-function Settings({ path, state, theme, setTheme }) {
+const settingsNav = [['profile', 'Profile'], ['password', 'Password'], ['appearance', 'Appearance']]
+function Settings({ path, state, theme, setTheme, changePassword }) {
   const user = state.auth.user
   return <><PageHeading title="Settings" subtitle="Manage your profile and account settings" />
     <div className="settings"><nav>{settingsNav.map(([slug, label]) => <Link key={slug} to={'/settings/' + slug} className={path.endsWith('/' + slug) ? 'selected' : ''}>{label}</Link>)}</nav>
       <section>
         {path.endsWith('/profile') && <><h2>Profile information</h2><p>Hubungi administrator untuk mengubah profil.</p>
           <dl className="proposal-summary"><div><dt>Nama</dt><dd>{user.name}</dd></div><div><dt>Alamat email</dt><dd>{user.email}</dd></div></dl></>}
-        {path.endsWith('/password') && <><h2>Password settings</h2><p>Hubungi administrator untuk mengatur ulang kata sandi.</p></>}
+        {path.endsWith('/password') && <PasswordSettings changePassword={changePassword} />}
         {path.endsWith('/appearance') && <><h2>Appearance settings</h2><p>Update your account's appearance settings</p>
           <div className="theme segmented">{[['light',Sun],['dark',Moon],['system',Monitor]].map(([option,Icon]) => <button key={option} className="button" aria-pressed={theme === option} onClick={() => setTheme(option)}><Icon size={16} /> {option}</button>)}</div></>}
-        {path.endsWith('/two-factor') && <><h2>Two-Factor Authentication</h2><p>Two-factor authentication is not connected in this local demo.</p></>}
       </section>
     </div>
+  </>
+}
+
+function PasswordSettings({ changePassword }) {
+  const [pending, setPending] = useState(false)
+  async function submit(e) {
+    e.preventDefault()
+    if (pending) return
+    const form = e.currentTarget
+    const values = new FormData(form)
+    setPending(true)
+    try {
+      await changePassword(values.get('password'), values.get('confirmation'))
+      form.reset()
+      toast.success('Kata sandi berhasil diubah.')
+    } catch (err) {
+      toast.error(err.message)
+    } finally {
+      setPending(false)
+    }
+  }
+  return <><h2>Password settings</h2><p>Ubah kata sandi akun Anda. Gunakan minimal {minPasswordLength} karakter.</p>
+    <form onSubmit={submit} noValidate aria-busy={pending}>
+      <Field label="Kata sandi baru"><input type="password" name="password" autoComplete="new-password" minLength={minPasswordLength} required disabled={pending} /></Field>
+      <Field label="Konfirmasi kata sandi baru"><input type="password" name="confirmation" autoComplete="new-password" required disabled={pending} /></Field>
+      <button className="button primary" type="submit" disabled={pending}>{pending ? 'Menyimpan…' : 'Ubah kata sandi'}</button>
+    </form>
   </>
 }
 
