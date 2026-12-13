@@ -13,6 +13,7 @@ import { BudgetReportResults } from './budget-report.mjs'
 import { chartsReportPath } from './report-charts.mjs'
 import { cashBalance, isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 import { RocketLoader } from './rocket-loader.mjs'
+import { guideSectionId, normalizeGuidePath } from './user-guide.mjs'
 import '@fontsource-variable/roboto-condensed'
 import '@fontsource-variable/source-serif-4'
 import '@fontsource-variable/source-code-pro'
@@ -76,7 +77,7 @@ function App({ api }) {
   return <Workspace key={user.id} api={api} user={user} />
 }
 function Workspace({ api, user }) {
-  const [path, setPath] = useState(location.pathname)
+  const [path, setPath] = useState(() => normalizeGuidePath(location.pathname))
   const [state, setState] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -85,7 +86,7 @@ function Workspace({ api, user }) {
   const revision = useRef(0)
   const role = state?.role
   const [theme, setTheme] = useState(() => localStorage.getItem('dfri-demo-theme') || 'system')
-  useEffect(() => { const change = () => setPath(location.pathname); addEventListener('popstate', change); return () => removeEventListener('popstate', change) }, [])
+  useEffect(() => { const change = () => setPath(normalizeGuidePath(location.pathname)); addEventListener('popstate', change); return () => removeEventListener('popstate', change) }, [])
   useEffect(() => {
     let active = true
     const version = revision.current
@@ -745,6 +746,23 @@ function Approvals({ state }) {
   </>
 }
 function Guide() {
+  useEffect(() => {
+    let frame
+    function scrollToSection() {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const id = guideSectionId(location.hash)
+        if (id) document.getElementById(id)?.scrollIntoView()
+      })
+    }
+    scrollToSection()
+    addEventListener('hashchange', scrollToSection)
+    return () => {
+      cancelAnimationFrame(frame)
+      removeEventListener('hashchange', scrollToSection)
+    }
+  }, [])
+
   const sections = [
     { title: 'Peran & Hak Akses', Icon: Users, content: <div className="role-cards">
       <div className="card"><CircleUserRound size={24} aria-hidden="true" /><h3>Operator</h3><p>Buka <strong>Manajemen Riset</strong> untuk mengelola proposal, pusat riset, dan periset. Buat transaksi dari <strong>Dashboard</strong>, lalu pantau hasilnya di <strong>Transaksi &amp; Keuangan → Verifikasi Pembayaran</strong>. Menu yang sama memuat Kwitanku. Buka <strong>Laporan &amp; Monitoring</strong> untuk melihat laporan anggaran.</p></div>
@@ -775,7 +793,7 @@ function Guide() {
     { title: 'Saldo Kas & Sisa Anggaran', Icon: ChartNoAxesCombined, content: <div className="card"><ul>
       <li><strong>Menunggu Verifikasi</strong> di Dashboard merangkum jumlah dan total nominal pengajuan Kredit dan Debet, dengan nominal masing-masing ditampilkan terpisah. Draf tidak termasuk.</li>
       <li><strong>Sisa Anggaran</strong> proposal dan <strong>Sisa Pagu</strong> periset berkurang hanya setelah Kredit terkait disetujui. Kredit yang masih menunggu ditampilkan terpisah, bukan sebagai realisasi.</li>
-      <li><strong>Saldo Kas</strong> adalah total Debet disetujui dikurangi Kredit disetujui. Debet yang masih menunggu atau ditolak tidak menambah saldo, dan Debet tidak mengubah pagu proposal atau periset.</li>
+      <li><strong>Saldo Kas</strong> adalah total Debet disetujui dikurangi Kredit disetujui. Hanya transaksi yang dapat dilihat oleh akun yang sedang masuk yang dihitung. Debet yang masih menunggu atau ditolak tidak menambah saldo, dan Debet tidak mengubah pagu proposal atau periset.</li>
     </ul></div> },
     { title: 'Laporan & Monitoring', Icon: FileText, content: <div className="card"><ul>
       <li><strong>Kartu Kendali Anggaran</strong> menampilkan pagu, realisasi, dan sisa per mata anggaran (RAB). Pilih <strong>Semua Proposal</strong> atau satu proposal untuk melihat rinciannya.</li>
