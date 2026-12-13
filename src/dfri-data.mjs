@@ -2,6 +2,7 @@ import { approvedTotal, organizations, reviewTransaction, rupiah, saveProposal, 
 import { isDebit } from './transaction-ledger.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
+export const minPasswordLength = 6
 
 export function researcherNamesById(researchers) {
   const counts = new Map()
@@ -82,6 +83,21 @@ export function createDfriData(client) {
     },
     signOut() {
       return result(client.auth.signOut({ scope: 'local' }))
+    },
+    async changePassword(password, confirmation) {
+      if (!password?.trim() || !confirmation?.trim()) throw new Error('Isi kata sandi baru dan konfirmasinya.')
+      if (password.length < minPasswordLength) throw new Error(`Kata sandi baru minimal ${minPasswordLength} karakter.`)
+      if (password !== confirmation) throw new Error('Konfirmasi kata sandi tidak cocok.')
+      try {
+        await result(client.auth.updateUser({ password }))
+      } catch (err) {
+        if (['reauthentication_needed', 'reauth_nonce_missing', 'session_expired', 'session_not_found'].includes(err.code)) {
+          throw new Error('Keluar dan masuk kembali sebelum mengubah kata sandi.')
+        }
+        if (err.code === 'same_password') throw new Error('Kata sandi baru harus berbeda dari kata sandi lama.')
+        if (err.code === 'weak_password') throw new Error('Kata sandi baru terlalu lemah. Gunakan kata sandi yang lebih kuat.')
+        throw new Error('Kata sandi gagal diubah. Coba lagi.')
+      }
     },
     async load(user) {
       const profiles = await result(client.from('profiles').select('id,role,display_name'))

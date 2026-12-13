@@ -74,6 +74,44 @@ test('routes session changes, sign-in, and local sign-out through Supabase Auth'
   assert.deepEqual(calls, [{ email: operator.email, password: 'fixture-password' }, { scope: 'local' }, 'unsubscribe'])
 })
 
+test('changes the signed-in user’s password through Supabase Auth', async () => {
+  const calls = []
+  const api = createDfriData({ auth: {
+    updateUser(payload) { calls.push(payload); return { data: { user: operator } } },
+  } })
+  const password = ' fixture-password '
+  await api.changePassword(password, password)
+  assert.deepEqual(calls, [{ password }])
+})
+
+test('rejects empty, short, and mismatched passwords before calling Supabase', async () => {
+  const api = createDfriData({ auth: {
+    updateUser() { assert.fail('Supabase should not receive invalid passwords') },
+  } })
+  await assert.rejects(api.changePassword('', ''), /Isi kata sandi/)
+  await assert.rejects(api.changePassword('fixture-password', ''), /Isi kata sandi/)
+  await assert.rejects(api.changePassword('     ', '     '), /Isi kata sandi/)
+  await assert.rejects(api.changePassword('short', 'short'), /minimal 6 karakter/)
+  await assert.rejects(api.changePassword('fixture-password', 'fixture-typo'), /tidak cocok/)
+})
+
+test('reports rejected password changes without exposing Supabase error details', async () => {
+  for (const [code, message] of [
+    ['reauthentication_needed', /masuk kembali/],
+    ['reauth_nonce_missing', /masuk kembali/],
+    ['session_expired', /masuk kembali/],
+    ['session_not_found', /masuk kembali/],
+    ['same_password', /harus berbeda/],
+    ['weak_password', /terlalu lemah/],
+    ['unexpected_failure', /gagal diubah/],
+  ]) {
+    const api = createDfriData({ auth: {
+      updateUser() { return { error: { code, message: 'Untranslated auth error' } } },
+    } })
+    await assert.rejects(api.changePassword('fixture-password', 'fixture-password'), message)
+  }
+})
+
 test('loads Supabase rows and derives the UI role from the authenticated profile', async () => {
   const { client } = fakeClient({ profiles, periset, transactions: [rejected, pending] })
   const api = createDfriData(client)
