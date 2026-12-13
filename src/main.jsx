@@ -405,8 +405,7 @@ function ResearchBudget({ state }) {
   const { rows: proposalRows, totals, pendingSubmissions, researcherCount } = dashboardBudget(state)
   const rows = researcherBudgetRows(state)
   const filtered = filterBudgetRows(rows, search, proposalId)
-  const researcherNames = researcherNamesById(state.researchers)
-  const researcherLabel = rows.length && rows.every(({ proposal }) => proposal.proposal_status === 'ACTIVE') ? 'periset aktif' : 'periset'
+  const researcherCountLabel = rows.length && rows.every(({ proposal }) => proposal.proposal_status === 'ACTIVE') ? 'periset aktif' : 'periset'
   const stats = [
     ['Total Pagu Anggaran', 'ceiling', Wallet, proposalRows.length + ' Proposal', totals.ceiling],
     ['Total Terealisasi', 'realized', ChartNoAxesCombined, budgetPercent(totals.realized, totals.ceiling) + ' Serapan', totals.realized],
@@ -435,15 +434,15 @@ function ResearchBudget({ state }) {
         </div>
       </div>
       <Table headers={['Periset / Proposal', 'Pagu Periset', 'Total Pagu Proposal', 'Realisasi', labels.PENDING, 'Sisa Anggaran', 'Progres']}>
-        {filtered.length ? filtered.map(({ researcher, proposal, ceiling, realized, pending, remaining }) => <tr key={researcher.id}>
-          <td><div className="budget-researcher"><span className="budget-initials" aria-hidden="true">{researcher.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('id-ID')}</span><div><strong>{researcherNames.get(researcher.id)}</strong><small>{proposal.title}{proposal.contract_number && <> · {proposal.contract_number}</>}</small></div></div></td>
+        {filtered.length ? filtered.map(({ researcher, researcherLabel, proposal, ceiling, realized, pending, remaining }) => <tr key={researcher.id}>
+          <td><div className="budget-researcher"><span className="budget-initials" aria-hidden="true">{researcher.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('id-ID')}</span><div><strong>{researcherLabel}</strong><small>{proposal.title}{proposal.contract_number && <> · {proposal.contract_number}</>}</small></div></div></td>
           <td><code>{rupiah(ceiling)}</code></td><td><code>{rupiah(proposal.total_fund)}</code></td><td><code>{rupiah(realized)}</code></td>
           <td>{pending ? <code className="budget-pill budget-pill--pending">{rupiah(pending)}</code> : '—'}</td>
           <td><code>{rupiah(remaining)}</code></td>
-          <td><div className="budget-progress"><progress aria-label={'Realisasi ' + researcherNames.get(researcher.id) + ' · ' + proposal.title} value={realized} max={ceiling > 0 ? ceiling : 1} /><span>{budgetPercent(realized, ceiling)}</span></div></td>
+          <td><div className="budget-progress"><progress aria-label={'Realisasi ' + researcherLabel + ' · ' + proposal.title} value={realized} max={ceiling > 0 ? ceiling : 1} /><span>{budgetPercent(realized, ceiling)}</span></div></td>
         </tr>) : <tr><td colSpan="7" className="empty">{rows.length ? 'Tidak ada periset yang cocok.' : 'Belum ada data periset.'}</td></tr>}
       </Table>
-      <div className="research-budget-footer"><span role="status">Menampilkan {filtered.length} dari {rows.length} {researcherLabel}</span><span>Tahun Anggaran 2026</span></div>
+      <div className="research-budget-footer"><span role="status">Menampilkan {filtered.length} dari {rows.length} {researcherCountLabel}</span><span>Tahun Anggaran 2026</span></div>
     </section>
   </>
 }

@@ -49,7 +49,8 @@ test('researcher rows show separate allocations and spending against the same pr
   ]
   const state = { proposals, researchers, transactions }
   const rows = researcherBudgetRows(state)
-  assert.deepEqual(rows.map(({ researcher, proposal, ...budget }) => [researcher.id, proposal.total_fund, budget]), [
+  assert.deepEqual(rows.map(({ researcher, proposal, ceiling, realized, pending, remaining }) =>
+    [researcher.id, proposal.total_fund, { ceiling, realized, pending, remaining }]), [
     [10, '1000', { ceiling: 500, realized: 150, pending: 0, remaining: 350 }],
     [20, '2000', { ceiling: 1100, realized: 0, pending: 0, remaining: 1100 }],
     [30, '1000', { ceiling: 400, realized: 0, pending: 70, remaining: 400 }],
@@ -71,6 +72,16 @@ test('budget search matches either name or title and combines with proposal sele
   assert.deepEqual(filterBudgetRows(rows, 'bayu', ''), [rows[1]])
   assert.deepEqual(filterBudgetRows(rows, 'hendra', ''), [])
   assert.deepEqual(filterBudgetRows(rows, '', '1'), [rows[0], rows[2]])
+})
+
+test('budget search matches the displayed label for duplicate researcher names', () => {
+  const first = { id: 3, name: 'Ayu QA33', proposal_id: 1, pagu: '300' }
+  const rows = researcherBudgetRows({ proposals, researchers: [first, { ...first, id: 5 }], transactions: [] })
+  assert.deepEqual(rows.map(({ researcherLabel }) => researcherLabel), ['Ayu QA33 (#3)', 'Ayu QA33 (#5)'])
+  assert.deepEqual(filterBudgetRows(rows, '  AYU QA33 (#3) ', ''), [rows[0]])
+  assert.deepEqual(filterBudgetRows(rows, 'Ayu QA33 (#5)', '1'), [rows[1]])
+  assert.deepEqual(filterBudgetRows(rows, 'Ayu QA33 (#3)', '2'), [])
+  assert.deepEqual(filterBudgetRows(rows, 'Ayu QA33', ''), rows)
 })
 
 test('proposal filter labels distinguish duplicate titles and include codes when present', () => {
