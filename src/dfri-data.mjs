@@ -72,10 +72,17 @@ function requireOperator(state) {
 }
 
 export function createDfriData(client) {
+  let transactionSubscription = 0
   return {
     subscribe(onSession) {
       const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => onSession(session?.user ?? null))
       return () => subscription.unsubscribe()
+    },
+    subscribeToTransactions(onChange) {
+      const channel = client.channel('dfri-transactions:' + ++transactionSubscription)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, () => onChange())
+        .subscribe(status => { if (status === 'SUBSCRIBED') onChange() })
+      return () => { void client.removeChannel(channel) }
     },
     signIn(email, password) {
       return result(client.auth.signInWithPassword({ email, password }))

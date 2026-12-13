@@ -74,6 +74,34 @@ test('routes session changes, sign-in, and local sign-out through Supabase Auth'
   assert.deepEqual(calls, [{ email: operator.email, password: 'fixture-password' }, { scope: 'local' }, 'unsubscribe'])
 })
 
+test('refreshes on transaction events and successful subscriptions and removes the channel', () => {
+  let change
+  let status
+  const channel = {
+    on(type, filter, callback) {
+      assert.equal(type, 'postgres_changes')
+      assert.deepEqual(filter, { event: '*', schema: 'public', table: 'transactions' })
+      change = callback
+      return channel
+    },
+    subscribe(callback) { status = callback; return channel },
+  }
+  const removed = []
+  const api = createDfriData({
+    channel(name) { assert.match(name, /^dfri-transactions:\d+$/); return channel },
+    removeChannel(target) { removed.push(target) },
+  })
+  let refreshes = 0
+  const unsubscribe = api.subscribeToTransactions(() => { refreshes++ })
+  status('SUBSCRIBED')
+  change({ eventType: 'UPDATE' })
+  status('TIMED_OUT')
+  status('SUBSCRIBED')
+  assert.equal(refreshes, 3)
+  unsubscribe()
+  assert.deepEqual(removed, [channel])
+})
+
 test('loads Supabase rows and derives the UI role from the authenticated profile', async () => {
   const { client } = fakeClient({ profiles, periset, transactions: [rejected, pending] })
   const api = createDfriData(client)

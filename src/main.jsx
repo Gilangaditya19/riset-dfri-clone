@@ -1,8 +1,8 @@
-import React, { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import toast from 'react-hot-toast'
 import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LayoutDashboard, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
-import { approvedTotal, available, budgetSummary, canAccessRoute, dateLabel, demoNotices, guide, proposalBudgetItems, rupiah, types } from './demo.mjs'
+import { approvedTotal, available, budgetSummary, canAccessRoute, dateLabel, guide, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
 import { proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
@@ -12,6 +12,7 @@ import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows
 import { BudgetReportResults } from './budget-report.mjs'
 import { chartsReportPath } from './report-charts.mjs'
 import { cashBalance, isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
+import { markNotificationsRead, readNotificationIds, transactionNotifications } from './transaction-notifications.mjs'
 import { RocketLoader } from './rocket-loader.mjs'
 import '@fontsource-variable/roboto-condensed'
 import '@fontsource-variable/source-serif-4'
@@ -87,23 +88,44 @@ function Workspace({ api, user }) {
   const role = state?.role
   const [theme, setTheme] = useState(() => localStorage.getItem('dfri-demo-theme') || 'system')
   useEffect(() => { const change = () => setPath(location.pathname); addEventListener('popstate', change); return () => removeEventListener('popstate', change) }, [])
+  const refresh = useCallback(async (isActive, background = false) => {
+    if (mutation.current) return
+    const version = ++revision.current
+    const isCurrent = () => isActive() && revision.current === version
+    try {
+      const next = await api.load(user)
+      if (isCurrent()) { setState(next); setError('') }
+    } catch (err) {
+      if (isCurrent() && !background) setError(err.message)
+    } finally {
+      if (isCurrent()) setLoading(false)
+    }
+  }, [api, user])
   useEffect(() => {
     let active = true
-    const version = revision.current
-    const refresh = async () => {
-      if (mutation.current) return
-      try {
-        const next = await api.load(user)
-        if (active && revision.current === version) { setState(next); setError('') }
-      } catch (err) {
-        if (active && revision.current === version) setError(err.message)
-      } finally {
-        if (active && revision.current === version) setLoading(false)
-      }
+    const timer = setTimeout(() => void refresh(() => active), 0)
+    return () => { active = false; clearTimeout(timer) }
+  }, [refresh, path])
+  useEffect(() => {
+    if (!role) return
+    let active = true
+    let timer
+    const scheduleRefresh = () => {
+      if (!active) return
+      clearTimeout(timer)
+      timer = setTimeout(() => void refresh(() => active, true), 150)
     }
-    refresh()
-    return () => { active = false }
-  }, [api, user, path])
+    const unsubscribe = api.subscribeToTransactions(scheduleRefresh)
+    const interval = setInterval(scheduleRefresh, 60_000)
+    window.addEventListener('focus', scheduleRefresh)
+    return () => {
+      active = false
+      unsubscribe()
+      clearInterval(interval)
+      clearTimeout(timer)
+      window.removeEventListener('focus', scheduleRefresh)
+    }
+  }, [api, refresh, role])
   async function reload() {
     try { setState(await api.load(user)); setError('') }
     catch (err) { setError(err.message) }
@@ -278,6 +300,41 @@ const navGroups = [
 function navLink(label, href, path) {
   return { label, href, current: path === href, onClick: navigateLink(href) }
 }
+function NotificationBell({ transactions, role, userId }) {
+  const storageKey = 'dfri-notifications-read:' + userId
+  const [read, setRead] = useState(() => readNotificationIds(window.localStorage, storageKey))
+  const notices = transactionNotifications(transactions, role, userId)
+  const unread = notices.filter(notice => !read.has(notice.id))
+  const menu = useRef(null)
+  function markRead(items) {
+    const next = markNotificationsRead(read, items)
+    setRead(next)
+    try { localStorage.setItem(storageKey, JSON.stringify([...next])) } catch { /* The bell still works in this session. */ }
+  }
+  return <details ref={menu} className="notifications" name="site-menu">
+    <summary aria-label={unread.length ? 'Notifikasi: ' + unread.length + ' belum dibaca' : 'Notifikasi'}>
+      <Bell size={18} aria-hidden="true" />
+      {unread.length > 0 && <span className="notice-count" aria-hidden="true">{unread.length}</span>}
+    </summary>
+    <div className="popover">
+      <strong className="notice-heading">Notifikasi</strong>
+      {unread.length > 0 && <button type="button" onClick={() => markRead(unread)}>Tandai semua sudah dibaca</button>}
+      {notices.length ? <ul className="notice-list">{notices.map(notice => (
+        <li key={notice.id}>
+          <a href={notice.to} onClick={event => {
+            markRead([notice])
+            menu.current.open = false
+            navigateLink(notice.to)(event)
+          }}>
+            <strong>{notice.title}</strong>
+            <span>{notice.description}</span>
+            {!read.has(notice.id) && <small>Belum dibaca</small>}
+          </a>
+        </li>
+      ))}</ul> : <p>Belum ada notifikasi.</p>}
+    </div>
+  </details>
+}
 function Shell({ path, heading, state, signout, role, children }) {
   const isKetua = role === 'ketua'
   const user = state.auth.user
@@ -293,16 +350,16 @@ function Shell({ path, heading, state, signout, role, children }) {
   const items = [navLink('Dashboard', '/dashboard', path), ...(isKetua ? [navLink('Daftar Proposal', '/proposals', path)] : []), ...groups]
   const navigation = <GooeyNav items={items} activeIndex={activeNavIndex(path, items)} label="Navigasi utama" className="site-nav" theme="light"
     color="#1e3a7b" activeTextColor="#fff" colors={['#1e3a7b', '#a7202b', '#c64152']} size="sm" spread={21} />
-  const account = <React.Fragment key={path}>
-    {!isKetua && <details className="notifications" name="site-menu"><summary aria-label="Notifikasi"><Bell size={18} /><span className="notice-count">9+</span></summary><div className="popover"><strong>Notifikasi Demo</strong>{demoNotices.map(n => <p key={n.id}>{n.text}</p>)}</div></details>}
-    <details className="user-menu" name="site-menu">
+  const account = <>
+    <NotificationBell transactions={state.transactions} role={role} userId={user.id} />
+    <details key={path} className="user-menu" name="site-menu">
       <summary className="avatar" aria-label={user.name}><CircleUserRound size={27} aria-hidden="true" /></summary>
       <div className="popover">
         <div className="account-info"><strong>{user.name}</strong><small>{isKetua ? 'Ketua Divisi' : 'Operator • ' + user.organization.name}</small></div>
         <Link to="/user-guide">User Guide</Link>{!isKetua && <Link to="/settings/profile">Settings</Link>}<button onClick={signout}>Log out</button>
       </div>
     </details>
-  </React.Fragment>
+  </>
   return <SiteFrame brandPath="/dashboard" navigation={navigation} account={account}>
     <main className={path === '/dashboard' ? 'dashboard-page' : path === '/user-guide' ? 'guide-page' : path === '/kwitanku' ? 'kwitanku-page' : path.startsWith('/settings/') ? 'settings-page' : ''} aria-label={heading}>
       {path === '/kwitanku' && <PageHeading title="Kwitanku" subtitle="Buat kwitansi Excel dari invoice atau hitung PPN dan DPP." />}
