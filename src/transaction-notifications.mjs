@@ -30,6 +30,8 @@ export function readNotificationIds(storage, key) {
   }
 }
 
-export function markNotificationsRead(read, notices) {
-  return new Set([...read, ...notices.map(notice => notice.id)])
+export function markNotificationsRead(read, notices, storage, key) {
+  const next = new Set([...read, ...readNotificationIds(storage, key), ...notices.map(notice => notice.id)])
+  try { storage.setItem(key, JSON.stringify([...next])) } catch { return next }
+  return next
 }

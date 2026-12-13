@@ -30,15 +30,25 @@ test('Operator receives only their decisions, newest first, with proposal and ca
 test('read state persists by account and a resubmission can be unread again', () => {
   const notices = transactionNotifications([pending], 'ketua', 'ketua')
   const data = new Map()
-  const storage = { getItem: key => data.get(key) ?? null }
+  const storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }
   const initial = readNotificationIds(storage, 'ketua')
-  const read = markNotificationsRead(initial, notices)
+  const read = markNotificationsRead(initial, notices, storage, 'ketua')
   assert.equal(initial.size, 0)
-  data.set('ketua', JSON.stringify([...read]))
   assert.equal(readNotificationIds(storage, 'ketua').has(notices[0].id), true)
   assert.equal(readNotificationIds(storage, 'other').size, 0)
   const [resubmitted] = transactionNotifications([{ ...pending, version: 3 }], 'ketua', 'ketua')
   assert.equal(read.has(resubmitted.id), false)
   data.set('ketua', '{')
   assert.equal(readNotificationIds(storage, 'ketua').size, 0)
+})
+
+test('marking a notice read from a stale tab preserves IDs saved by another tab', () => {
+  const data = new Map()
+  const storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }
+  const firstTab = readNotificationIds(storage, 'ketua')
+  const secondTab = readNotificationIds(storage, 'ketua')
+  markNotificationsRead(firstTab, [{ id: 'first' }], storage, 'ketua')
+  const result = markNotificationsRead(secondTab, [{ id: 'second' }], storage, 'ketua')
+  assert.deepEqual(result, new Set(['first', 'second']))
+  assert.deepEqual(readNotificationIds(storage, 'ketua'), result)
 })

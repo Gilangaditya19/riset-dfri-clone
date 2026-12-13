@@ -322,10 +322,18 @@ function NotificationBell({ transactions, role, userId }) {
   const notices = transactionNotifications(transactions, role, userId)
   const unread = notices.filter(notice => !read.has(notice.id))
   const menu = useRef(null)
+  useEffect(() => {
+    const syncRead = event => {
+      if (event.storageArea === window.localStorage && event.key === storageKey) {
+        const stored = readNotificationIds(window.localStorage, storageKey)
+        setRead(current => new Set([...current, ...stored]))
+      }
+    }
+    window.addEventListener('storage', syncRead)
+    return () => window.removeEventListener('storage', syncRead)
+  }, [storageKey])
   function markRead(items) {
-    const next = markNotificationsRead(read, items)
-    setRead(next)
-    try { localStorage.setItem(storageKey, JSON.stringify([...next])) } catch { /* The bell still works in this session. */ }
+    setRead(markNotificationsRead(read, items, window.localStorage, storageKey))
   }
   return <details ref={menu} className="notifications" name="site-menu">
     <summary aria-label={unread.length ? 'Notifikasi: ' + unread.length + ' belum dibaca' : 'Notifikasi'}>
