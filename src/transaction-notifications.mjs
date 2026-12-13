@@ -1,5 +1,9 @@
 const decisionLabels = { APPROVED: 'Pengajuan disetujui', REJECTED: 'Pengajuan ditolak' }
 
+export function selectNotificationSnapshot(current, generation, transactions) {
+  return generation > current.generation ? { generation, transactions } : current
+}
+
 export function transactionNotifications(transactions, role, userId) {
   if (role === 'ketua') {
     return transactions.filter(row => row.status === 'PENDING').map(row => ({

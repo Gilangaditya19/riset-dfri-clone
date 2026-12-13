@@ -12,7 +12,7 @@ import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows
 import { BudgetReportResults } from './budget-report.mjs'
 import { chartsReportPath } from './report-charts.mjs'
 import { cashBalance, isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
-import { markNotificationsRead, readNotificationIds, transactionNotifications } from './transaction-notifications.mjs'
+import { markNotificationsRead, readNotificationIds, selectNotificationSnapshot, transactionNotifications } from './transaction-notifications.mjs'
 import { RocketLoader } from './rocket-loader.mjs'
 import { guideSectionId, normalizeGuidePath } from './user-guide.mjs'
 import '@fontsource-variable/roboto-condensed'
@@ -80,7 +80,7 @@ function App({ api }) {
 function Workspace({ api, user }) {
   const [path, setPath] = useState(() => normalizeGuidePath(location.pathname))
   const [state, setState] = useState(null)
-  const [notificationTransactions, setNotificationTransactions] = useState([])
+  const [notificationSnapshot, setNotificationSnapshot] = useState({ generation: 0, transactions: [] })
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -90,19 +90,19 @@ function Workspace({ api, user }) {
   const role = state?.role
   const [theme, setTheme] = useState(() => localStorage.getItem('dfri-demo-theme') || 'system')
   useEffect(() => { const change = () => setPath(normalizeGuidePath(location.pathname)); addEventListener('popstate', change); return () => removeEventListener('popstate', change) }, [])
-  const applyWorkspace = useCallback(next => {
-    notificationRevision.current += 1
-    setNotificationTransactions(next.transactions)
+  const applyWorkspace = useCallback((next, generation) => {
+    setNotificationSnapshot(current => selectNotificationSnapshot(current, generation, next.transactions))
     setState(next)
     setError('')
   }, [])
   const refresh = useCallback(async isActive => {
     if (mutation.current) return
     const version = ++revision.current
+    const generation = ++notificationRevision.current
     const isCurrent = () => isActive() && revision.current === version
     try {
       const next = await api.load(user)
-      if (isCurrent()) applyWorkspace(next)
+      if (isCurrent()) applyWorkspace(next, generation)
     } catch (err) {
       if (isCurrent()) setError(err.message)
     } finally {
@@ -119,10 +119,10 @@ function Workspace({ api, user }) {
     let active = true
     let timer
     const refreshNotifications = async () => {
-      const version = ++notificationRevision.current
+      const generation = ++notificationRevision.current
       try {
         const rows = await api.loadNotificationTransactions()
-        if (active && notificationRevision.current === version) setNotificationTransactions(rows)
+        if (active) setNotificationSnapshot(current => selectNotificationSnapshot(current, generation, rows))
       } catch {
         return
       }
@@ -144,7 +144,8 @@ function Workspace({ api, user }) {
     }
   }, [api, role])
   async function reload() {
-    try { applyWorkspace(await api.load(user)) }
+    const generation = ++notificationRevision.current
+    try { applyWorkspace(await api.load(user), generation) }
     catch (err) { setError(err.message) }
     finally { setLoading(false) }
   }
@@ -216,7 +217,7 @@ function Workspace({ api, user }) {
     }
   }
   document.title = heading + ' — ' + portalName
-  return <Shell path={path} heading={heading} notificationTransactions={notificationTransactions} {...props}>{page || <><h1>{heading}</h1><Link to="/dashboard">Kembali ke Dashboard</Link></>}</Shell>
+  return <Shell path={path} heading={heading} notificationTransactions={notificationSnapshot.transactions} {...props}>{page || <><h1>{heading}</h1><Link to="/dashboard">Kembali ke Dashboard</Link></>}</Shell>
 }
 
 function SiteFrame({ brandPath, navigation, account, children }) {

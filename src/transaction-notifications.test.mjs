@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { canAccessRoute } from './demo.mjs'
-import { markNotificationsRead, readNotificationIds, transactionNotifications } from './transaction-notifications.mjs'
+import { markNotificationsRead, readNotificationIds, selectNotificationSnapshot, transactionNotifications } from './transaction-notifications.mjs'
 
 const pending = { id: 3, version: 1, status: 'PENDING', proposal_id: 1, created_by: 'operator', description: 'Pengajuan' }
 const approved = { ...pending, id: 1, status: 'APPROVED', review: { timestamp: '2026-12-12T01:00:00Z' } }
@@ -13,6 +13,27 @@ test('Ketua Divisi receives pending submissions with links to their verification
   assert.equal(notice.to, '/verifikasi/3')
   assert.equal(canAccessRoute('ketua', notice.to), true)
   assert.deepEqual(transactionNotifications([approved, rejected], 'ketua', 'ketua'), [])
+})
+
+test('a delayed dashboard snapshot does not remove a newer unread Realtime submission', async () => {
+  let snapshot = { generation: 0, transactions: [] }
+  let releaseDashboard
+  const dashboard = new Promise(resolve => { releaseDashboard = resolve }).then(rows => {
+    snapshot = selectNotificationSnapshot(snapshot, 1, rows)
+  })
+  const unreadIds = () => transactionNotifications(snapshot.transactions, 'ketua', 'ketua')
+    .filter(notice => notice.id !== '3:PENDING:1').map(notice => notice.id)
+
+  const newSubmission = { ...pending, id: 4 }
+  snapshot = selectNotificationSnapshot(snapshot, 2, [pending, newSubmission])
+  assert.deepEqual(unreadIds(), ['4:PENDING:1'])
+
+  releaseDashboard([pending])
+  await dashboard
+  assert.deepEqual(unreadIds(), ['4:PENDING:1'])
+
+  snapshot = selectNotificationSnapshot(snapshot, 3, [pending])
+  assert.deepEqual(unreadIds(), [])
 })
 
 test('Operator receives only their decisions, newest first, with proposal and cash detail links', () => {
