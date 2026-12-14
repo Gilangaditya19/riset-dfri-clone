@@ -259,10 +259,11 @@ export function createDfriData(client) {
     async reviewTransaction(state, id, status, note) {
       const { transactions } = reviewTransaction(state, id, status, note, state.role)
       const { review, version } = transactions.find(t => t.id === id)
+      const previousStatus = state.transactions.find(t => t.id === id).status
       const stale = 'Transaksi telah diubah, muat ulang'
       if (version == null) throw new Error(stale)
       await requireChanged(client.from('transactions').update({ status, reviewer_note: review.note })
-        .eq('id', id).eq('status', 'PENDING').eq('version', version), stale)
+        .eq('id', id).eq('status', previousStatus).eq('version', version), stale)
     },
   }
 }

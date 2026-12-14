@@ -59,13 +59,25 @@ test('only allows each role its own routes and actions', () => {
   assert.throws(() => saveTransaction(state, proposal, input, null, 'APPROVED', 'operator'), /Operator hanya/)
 })
 
-test('only pending transactions can be decided and rejection requires a note', () => {
+test('only pending transactions can be approved and rejection requires a note', () => {
   const state = seed()
   assert.throws(() => reviewTransaction(state, 2, 'REJECTED', '  ', 'ketua'), /wajib diisi/)
-  assert.throws(() => reviewTransaction(state, 1, 'REJECTED', 'Ubah data', 'ketua'), /menunggu verifikasi/)
   const approved = reviewTransaction(state, 2, 'APPROVED', '', 'ketua')
   assert.equal(approved.transactions.find(t => t.id === 2).status, 'APPROVED')
   assert.throws(() => reviewTransaction(approved, 2, 'APPROVED', '', 'ketua'), /menunggu verifikasi/)
+})
+
+test('Ketua Divisi can reject an approved transaction once with a new review note', () => {
+  const state = seed()
+  const approved = reviewTransaction(state, 2, 'APPROVED', '', 'ketua')
+  assert.throws(() => reviewTransaction(approved, 2, 'REJECTED', 'Ubah data', 'operator'), /Hanya Ketua Divisi/)
+  assert.throws(() => reviewTransaction(approved, 2, 'REJECTED', '  ', 'ketua'), /wajib diisi/)
+  const now = new Date('2026-01-20T12:00:00Z')
+  const rejected = reviewTransaction(approved, 2, 'REJECTED', ' Ubah data ', 'ketua', now)
+  const row = rejected.transactions.find(t => t.id === 2)
+  assert.equal(row.status, 'REJECTED')
+  assert.deepEqual(row.review, { reviewer: 'Ketua Divisi Demo', timestamp: now.toISOString(), note: 'Ubah data' })
+  assert.throws(() => reviewTransaction(rejected, 2, 'REJECTED', 'Ubah data', 'ketua'), /menunggu verifikasi/)
 })
 
 test('stores the reviewer, timestamp and note, then clears the decision on resubmission', () => {

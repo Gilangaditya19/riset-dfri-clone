@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyn
 import { createRoot } from 'react-dom/client'
 import toast from 'react-hot-toast'
 import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
-import { approvedTotal, available, budgetSummary, canAccessRoute, dateLabel, proposalBudgetItems, rupiah, types } from './demo.mjs'
+import { approvedTotal, available, budgetSummary, canAccessRoute, canReviewTransaction, dateLabel, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
 import { minPasswordLength, proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
@@ -478,7 +478,10 @@ function ReviewDetail({ proposal, trx, state, write, saving }) {
       <dl className="proposal-summary"><div><dt>Tanggal Transaksi</dt><dd>{dateLabel(trx.transaction_date)}</dd></div><div><dt>Nominal</dt><dd>{rupiah(trx.amount)}</dd></div><div><dt>Pos Anggaran</dt><dd>{proposal ? proposalBudgetItems(proposal).find(b => b.id === trx.budget_item_id)?.name ?? '—' : '—'}</dd></div><div><dt>Penerima</dt><dd>{trx.recipient_name}</dd></div><div><dt>Bukti SPJ</dt><dd>{proofUrl ? <a className="text-link" href={proofUrl} target="_blank" rel="noreferrer">Buka bukti SPJ</a> : 'Tidak ada tautan'}</dd></div></dl>
       <TransactionMetadata trx={trx} />
       <ReviewNote review={trx.review} />
-      {trx.status === 'PENDING' && <div className="form-actions"><button type="button" className="button danger-text" disabled={saving} onClick={() => decide('REJECTED')}>Tolak Pengajuan</button><button type="button" className="button primary" disabled={saving} onClick={() => decide('APPROVED')}><CheckCircle2 size={16} /> Setujui Pengajuan</button></div>}
+      {canReviewTransaction(trx.status, 'REJECTED') && <div className="form-actions">
+        <button type="button" className="button danger-text" disabled={saving} onClick={() => decide('REJECTED')}>Tolak Pengajuan</button>
+        {canReviewTransaction(trx.status, 'APPROVED') && <button type="button" className="button primary" disabled={saving} onClick={() => decide('APPROVED')}><CheckCircle2 size={16} /> Setujui Pengajuan</button>}
+      </div>}
     </section>
   </>
 }
@@ -871,6 +874,7 @@ function Guide() {
     { title: 'Verifikasi & Pengajuan Ulang', Icon: CheckCircle2, content: <div className="card"><ol>
       <li><strong>Ketua Divisi:</strong> Di <strong>Dashboard → Antrian Verifikasi</strong>, buka <strong>Lihat Detail</strong> pada transaksi <strong>Menunggu Verifikasi</strong>. Periksa jenis transaksi, uraian, nominal, dan bukti SPJ jika tersedia.</li>
       <li>Pilih <strong>Setujui Pengajuan</strong> dan konfirmasi, atau pilih <strong>Tolak Pengajuan</strong> dan isi <strong>Catatan penolakan</strong> yang wajib diisi.</li>
+      <li>Untuk menolak pengajuan yang telah disetujui, pilih filter <strong>Disetujui</strong>, buka <strong>Lihat Detail</strong>, lalu pilih <strong>Tolak Pengajuan</strong> dan isi catatan penolakan.</li>
       <li><strong>Operator:</strong> Pantau hasilnya di <strong>Transaksi &amp; Keuangan → Verifikasi Pembayaran</strong>. Buka detail transaksi yang ditolak, baca catatannya, pilih <strong>Perbaiki Pengajuan</strong>, lalu <strong>Ajukan Ulang</strong>. Status kembali ke <strong>Menunggu Verifikasi</strong>.</li>
     </ol></div> },
     { title: 'Saldo Kas & Sisa Anggaran', Icon: ChartNoAxesCombined, content: <div className="card"><ul>

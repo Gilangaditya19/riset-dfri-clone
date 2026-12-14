@@ -125,11 +125,15 @@ export function saveTransaction(state, proposal, input, editingId, status, role 
   delete t.review
   return { ...state, transactions: [t, ...state.transactions.filter(row => row.id !== t.id)] }
 }
+export function canReviewTransaction(previousStatus, status) {
+  return (previousStatus === 'PENDING' && ['APPROVED', 'REJECTED'].includes(status))
+    || (previousStatus === 'APPROVED' && status === 'REJECTED')
+}
 export function reviewTransaction(state, id, status, note, role, now = new Date()) {
   if (role !== 'ketua') throw new Error('Hanya Ketua Divisi yang dapat memverifikasi transaksi.')
   const trx = state.transactions.find(row => row.id === id)
-  if (trx?.status !== 'PENDING') throw new Error('Hanya transaksi yang menunggu verifikasi yang dapat diproses.')
   if (!['APPROVED', 'REJECTED'].includes(status)) throw new Error('Keputusan verifikasi tidak valid.')
+  if (!canReviewTransaction(trx?.status, status)) throw new Error('Hanya transaksi yang menunggu verifikasi yang dapat disetujui atau ditolak. Transaksi yang sudah disetujui hanya dapat ditolak.')
   const trimmedNote = note.trim()
   if (status === 'REJECTED' && !trimmedNote) throw new Error('Catatan penolakan wajib diisi.')
   const review = { reviewer: 'Ketua Divisi Demo', timestamp: now.toISOString(), note: trimmedNote }
