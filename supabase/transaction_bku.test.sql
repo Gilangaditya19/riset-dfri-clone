@@ -32,6 +32,42 @@ begin
   end if;
 end
 $$;
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
+do $$
+begin
+  update public.transactions set status='REJECTED', reviewer_note='Not allowed' where transaction_number='QA-1';
+  if found then raise exception 'Operator must not reject an approved transaction'; end if;
+end
+$$;
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+do $$
+begin
+  begin
+    update public.transactions set status='APPROVED' where transaction_number='QA-1';
+    raise exception 'Expected repeated approval to be blocked';
+  exception when raise_exception then
+    if sqlerrm not like 'Ketua Divisi hanya dapat%' then raise; end if;
+  end;
+  begin
+    update public.transactions set status='REJECTED', reviewer_note='  ' where transaction_number='QA-1';
+    raise exception 'Expected blank rejection note to be blocked';
+  exception when raise_exception then
+    if sqlerrm <> 'Catatan penolakan wajib diisi.' then raise; end if;
+  end;
+  begin
+    update public.transactions set status='REJECTED', reviewer_note='Periksa bukti', amount=1 where transaction_number='QA-1';
+    raise exception 'Expected amount change to be blocked';
+  exception when raise_exception then
+    if sqlerrm not like 'Ketua Divisi hanya dapat%' then raise; end if;
+  end;
+  update public.transactions set status='REJECTED', reviewer_note=' Periksa bukti ' where transaction_number in ('QA-1','QA-3');
+  if (select count(*) from public.transactions where transaction_number in ('QA-1','QA-3')
+    and status='REJECTED' and reviewer_note='Periksa bukti' and verified_by=auth.uid()
+    and verified_at=statement_timestamp()) <> 2 then
+    raise exception 'Expected rejection of approved Kredit and Debet with updated review metadata';
+  end if;
+end
+$$;
 reset role;
 select transaction_number, bku_number, status from public.transactions order by transaction_number;
 rollback;

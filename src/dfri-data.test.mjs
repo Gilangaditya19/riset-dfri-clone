@@ -205,6 +205,19 @@ test('does not review a transaction edited after the reviewer loaded it, even if
   await api.reviewTransaction({ ...seen, transactions: [{ ...seen.transactions[0], version: 2 }] }, 8, 'APPROVED', '')
 })
 
+test('rejects an approved transaction only if its status and version still match', async () => {
+  const approved = { ...pending, id: 8, status: 'APPROVED', version: 2 }
+  const seen = await createDfriData(fakeClient({ profiles, periset, transactions: [approved] }).client).load(ketua)
+  for (const row of [{ ...approved, status: 'REJECTED' }, { ...approved, version: 3 }]) {
+    const api = createDfriData(fakeClient({ transactions: [row] }).client)
+    await assert.rejects(api.reviewTransaction(seen, 8, 'REJECTED', 'Periksa bukti'), /Transaksi telah diubah, muat ulang/)
+  }
+  const { client, calls } = fakeClient({ transactions: [approved] })
+  await createDfriData(client).reviewTransaction(seen, 8, 'REJECTED', ' Periksa bukti ')
+  assert.deepEqual(calls[0].update, { status: 'REJECTED', reviewer_note: 'Periksa bukti' })
+  assert.deepEqual(calls[0].filters, [['id', 8], ['status', 'APPROVED'], ['version', 2]])
+})
+
 test('can reassign an edited or rejected transaction to a researcher on the same proposal', async () => {
   const alternatives = [...researchers, { ...researchers[0], id: '4' }, { ...researchers[0], id: '6', proposal_id: '7' }]
   for (const row of [pending, rejected, { ...pending, status: 'DRAFT' }]) {
