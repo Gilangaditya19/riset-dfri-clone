@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { available, budgetItems, canAccessRoute, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
+import { available, budgetItems, canAccessRoute, canManageResearchData, canManageTransactions, canReviewTransactions, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
 import { budgetSummary, deleteProposal as deleteResearcher, migrateState, proposalBudgetItems, saveProposal as saveResearcher } from './demo.mjs'
 import { cashBalance } from './transaction-ledger.mjs'
 
@@ -53,10 +53,37 @@ test('only allows each role its own routes and actions', () => {
   assert.equal(canAccessRoute('ketua', '/proposals/1'), true)
   assert.equal(canAccessRoute('ketua', '/reports/charts'), true)
   assert.equal(canAccessRoute('operator', '/reports/charts'), true)
+  assert.equal(canAccessRoute('finance', '/transactions/approvals'), true)
+  assert.equal(canAccessRoute('finance', '/periset'), false)
+  assert.equal(canAccessRoute('program', '/proposals/1'), true)
+  assert.equal(canAccessRoute('program', '/dashboard'), false)
+  assert.equal(canAccessRoute('researcher', '/proposals/2'), true)
+  assert.equal(canAccessRoute('researcher', '/proposals/2/transactions'), false)
+  assert.equal(canAccessRoute('researcher', '/rpd'), true)
+  assert.equal(canAccessRoute('finance', '/rpd'), false)
+  assert.equal(canAccessRoute('admin', '/periset'), true)
+  assert.equal(canManageResearchData('admin'), true)
+  assert.equal(canManageResearchData('program'), false)
+  assert.equal(canManageTransactions('finance'), true)
+  assert.equal(canManageTransactions('researcher'), false)
+  assert.equal(canReviewTransactions('finance'), true)
+  assert.equal(canReviewTransactions('program'), false)
   assert.equal(canAccessRoute(null, '/reports/charts'), false)
-  assert.throws(() => reviewTransaction(state, 2, 'APPROVED', '', 'operator'), /Hanya Ketua Divisi/)
-  assert.throws(() => saveTransaction(state, proposal, input, null, 'PENDING', 'ketua'), /Operator hanya/)
-  assert.throws(() => saveTransaction(state, proposal, input, null, 'APPROVED', 'operator'), /Operator hanya/)
+  assert.throws(() => reviewTransaction(state, 2, 'APPROVED', '', 'operator'), /Peran ini tidak dapat/)
+  assert.throws(() => saveTransaction(state, proposal, input, null, 'PENDING', 'ketua'), /Peran ini hanya/)
+  assert.throws(() => saveTransaction(state, proposal, input, null, 'APPROVED', 'operator'), /Peran ini hanya/)
+})
+
+test('Tim Keuangan and administrators can process transactions and review decisions', () => {
+  const state = seed()
+  for (const role of ['finance', 'admin']) {
+    const submitted = saveTransaction(state, proposal, input, null, 'PENDING', role)
+    const row = submitted.transactions[0]
+    assert.equal(row.status, 'PENDING')
+    const approved = reviewTransaction(submitted, row.id, 'APPROVED', '', role)
+    assert.equal(approved.transactions[0].review.reviewer, role === 'finance' ? 'Tim Keuangan Demo' : 'Administrator Demo')
+  }
+  assert.throws(() => saveTransaction(state, proposal, input, null, 'PENDING', 'program'), /Peran ini hanya/)
 })
 
 test('only pending transactions can be approved and rejection requires a note', () => {
@@ -70,7 +97,7 @@ test('only pending transactions can be approved and rejection requires a note', 
 test('Ketua Divisi can reject an approved transaction once with a new review note', () => {
   const state = seed()
   const approved = reviewTransaction(state, 2, 'APPROVED', '', 'ketua')
-  assert.throws(() => reviewTransaction(approved, 2, 'REJECTED', 'Ubah data', 'operator'), /Hanya Ketua Divisi/)
+  assert.throws(() => reviewTransaction(approved, 2, 'REJECTED', 'Ubah data', 'operator'), /Peran ini tidak dapat/)
   assert.throws(() => reviewTransaction(approved, 2, 'REJECTED', '  ', 'ketua'), /wajib diisi/)
   const now = new Date('2026-01-20T12:00:00Z')
   const rejected = reviewTransaction(approved, 2, 'REJECTED', ' Ubah data ', 'ketua', now)
@@ -103,7 +130,7 @@ test('adds and edits a researcher, preserves legacy transactions, and protects l
   assert.equal(migrated.proposals.length, 2)
   assert.equal(migrateState({ ...migrated, proposals: [] }).proposals.length, 0)
   assert.throws(() => saveResearcher(migrated, { ...researcher, total_fund: 0 }, null, 'operator'), /lebih dari nol/)
-  assert.throws(() => saveResearcher(migrated, researcher, null, 'ketua'), /Hanya operator/)
+  assert.throws(() => saveResearcher(migrated, researcher, null, 'ketua'), /Peran ini tidak dapat/)
   assert.equal(canAccessRoute('ketua', '/periset'), false)
   const state = saveResearcher(migrated, researcher, null, 'operator')
   const row = state.proposals.at(-1)
@@ -112,8 +139,64 @@ test('adds and edits a researcher, preserves legacy transactions, and protects l
   assert.equal(edited.proposals.at(-1).title, 'Revisi')
   assert.equal(proposalBudgetItems(edited.proposals.at(-1))[0].amount, '600000')
   assert.throws(() => deleteResearcher(edited, 1, 'operator'), /memiliki transaksi/)
-  assert.throws(() => deleteResearcher(edited, row.id, 'ketua'), /Hanya operator/)
+  assert.throws(() => deleteResearcher(edited, row.id, 'ketua'), /Peran ini tidak dapat/)
   assert.equal(deleteResearcher(edited, row.id, 'operator').proposals.length, 2)
+})
+
+test('stores annual project references and prevents duplicate program IDs within a fiscal year', () => {
+  const firstYear = saveResearcher(seed(), {
+    ...researcher,
+    fiscal_year: '2027',
+    program_project_id: ' PROGRAM-01 ',
+  }, null, 'operator')
+  const saved = firstYear.proposals.at(-1)
+  assert.equal(saved.fiscal_year, 2027)
+  assert.equal(saved.program_project_id, 'PROGRAM-01')
+  assert.throws(() => saveResearcher(firstYear, {
+    ...researcher,
+    fiscal_year: '2027',
+    program_project_id: 'PROGRAM-01',
+  }, null, 'operator'), /sudah digunakan pada tahun anggaran ini/)
+
+  const nextYear = saveResearcher(firstYear, {
+    ...researcher,
+    fiscal_year: '2028',
+    program_project_id: 'PROGRAM-01',
+  }, null, 'operator')
+  assert.equal(nextYear.proposals.at(-1).program_project_id, 'PROGRAM-01')
+  assert.throws(() => saveResearcher(seed(), { ...researcher, fiscal_year: '1999' }, null, 'operator'), /antara 2000 dan 2100/)
+})
+
+test('creates an itemized RAB and requires its lines to match the total proposal ceiling', () => {
+  const items = [
+    { id: 1, name: 'Bahan Penelitian', amount: '300000' },
+    { id: 2, name: 'Perjalanan Dinas', amount: '200000' },
+  ]
+  const saved = saveResearcher(seed(), { ...researcher, budget_items: items }, null, 'operator')
+  assert.equal(saved.proposals.at(-1).total_fund, '500000')
+  assert.deepEqual(proposalBudgetItems(saved.proposals.at(-1)).map(({ id, name, amount }) => [id, name, amount]), [
+    [1, 'Bahan Penelitian', '300000'],
+    [2, 'Perjalanan Dinas', '200000'],
+  ])
+  assert.throws(() => saveResearcher(seed(), { ...researcher, budget_items: [{ ...items[0], amount: '300001' }, items[1]] }, null, 'operator'), /jumlah seluruh pos RAB/)
+  assert.throws(() => saveResearcher(seed(), { ...researcher, budget_items: [items[0], { ...items[1], id: 1 }] }, null, 'operator'), /ID unik/)
+  assert.throws(() => saveResearcher(seed(), { ...researcher, budget_items: [{ ...items[0], name: ' ' }, items[1]] }, null, 'operator'), /Nama pos RAB/)
+})
+
+test('itemized RAB edits preserve transaction-linked budget lines and committed amounts', () => {
+  const state = seed()
+  const items = [
+    { id: 1, name: 'Bahan Penelitian', amount: '53700000' },
+    { id: 2, name: 'Pengujian Laboratorium', amount: '96300000' },
+  ]
+  const edited = saveResearcher(state, { ...proposal, budget_items: items }, proposal.id, 'operator')
+  assert.deepEqual(proposalBudgetItems(edited.proposals[0]).map(item => item.amount), items.map(item => item.amount))
+  assert.throws(() => saveResearcher(state, {
+    ...proposal, budget_items: [{ id: 2, name: 'Gabungan', amount: '150000000' }],
+  }, proposal.id, 'operator'), /sudah dipakai transaksi/)
+  assert.throws(() => saveResearcher(state, {
+    ...proposal, budget_items: [{ ...items[0], amount: '53699999' }, { ...items[1], amount: '96300001' }],
+  }, proposal.id, 'operator'), /Pagu pos RAB/)
 })
 
 test('reserves pending transactions separately and changes remaining only on approval', () => {

@@ -1,28 +1,58 @@
 const decisionLabels = { APPROVED: 'Pengajuan disetujui', REJECTED: 'Pengajuan ditolak' }
 
-export function selectNotificationSnapshot(current, generation, transactions) {
-  return generation > current.generation ? { generation, transactions } : current
+const rpdDecisionLabels = { APPROVED: 'Ajuan RPD disetujui', REJECTED: 'Ajuan RPD ditolak' }
+
+export function selectNotificationSnapshot(current, generation, transactions, rpdRequests = current.rpdRequests ?? []) {
+  return generation > current.generation ? { generation, transactions, rpdRequests } : current
 }
 
 export function transactionNotifications(transactions, role, userId) {
-  if (role === 'ketua') {
-    return transactions.filter(row => row.status === 'PENDING').map(row => ({
+  const notices = []
+  if (['ketua', 'finance', 'admin'].includes(role)) {
+    notices.push(...transactions.filter(row => row.status === 'PENDING' && row.created_by !== userId).map(row => ({
       id: `${row.id}:PENDING:${row.version}`,
       title: 'Pengajuan menunggu verifikasi',
       description: row.description,
       to: '/verifikasi/' + row.id,
       order: row.id,
-    })).sort((a, b) => b.order - a.order)
+      transactionId: row.id,
+    })))
   }
-  if (role !== 'operator') return []
-  return transactions.filter(row => row.created_by === userId && Object.hasOwn(decisionLabels, row.status)).map(row => ({
+  if (!['operator', 'finance', 'admin'].includes(role)) return notices.sort((a, b) => b.order - a.order)
+  notices.push(...transactions.filter(row => row.created_by === userId && Object.hasOwn(decisionLabels, row.status)).map(row => ({
     id: `${row.id}:${row.status}:${row.review?.timestamp ?? row.version}`,
     title: decisionLabels[row.status],
     description: row.description,
     to: (row.proposal_id == null ? '' : '/proposals/' + row.proposal_id) + '/transactions/' + row.id,
     order: Date.parse(row.review?.timestamp ?? row.transaction_date) || 0,
     transactionId: row.id,
-  })).sort((a, b) => b.order - a.order || b.transactionId - a.transactionId)
+  })))
+  return notices.sort((a, b) => b.order - a.order || b.transactionId - a.transactionId)
+}
+
+export function rpdNotifications(requests, role, userId, researcherId) {
+  const notices = []
+  if (['operator', 'admin'].includes(role)) {
+    notices.push(...requests.filter(row => row.status === 'PENDING' && row.created_by !== userId).map(row => ({
+      id: `rpd:${row.id}:PENDING:${row.version}`,
+      title: 'Ajuan RPD menunggu verifikasi',
+      description: 'Ajuan RPD untuk proposal #' + row.proposal_id,
+      to: '/rpd',
+      order: Date.parse(row.updated_at) || row.id,
+      transactionId: row.id,
+    })))
+  }
+  if (role === 'researcher') {
+    notices.push(...requests.filter(row => row.researcher_id === researcherId && Object.hasOwn(rpdDecisionLabels, row.status)).map(row => ({
+      id: `rpd:${row.id}:${row.status}:${row.version}`,
+      title: rpdDecisionLabels[row.status],
+      description: row.reviewer_note || 'Ajuan RPD untuk proposal #' + row.proposal_id,
+      to: '/rpd',
+      order: Date.parse(row.updated_at) || row.id,
+      transactionId: row.id,
+    })))
+  }
+  return notices.sort((a, b) => b.order - a.order || b.transactionId - a.transactionId)
 }
 
 export function readNotificationIds(storage, key) {

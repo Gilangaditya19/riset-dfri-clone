@@ -1,0 +1,132 @@
+export function createRpdId(cryptoApi = globalThis.crypto) {
+  if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID()
+
+  const bytes = new Uint8Array(16)
+  if (typeof cryptoApi?.getRandomValues === 'function') {
+    cryptoApi.getRandomValues(bytes)
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256)
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+
+  const hex = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+export const RPD_RECEIVING_LOCATIONS = [
+  'Pusat Riset Teknologi Satelit',
+  'Kawasan Sains Ibnoe Soebroto, Rancabungur Bogor',
+  'KST Jacob Salatun, Rumpin',
+  'KST BJ Habibie Serpong',
+  'Pusat Riset Teknologi Penerbangan',
+]
+
+export const RPD_HPS_ORIGINS = {
+  domestic: { label: 'Dalam negeri / e-commerce', factor: 1.25 },
+  foreign: { label: 'Luar negeri', factor: 1.7 },
+}
+
+export function rpdExportRows(requests, researchers, proposals, centers) {
+  return requests.flatMap(request => {
+    const researcher = researchers.find(row => row.id === request.researcher_id)
+    const proposal = proposals.find(row => row.id === request.proposal_id)
+    const center = centers.find(row => row.id === researcher?.pusat_riset_id)
+    return request.items.map((item, index) => ({
+      request_id: request.id,
+      status: request.status,
+      updated_at: request.updated_at,
+      center_name: center?.name ?? '',
+      contract_number: proposal?.contract_number ?? '',
+      proposal_title: proposal?.title ?? '',
+      researcher_name: researcher?.name ?? proposal?.researcher_name ?? '',
+      contact: researcher?.phone ?? '',
+      reviewer_note: request.reviewer_note ?? '',
+      item_number: index + 1,
+      item_name: item.item_name,
+      image_path: item.image_path ?? '',
+      origin: item.origin ?? '',
+      technical_specification: item.technical_specification,
+      brand_type: item.brand_type,
+      justification: item.justification,
+      quantity: Number(item.quantity),
+      unit: item.unit,
+      estimated_unit_price: Number(item.estimated_unit_price),
+      estimated_total: Math.round(Number(item.quantity) * Number(item.estimated_unit_price)),
+      receiving_location: item.receiving_location,
+      reference_url: item.reference_url ?? '',
+    }))
+  })
+}
+
+export function rpdItemsTotal(items) {
+  return items.reduce((total, item) =>
+    total + Math.round(Number(item.quantity) * Number(item.estimated_unit_price)), 0)
+}
+
+export function rpdHpsItemAmounts(item) {
+  const origin = Object.hasOwn(RPD_HPS_ORIGINS, item.origin) ? RPD_HPS_ORIGINS[item.origin] : null
+  if (!origin) throw new Error('Tentukan asal barang sebelum mengekspor HPS.')
+  const unitPrice = Math.round(Number(item.estimated_unit_price) * origin.factor * 100) / 100
+  const total = Math.round(Number(item.quantity) * unitPrice * 100) / 100
+  if (!Number.isFinite(unitPrice) || unitPrice > Number.MAX_SAFE_INTEGER
+    || !Number.isFinite(total) || total > Number.MAX_SAFE_INTEGER) {
+    throw new Error('Harga HPS melebihi batas nilai yang didukung.')
+  }
+  return { hps_unit_price: unitPrice, hps_total: total }
+}
+
+export function normalizeRpdItems(items, receivingLocation) {
+  if (!Array.isArray(items) || items.length === 0) throw new Error('Tambahkan minimal satu barang RPD.')
+  const ids = new Set()
+  const normalizedItems = items.map(item => {
+    const itemId = String(item.item_id ?? '').trim()
+    const itemName = String(item.item_name ?? '').trim()
+    const specification = String(item.technical_specification ?? '').trim()
+    const brandType = String(item.brand_type ?? '').trim()
+    const justification = String(item.justification ?? '').trim()
+    const quantityText = String(item.quantity ?? '').trim()
+    const quantity = Number(quantityText)
+    const unit = String(item.unit ?? '').trim()
+    const priceText = String(item.estimated_unit_price ?? '').trim()
+    const estimatedUnitPrice = Number(priceText)
+    const origin = String(item.origin ?? '').trim()
+    const location = String(receivingLocation ?? item.receiving_location ?? '').trim()
+    const reference = String(item.reference_url ?? '').trim()
+    const imagePath = String(item.image_path ?? '').trim() || null
+
+    if (!itemId || ids.has(itemId)) throw new Error('Setiap barang RPD harus memiliki ID unik.')
+    if (!itemName || itemName.length > 200) throw new Error('Isi nama barang (maksimal 200 karakter).')
+    if (!specification || specification.length > 2000) throw new Error('Isi spesifikasi teknis (maksimal 2000 karakter).')
+    if (!brandType || brandType.length > 200) throw new Error('Isi merek dan tipe (maksimal 200 karakter).')
+    if (!justification || justification.length > 2000) throw new Error('Isi justifikasi/urgensi kebutuhan (maksimal 2000 karakter).')
+    if (!quantityText || !Number.isFinite(quantity) || quantity <= 0 || quantity > 1_000_000_000) throw new Error('Isi jumlah barang yang valid.')
+    if (!unit || unit.length > 40) throw new Error('Isi satuan barang (maksimal 40 karakter).')
+    if (!priceText || !Number.isSafeInteger(estimatedUnitPrice) || estimatedUnitPrice <= 0) throw new Error('Isi perkiraan harga satuan berupa rupiah bulat lebih dari nol.')
+    if (!Object.hasOwn(RPD_HPS_ORIGINS, origin)) throw new Error('Pilih asal barang untuk perhitungan HPS.')
+    if (!Number.isSafeInteger(Math.round(quantity * estimatedUnitPrice)) || Math.round(quantity * estimatedUnitPrice) <= 0) throw new Error('Perkiraan harga total melebihi batas nilai yang didukung.')
+    if (!location || location.length > 500) throw new Error('Isi lokasi penerimaan barang (maksimal 500 karakter).')
+    if (reference && (reference.length > 2000 || !/^https?:\/\//i.test(reference))) throw new Error('Link referensi harus berupa URL HTTP atau HTTPS.')
+
+    ids.add(itemId)
+    return {
+      item_id: itemId,
+      item_name: itemName,
+      image_path: imagePath,
+      technical_specification: specification,
+      brand_type: brandType,
+      justification,
+      quantity,
+      unit,
+      estimated_unit_price: estimatedUnitPrice,
+      estimated_total: Math.round(quantity * estimatedUnitPrice),
+      origin,
+      receiving_location: location,
+      reference_url: reference || null,
+    }
+  })
+  if (!Number.isSafeInteger(rpdItemsTotal(normalizedItems))) {
+    throw new Error('Total perkiraan harga RPD melebihi batas nilai yang didukung.')
+  }
+  return normalizedItems
+}

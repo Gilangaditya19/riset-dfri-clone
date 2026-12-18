@@ -7,6 +7,11 @@
 .report-panel{min-width:0}
 .report-panel h2{font-size:21px}
 .report-panel p{margin-top:4px}
+.budget-trend-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.budget-trend-heading .segmented{margin:0}
+.budget-trend-summary{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:var(--panel)}
+.budget-trend-summary span{display:grid;gap:2px;color:var(--muted)}
+.budget-trend-summary strong{color:var(--fg);font-family:var(--font-code)}
 .report-plot{width:100%;min-width:0}
 .report-bar-scroll{max-height:470px;overflow:auto;margin-top:12px}
 .report-line{height:290px;margin-top:12px}

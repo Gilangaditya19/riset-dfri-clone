@@ -2,14 +2,22 @@ import { chartsReportPath } from './report-charts.mjs'
 import { isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 
 export function canAccessRoute(role, path) {
+  const proposalDetails = /^\/proposals\/[1-9]\d*$/.test(path)
+  if (role === 'admin') return true
   if (role === 'operator') return !path.startsWith('/verifikasi')
+  if (role === 'finance') return !path.startsWith('/periset') && path !== '/rpd'
+  if (role === 'program') return ['/proposals', '/user-guide', chartsReportPath].includes(path) || proposalDetails
+  if (role === 'researcher') return ['/proposals', '/user-guide', '/rpd', '/settings/profile'].includes(path) || proposalDetails
   return role === 'ketua' && (['/dashboard', '/user-guide', '/proposals', chartsReportPath].includes(path) || /^\/(verifikasi|proposals)\/[1-9]\d*$/.test(path))
 }
+export const canManageResearchData = role => role === 'operator' || role === 'admin'
+export const canManageTransactions = role => ['operator', 'finance', 'admin'].includes(role)
+export const canReviewTransactions = role => ['ketua', 'finance', 'admin'].includes(role)
 export const types = { PURWARUPA: 'Purwarupa', MODEL: 'Model', UNCLASSIFIED: 'Belum diklasifikasikan' }
 export const organizations = [{ id: 1, name: 'Pusat Riset Nusantara (Demo)' }]
 export const proposals = [
-  { id: 1, organization_id: 1, title: 'Purwarupa Sensor Kualitas Air', type: 'PURWARUPA', researcher_name: 'Kirana Contoh', total_fund: '150000000', contract_number: 'DEMO/001/2026' },
-  { id: 2, organization_id: 1, title: 'Model Pemantauan Energi Laboratorium', type: 'MODEL', researcher_name: 'Damar Contoh', total_fund: '85000000', contract_number: 'DEMO/002/2026' },
+  { id: 1, organization_id: 1, title: 'Purwarupa Sensor Kualitas Air', type: 'PURWARUPA', researcher_name: 'Kirana Contoh', total_fund: '150000000', contract_number: 'DEMO/001/2026', fiscal_year: 2026, program_project_id: null },
+  { id: 2, organization_id: 1, title: 'Model Pemantauan Energi Laboratorium', type: 'MODEL', researcher_name: 'Damar Contoh', total_fund: '85000000', contract_number: 'DEMO/002/2026', fiscal_year: 2026, program_project_id: null },
 ]
 export const budgetItems = [
   { id: 1, proposal_id: 1, name: 'Bahan Penelitian', amount: '65000000' },
@@ -31,7 +39,7 @@ export function migrateState(state) {
   return Array.isArray(state.proposals) ? state : { ...state, proposals }
 }
 export function saveProposal(state, input, editingId, role) {
-  if (role !== 'operator') throw new Error('Hanya operator yang dapat mengubah data periset.')
+  if (!canManageResearchData(role)) throw new Error('Peran ini tidak dapat mengubah data proposal.')
   const researcher_name = input.researcher_name.trim()
   const title = input.title.trim()
   const ceiling = Number(input.total_fund)
@@ -39,15 +47,60 @@ export function saveProposal(state, input, editingId, role) {
   if (!Number.isSafeInteger(ceiling) || ceiling <= 0) throw new Error('Pagu anggaran harus berupa rupiah bulat lebih dari nol.')
   const previous = state.proposals.find(p => p.id === editingId)
   if (editingId && !previous) throw new Error('Data periset tidak ditemukan.')
+  const fiscal_year = Number(input.fiscal_year ?? previous?.fiscal_year ?? new Date().getFullYear() + 1)
+  if (!Number.isSafeInteger(fiscal_year) || fiscal_year < 2000 || fiscal_year > 2100) throw new Error('Tahun anggaran harus antara 2000 dan 2100.')
+  const program_project_id = input.program_project_id === undefined
+    ? previous?.program_project_id ?? null
+    : input.program_project_id === null ? null : String(input.program_project_id).trim() || null
+  if (program_project_id && program_project_id.length > 120) throw new Error('ID proyek Tim Program maksimal 120 karakter.')
+  if (program_project_id && state.proposals.some(proposal =>
+    proposal.id !== editingId && proposal.program_project_id === program_project_id && Number(proposal.fiscal_year) === fiscal_year)) {
+    throw new Error('ID proyek Tim Program sudah digunakan pada tahun anggaran ini.')
+  }
   const id = previous?.id ?? Math.max(state.lastProposalId ?? 0, ...state.proposals.map(p => p.id)) + 1
-  const items = previous ? proposalBudgetItems(previous) : [{ id: 1, proposal_id: id, name: 'Anggaran Proposal', amount: String(ceiling) }]
+  const hasItemizedBudget = input.budget_items !== undefined
+  const items = hasItemizedBudget
+    ? normalizeBudgetItems(input.budget_items, id)
+    : previous ? proposalBudgetItems(previous) : [{ id: 1, proposal_id: id, name: 'Anggaran Proposal', amount: String(ceiling) }]
+  if (hasItemizedBudget && items.reduce((sum, item) => sum + BigInt(item.amount), 0n) !== BigInt(ceiling)) {
+    throw new Error('Total pagu harus sama dengan jumlah seluruh pos RAB.')
+  }
+  if (hasItemizedBudget && previous) validateBudgetItemChanges(state.transactions, id, items)
   const { realized, pending } = budgetSummary({ id, total_fund: ceiling }, state.transactions)
   if (ceiling < realized + pending) throw new Error('Pagu tidak boleh kurang dari realisasi dan pengajuan yang menunggu verifikasi.')
   const adjusted = previous && ceiling !== Number(previous.total_fund)
     ? resizeBudgetItems(items, state.transactions, ceiling)
     : items
-  const row = { organization_id: organizations[0].id, contract_number: 'DEMO/' + String(id).padStart(3, '0'), type: 'UNCLASSIFIED', ...previous, id, title, researcher_name, total_fund: String(ceiling), budget_items: adjusted }
+  const row = { organization_id: organizations[0].id, contract_number: 'DEMO/' + String(id).padStart(3, '0'), type: 'UNCLASSIFIED', ...previous, id, title, researcher_name, total_fund: String(ceiling), fiscal_year, program_project_id, budget_items: adjusted }
   return { ...state, lastProposalId: Math.max(state.lastProposalId ?? 0, id), proposals: previous ? state.proposals.map(p => p.id === id ? row : p) : [...state.proposals, row] }
+}
+function normalizeBudgetItems(items, proposalId) {
+  if (!Array.isArray(items) || !items.length) throw new Error('Tambahkan minimal satu pos RAB.')
+  const ids = new Set()
+  return items.map(item => {
+    const id = Number(item.id)
+    const name = String(item.name ?? '').trim()
+    const amountInput = String(item.amount ?? '').trim()
+    const amount = Number(amountInput)
+    if (!Number.isSafeInteger(id) || id <= 0 || ids.has(id)) throw new Error('Setiap pos RAB harus memiliki ID unik yang valid.')
+    if (!name || name.length > 120) throw new Error('Nama pos RAB wajib diisi (maksimal 120 karakter).')
+    if (!amountInput || !Number.isSafeInteger(amount) || amount < 0) throw new Error('Pagu setiap pos RAB harus berupa rupiah bulat nol atau lebih.')
+    ids.add(id)
+    return { id, proposal_id: proposalId, name, amount: String(amount) }
+  })
+}
+function validateBudgetItemChanges(transactions, proposalId, items) {
+  const itemIds = new Set(items.map(item => item.id))
+  const proposalTransactions = transactions.filter(transaction => transaction.proposal_id === proposalId && transaction.budget_item_id != null)
+  if (proposalTransactions.some(transaction => !itemIds.has(transaction.budget_item_id))) {
+    throw new Error('Pos RAB yang sudah dipakai transaksi tidak dapat dihapus.')
+  }
+  for (const item of items) {
+    const committed = proposalTransactions
+      .filter(transaction => transaction.budget_item_id === item.id && ['APPROVED', 'PENDING'].includes(transaction.status))
+      .reduce((sum, transaction) => sum + BigInt(transaction.amount), 0n)
+    if (BigInt(item.amount) < committed) throw new Error('Pagu pos RAB tidak boleh kurang dari realisasi dan pengajuan yang menunggu verifikasi.')
+  }
 }
 function resizeBudgetItems(items, transactions, ceiling) {
   const lines = items.map(item => {
@@ -78,7 +131,7 @@ function resizeBudgetItems(items, transactions, ceiling) {
   })
 }
 export function deleteProposal(state, id, role) {
-  if (role !== 'operator') throw new Error('Hanya operator yang dapat mengubah data periset.')
+  if (!canManageResearchData(role)) throw new Error('Peran ini tidak dapat mengubah data proposal.')
   if (state.transactions.some(t => t.proposal_id === id)) throw new Error('Data periset yang memiliki transaksi tidak dapat dihapus.')
   return { ...state, lastProposalId: Math.max(state.lastProposalId ?? 0, id), proposals: state.proposals.filter(p => p.id !== id) }
 }
@@ -98,7 +151,7 @@ export function available(item, transactions, editingId) {
   return Number(item.amount) - transactions.filter(t => !isDebit(t) && t.proposal_id === item.proposal_id && t.budget_item_id === item.id && t.id !== editingId && ['APPROVED', 'PENDING'].includes(t.status)).reduce((sum, t) => sum + Number(t.amount), 0)
 }
 export function saveTransaction(state, proposal, input, editingId, status, role = 'operator') {
-  if (role !== 'operator' || !['DRAFT', 'PENDING'].includes(status)) throw new Error('Operator hanya dapat menyimpan draf atau mengajukan transaksi.')
+  if (!canManageTransactions(role) || !['DRAFT', 'PENDING'].includes(status)) throw new Error('Peran ini hanya dapat menyimpan draf atau mengajukan transaksi.')
   proposal = state.proposals.find(p => p.id === proposal?.id)
   const previous = state.transactions.find(t => t.id === editingId)
   if (editingId && !['DRAFT', 'PENDING', 'REJECTED'].includes(previous?.status)) throw new Error('Transaksi tidak dapat diedit.')
@@ -130,12 +183,13 @@ export function canReviewTransaction(previousStatus, status) {
     || (previousStatus === 'APPROVED' && status === 'REJECTED')
 }
 export function reviewTransaction(state, id, status, note, role, now = new Date()) {
-  if (role !== 'ketua') throw new Error('Hanya Ketua Divisi yang dapat memverifikasi transaksi.')
+  if (!canReviewTransactions(role)) throw new Error('Peran ini tidak dapat memverifikasi transaksi.')
   const trx = state.transactions.find(row => row.id === id)
   if (!['APPROVED', 'REJECTED'].includes(status)) throw new Error('Keputusan verifikasi tidak valid.')
   if (!canReviewTransaction(trx?.status, status)) throw new Error('Hanya transaksi yang menunggu verifikasi yang dapat disetujui atau ditolak. Transaksi yang sudah disetujui hanya dapat ditolak.')
   const trimmedNote = note.trim()
   if (status === 'REJECTED' && !trimmedNote) throw new Error('Catatan penolakan wajib diisi.')
-  const review = { reviewer: 'Ketua Divisi Demo', timestamp: now.toISOString(), note: trimmedNote }
+  const reviewer = { ketua: 'Ketua Divisi Demo', finance: 'Tim Keuangan Demo', admin: 'Administrator Demo' }[role]
+  const review = { reviewer, timestamp: now.toISOString(), note: trimmedNote }
   return { ...state, transactions: state.transactions.map(row => row.id === id ? { ...row, status, review } : row) }
 }

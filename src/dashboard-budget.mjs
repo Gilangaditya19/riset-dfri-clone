@@ -18,6 +18,46 @@ export function dashboardBudget({ proposals, researchers, transactions }) {
   return { rows, totals, pendingSubmissions, researcherCount: researchers.length }
 }
 
+export function stateForOrganization(state, organizationId) {
+  if (!organizationId) return state
+  const proposals = state.proposals.filter(proposal => String(proposal.organization_id) === String(organizationId))
+  const proposalIds = new Set(proposals.map(proposal => proposal.id))
+  return {
+    ...state,
+    proposals,
+    researchers: state.researchers.filter(researcher => proposalIds.has(researcher.proposal_id)),
+    transactions: state.transactions.filter(transaction => transaction.proposal_id == null || proposalIds.has(transaction.proposal_id)),
+  }
+}
+
+const trendMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
+
+export function budgetTrendData({ proposals, transactions }, fiscalYear, period = 'monthly') {
+  const proposalIds = new Set(proposals.map(proposal => proposal.id))
+  const ceiling = proposals.reduce((total, proposal) => total + Number(proposal.total_fund), 0)
+  const realizedByMonth = Array(12).fill(0)
+
+  for (const transaction of transactions) {
+    if (transaction.status !== 'APPROVED' || isDebit(transaction) || !proposalIds.has(transaction.proposal_id)) continue
+    const [year, month] = String(transaction.transaction_date).slice(0, 7).split('-').map(Number)
+    if (year === Number(fiscalYear) && month >= 1 && month <= 12) realizedByMonth[month - 1] += Number(transaction.amount)
+  }
+
+  const periods = period === 'quarterly'
+    ? Array.from({ length: 4 }, (_, index) => ({ label: 'Triwulan ' + (index + 1), from: index * 3, to: index * 3 + 3 }))
+    : period === 'annual'
+      ? [{ label: 'TA ' + fiscalYear, from: 0, to: 12 }]
+      : trendMonths.map((label, index) => ({ label, from: index, to: index + 1 }))
+
+  let cumulativeRealized = 0
+  const points = periods.map(({ label, from, to }) => {
+    for (let month = from; month < to; month++) cumulativeRealized += realizedByMonth[month]
+    return { label, realized: cumulativeRealized, remaining: ceiling - cumulativeRealized }
+  })
+
+  return { ceiling, points }
+}
+
 export function researcherBudgetRows({ proposals, researchers, transactions }) {
   const proposalsById = new Map(proposals.map(proposal => [proposal.id, proposal]))
   const researcherNames = researcherNamesById(researchers)

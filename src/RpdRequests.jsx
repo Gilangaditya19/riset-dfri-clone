@@ -1,0 +1,859 @@
+import React, { useEffect, useRef, useState } from 'react'
+import toast from 'react-hot-toast'
+import ExcelJS from 'exceljs'
+import { Download, FileSpreadsheet, Plus, Printer, Save, Send, Trash2, Upload } from 'lucide-react'
+import { rupiah } from './demo.mjs'
+import {
+  createRpdId, normalizeRpdItems, rpdExportRows, rpdItemsTotal, rpdHpsItemAmounts,
+  RPD_HPS_ORIGINS, RPD_RECEIVING_LOCATIONS,
+} from './rpd.mjs'
+import { parseRpdImportRows, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
+
+const statusLabels = { DRAFT: 'Draf', PENDING: 'Menunggu Verifikasi', APPROVED: 'Disetujui', REJECTED: 'Perlu Perbaikan' }
+const rpdExportColumns = [
+  { header: 'No', width: 6 },
+  { header: 'Nama Barang', width: 20 },
+  { header: 'Gambar Barang', width: 20 },
+  { header: 'Spesifikasi Teknis', width: 28 },
+  { header: 'Merek dan Tipe', width: 16 },
+  { header: 'Justifikasi/Urgensi Kebutuhan', width: 25 },
+  { header: 'Jumlah', width: 9 },
+  { header: 'Satuan', width: 9 },
+  { header: 'Perkiraan Harga Satuan [Rp]', width: 15 },
+  { header: 'Perkiraan Harga Total', width: 15 },
+  { header: 'Lokasi Penerimaan Barang', width: 27 },
+  { header: 'Link Referensi Barang', width: 30 },
+]
+const rpdExportTotalWidth = rpdExportColumns.reduce((total, column) => total + column.width, 0)
+
+async function rasterizeImage(url, maxWidth, maxHeight) {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error('Gambar tidak dapat dimuat (HTTP ' + response.status + ').')
+  const objectUrl = URL.createObjectURL(await response.blob())
+  try {
+    const image = await new Promise((resolve, reject) => {
+      const element = new Image()
+      element.onload = () => resolve(element)
+      element.onerror = () => reject(new Error('Format gambar tidak dapat dibaca.'))
+      element.src = objectUrl
+    })
+    const scale = Math.min(1, maxWidth / image.naturalWidth, maxHeight / image.naturalHeight)
+    const width = Math.max(1, Math.round(image.naturalWidth * scale))
+    const height = Math.max(1, Math.round(image.naturalHeight * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Browser tidak dapat memproses gambar.')
+    context.drawImage(image, 0, 0, width, height)
+    return { dataUrl: canvas.toDataURL('image/png'), width, height }
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
+}
+
+async function excelImageToFile(workbook, imageRef) {
+  const image = workbook.getImage(Number(imageRef.imageId))
+  if (!image?.buffer) throw new Error('Data gambar tertanam di Excel tidak dapat dibaca.')
+  const extension = String(image.extension ?? '').toLowerCase()
+  const mimeType = extension === 'jpg' || extension === 'jpeg' ? 'image/jpeg'
+    : extension === 'png' ? 'image/png'
+      : extension === 'gif' ? 'image/gif'
+        : extension === 'webp' ? 'image/webp' : 'application/octet-stream'
+  const sourceUrl = URL.createObjectURL(new Blob([image.buffer], { type: mimeType }))
+  try {
+    const { dataUrl } = await rasterizeImage(sourceUrl, 1200, 1200)
+    const binary = atob(dataUrl.slice(dataUrl.indexOf(',') + 1))
+    const bytes = new Uint8Array(binary.length)
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+    const file = new File([bytes], 'RPD-' + createRpdId() + '.png', { type: 'image/png' })
+    if (file.size > 5 * 1024 * 1024) throw new Error('Gambar hasil impor melebihi batas 5 MB.')
+    return file
+  } finally {
+    URL.revokeObjectURL(sourceUrl)
+  }
+}
+
+function Field({ label, children }) {
+  return <label className="field"><span>{label}</span>{children}</label>
+}
+
+function createItem(item = {}) {
+  return {
+    item_id: item.item_id ?? createRpdId(),
+    item_name: item.item_name ?? '',
+    image_path: item.image_path ?? null,
+    technical_specification: item.technical_specification ?? '',
+    brand_type: item.brand_type ?? '',
+    justification: item.justification ?? '',
+    quantity: String(item.quantity ?? '1'),
+    unit: item.unit ?? '',
+    estimated_unit_price: String(item.estimated_unit_price ?? ''),
+    origin: item.origin ?? '',
+    receiving_location: item.receiving_location ?? '',
+    reference_url: item.reference_url ?? '',
+    file: null,
+  }
+}
+
+function RpdImage({ api, path }) {
+  const [result, setResult] = useState(null)
+  useEffect(() => {
+    let active = true
+    if (path) api.getRpdImageUrl(path).then(value => {
+      if (active) setResult({ path, url: value })
+    }).catch(err => {
+      if (active) setResult({ path, error: err.message })
+    })
+    return () => { active = false }
+  }, [api, path])
+  if (!path) return '—'
+  if (result?.path !== path) return <span>Memuat gambar…</span>
+  if (result.error) return <span className="error" role="alert">{result.error}</span>
+  return <a href={result.url} target="_blank" rel="noreferrer"><img className="rpd-item-image" src={result.url} alt="Gambar barang RPD" /></a>
+}
+
+function RpdItemTable({ items, api }) {
+  return <div className="table-scroll rpd-items-scroll"><table className="rpd-items-table">
+    <thead><tr>{['No', 'Nama Barang', 'Gambar Barang', 'Spesifikasi Teknis', 'Merek dan Tipe', 'Justifikasi/Urgensi Kebutuhan', 'Jumlah', 'Satuan', 'Perkiraan Harga Satuan (Rp)', 'Perkiraan Harga Total', 'Lokasi Penerimaan Barang', 'Link Referensi Barang'].map(label => <th key={label}>{label}</th>)}</tr></thead>
+    <tbody>{items.map((item, index) => <tr key={item.item_id}>
+      <td>{index + 1}</td><td>{item.item_name}{item.origin && <small>{RPD_HPS_ORIGINS[item.origin]?.label ?? 'Asal belum ditentukan'}</small>}</td><td><RpdImage api={api} path={item.image_path} /></td>
+      <td>{item.technical_specification}</td><td>{item.brand_type}</td><td>{item.justification}</td>
+      <td>{item.quantity}</td><td>{item.unit}</td><td>{rupiah(item.estimated_unit_price)}</td>
+      <td>{rupiah(Math.round(Number(item.quantity) * Number(item.estimated_unit_price)))}</td>
+      <td>{item.receiving_location}</td><td>{item.reference_url ? <a href={item.reference_url} target="_blank" rel="noreferrer">Buka referensi</a> : '—'}</td>
+    </tr>)}</tbody>
+    <tfoot><tr><td colSpan={8}></td><th scope="row">Total</th><td>{rupiah(rpdItemsTotal(items))}</td><td colSpan={2}></td></tr></tfoot>
+  </table></div>
+}
+
+function RpdRequestCard({ request, researcher, proposal, centerName, api, state, write, saving, researcherView, reviewerView, pdfSelected, onPdfSelectionChange, onEdit, onDelete }) {
+  const [note, setNote] = useState('')
+  const [pending, setPending] = useState(false)
+  async function review(status) {
+    if (pending || saving) return
+    setPending(true)
+    try {
+      await write(client => client.reviewRpdRequest(state, request.id, status, note))
+      toast.success(status === 'APPROVED' ? 'Ajuan RPD disetujui.' : 'Ajuan RPD dikembalikan untuk perbaikan.')
+      setNote('')
+    } catch (err) {
+      toast.error(err.message)
+    } finally {
+      setPending(false)
+    }
+  }
+  return <section className="card rpd-request-card">
+    <label className="rpd-pdf-select">
+      <input type="checkbox" checked={pdfSelected} onChange={event => onPdfSelectionChange(request.id, event.target.checked)} />
+      Pilih untuk ekspor PDF/HPS
+    </label>
+    <div className="rpd-request-heading">
+      <div>
+        <h2>{researcher?.name ?? 'Periset'} · {proposal?.title ?? 'Proposal'}</h2>
+        <p><span className={'status ' + request.status.toLowerCase()}>{statusLabels[request.status]}</span>
+          {' · Diperbarui '}{new Date(request.updated_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+        {request.reviewer_note && <p className="rpd-review-note">Catatan verifikasi: {request.reviewer_note}</p>}
+      </div>
+      {(researcherView || reviewerView) && <div className="actions">
+        <button type="button" className="button" onClick={() => onEdit(request)} disabled={saving}>Edit Ajuan</button>
+        {researcherView && request.created_by === state.auth.user.id && request.status === 'DRAFT' &&
+          <button type="button" className="button danger-text" onClick={() => onDelete(request)} disabled={saving}><Trash2 size={15} /> Hapus Draf</button>}
+      </div>}
+    </div>
+    <dl className="rpd-header-data">
+      <div><dt>Pusat Riset</dt><dd>{centerName || '—'}</dd></div>
+      <div><dt>Nomor Urut Proposal</dt><dd>{proposal?.contract_number || '—'}</dd></div>
+      <div><dt>Nama Ketua Tim Periset</dt><dd>{researcher?.name || proposal?.researcher_name || '—'}</dd></div>
+      <div><dt>Kontak</dt><dd>{researcher?.phone || 'Belum diisi'}</dd></div>
+    </dl>
+    <RpdItemTable items={request.items} api={api} />
+    {!researcherView && request.status === 'PENDING' && <div className="rpd-review-controls">
+      <Field label="Catatan verifikasi (wajib jika dikembalikan)"><textarea value={note} onChange={event => setNote(event.target.value)} maxLength={2000} /></Field>
+      <div className="actions">
+        <button type="button" className="button danger-text" onClick={() => review('REJECTED')} disabled={saving || pending || !note.trim()}>Kembalikan untuk Perbaikan</button>
+        <button type="button" className="button primary" onClick={() => review('APPROVED')} disabled={saving || pending}>Setujui Ajuan</button>
+      </div>
+    </div>}
+  </section>
+}
+
+export default function RpdRequests({ state, api, write, saving }) {
+  const researcherView = state.role === 'researcher'
+  const reviewerView = ['operator', 'admin'].includes(state.role)
+  const ownResearcher = state.researchers.find(row => row.profile_id === state.auth.user.id)
+  const proposal = ownResearcher && state.proposals.find(row => row.id === ownResearcher.proposal_id)
+  const centerName = ownResearcher && state.centers.find(row => row.id === ownResearcher.pusat_riset_id)?.name
+  const [editingId, setEditingId] = useState(null)
+  const [selectedResearcherId, setSelectedResearcherId] = useState('')
+  const [filterResearcherId, setFilterResearcherId] = useState('')
+  const [researcherSearch, setResearcherSearch] = useState('')
+  const [selectedPdfRequestIds, setSelectedPdfRequestIds] = useState([])
+  const [items, setItems] = useState([createItem()])
+  const [receivingLocation, setReceivingLocation] = useState('')
+  const [contact, setContact] = useState(ownResearcher?.phone ?? '')
+  const [contactSaving, setContactSaving] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [exportingHps, setExportingHps] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [error, setError] = useState('')
+  const rpdImportInput = useRef(null)
+  const editing = state.rpdRequests.find(request => request.id === editingId)
+  const searchQuery = researcherSearch.trim().toLocaleLowerCase('id-ID')
+  const filterResearchers = state.researchers.filter(researcher => {
+    if (String(researcher.id) === filterResearcherId) return true
+    if (!searchQuery) return true
+    const linkedProposal = state.proposals.find(row => row.id === researcher.proposal_id)
+    const center = state.centers.find(row => row.id === researcher.pusat_riset_id)
+    return [researcher.name, researcher.phone, linkedProposal?.contract_number, linkedProposal?.title, center?.name]
+      .filter(Boolean).join(' ').toLocaleLowerCase('id-ID').includes(searchQuery)
+  }).sort((a, b) => a.name.localeCompare(b.name, 'id'))
+  const filteredResearcher = state.researchers.find(row => row.id === Number(filterResearcherId))
+  const requests = state.rpdRequests
+    .filter(request => !reviewerView || (filterResearcherId && request.researcher_id === Number(filterResearcherId)))
+    .sort((a, b) => b.id - a.id)
+  const requestDetails = requests.map(request => {
+    const researcher = state.researchers.find(row => row.id === request.researcher_id)
+    const proposal = state.proposals.find(row => row.id === request.proposal_id)
+    const centerName = state.centers.find(row => row.id === researcher?.pusat_riset_id)?.name
+    return { request, researcher, proposal, centerName }
+  })
+  const printRequestDetails = requestDetails.filter(({ request }) => selectedPdfRequestIds.includes(request.id))
+  const allVisibleRequestsSelected = requests.length > 0 && requests.every(request => selectedPdfRequestIds.includes(request.id))
+  const selectedResearcher = reviewerView
+    ? state.researchers.find(row => row.id === Number(selectedResearcherId))
+    : ownResearcher
+  const editorProposal = selectedResearcher && state.proposals.find(row => row.id === selectedResearcher.proposal_id)
+  const editorCenter = selectedResearcher && state.centers.find(row => row.id === selectedResearcher.pusat_riset_id)?.name
+
+  function startEdit(request = null) {
+    setEditingId(request?.id ?? 'new')
+    setSelectedResearcherId(request ? String(request.researcher_id) : reviewerView ? filterResearcherId : '')
+    setItems(request?.items.map(createItem) ?? [createItem()])
+    setReceivingLocation(request?.items[0]?.receiving_location ?? '')
+    setError('')
+  }
+
+  function cancelEdit() {
+    setEditingId(null)
+    setSelectedResearcherId('')
+    setItems([createItem()])
+    setReceivingLocation('')
+    setError('')
+  }
+
+  function updateItem(itemId, patch) {
+    setItems(current => current.map(item => item.item_id === itemId ? { ...item, ...patch } : item))
+  }
+
+  function updatePdfRequestSelection(requestId, checked) {
+    setSelectedPdfRequestIds(current => checked
+      ? [...new Set([...current, requestId])]
+      : current.filter(id => id !== requestId))
+  }
+
+  function selectAllVisiblePdfRequests(checked) {
+    const visibleIds = requests.map(request => request.id)
+    setSelectedPdfRequestIds(current => checked
+      ? [...new Set([...current, ...visibleIds])]
+      : current.filter(id => !visibleIds.includes(id)))
+  }
+
+  async function exportExcel(isHps = false) {
+    const exportRequests = isHps ? printRequestDetails.map(({ request }) => request) : requests
+    if (!exportRequests.length || exporting || exportingHps) return
+    if (isHps) setExportingHps(true)
+    else setExporting(true)
+    try {
+      const exportRows = rpdExportRows(exportRequests, state.researchers, state.proposals, state.centers)
+      if (isHps) {
+        const missingOrigins = exportRows.filter(row => !Object.hasOwn(RPD_HPS_ORIGINS, row.origin))
+        if (missingOrigins.length) {
+          const names = [...new Set(missingOrigins.map(row => row.item_name))].slice(0, 4).join(', ')
+          throw new Error('Pilih asal barang di Edit Ajuan RPD untuk: ' + names + (missingOrigins.length > 4 ? ', dan barang lainnya.' : '.'))
+        }
+      }
+      const rowsByRequest = new Map()
+      exportRows.forEach(row => {
+        const rows = rowsByRequest.get(row.request_id) ?? []
+        rows.push(row)
+        rowsByRequest.set(row.request_id, rows)
+      })
+      const workbook = new ExcelJS.Workbook()
+      workbook.creator = 'DFRI'
+      const logo = await rasterizeImage('/kwitanku/brin_logo_official.svg', 600, 240)
+      const logoId = workbook.addImage({ base64: logo.dataUrl, extension: 'png' })
+      const border = { style: 'thin', color: { argb: 'FF222222' } }
+      const requestsWithRows = requestDetails.filter(({ request }) => rowsByRequest.has(request.id))
+      const columns = rpdExportColumns.map((column, index) =>
+        isHps && index === 8 ? { ...column, header: 'Harga Perkiraan Sendiri [Rp]' } : column)
+
+      for (const { request, researcher, proposal, centerName } of requestsWithRows) {
+        const worksheet = workbook.addWorksheet((isHps ? 'HPS RPD ' : 'RPD ') + request.id, {
+          views: [{ state: 'frozen', ySplit: 13 }],
+        })
+        worksheet.columns = columns.map(({ width }) => ({ width }))
+        worksheet.pageSetup = {
+          paperSize: 9,
+          orientation: 'landscape',
+          fitToPage: true,
+          fitToWidth: 1,
+          fitToHeight: 0,
+          margins: { left: 0.25, right: 0.25, top: 0.35, bottom: 0.35, header: 0.1, footer: 0.1 },
+        }
+        worksheet.mergeCells('D1:L1')
+        worksheet.mergeCells('D2:L2')
+        worksheet.mergeCells('D3:L3')
+        worksheet.mergeCells('D4:L4')
+        worksheet.mergeCells('D5:L5')
+        worksheet.getCell('D1').value = 'ORGANISASI RISET PENERBANGAN DAN ANTARIKSA'
+        worksheet.getCell('D2').value = 'Jalan Raya Jakarta-Bogor KM. 46, Cibinong, Jawa Barat 16911'
+        worksheet.getCell('D3').value = 'Telepon/WA: 081110684678  |  Surel: orpa@brin.go.id'
+        worksheet.getCell('D4').font = { name: 'Arial', size: 9, underline: true, color: { argb: 'FF0563C1' } }
+        worksheet.getCell('D4').value = { text: 'Laman: https://www.brin.go.id', hyperlink: 'https://www.brin.go.id' }
+        worksheet.addImage(logoId, { tl: { col: 0.15, row: 0.35 }, ext: { width: 180, height: 70 } })
+        worksheet.getCell('D1').font = { name: 'Arial', size: 13, bold: true }
+        for (let rowNumber = 1; rowNumber <= 5; rowNumber += 1) {
+          worksheet.getRow(rowNumber).height = rowNumber === 1 ? 24 : 17
+          worksheet.getCell('D' + rowNumber).alignment = { horizontal: 'center', vertical: 'middle' }
+        }
+        worksheet.getRow(6).height = 8
+        for (let column = 1; column <= 12; column += 1) {
+          worksheet.getCell(6, column).border = { bottom: { style: 'medium', color: { argb: 'FF222222' } } }
+        }
+
+        const metadata = [
+          ['Pusat Riset', centerName || '—'],
+          ['Nomor Urut Proposal', proposal?.contract_number || '—'],
+          ['Nama Ketua Tim Periset', researcher?.name || proposal?.researcher_name || '—'],
+          ['Kontak', researcher?.phone || 'Belum diisi'],
+        ]
+        metadata.forEach(([label, value], index) => {
+          const rowNumber = index + 8
+          worksheet.mergeCells('A' + rowNumber + ':B' + rowNumber)
+          worksheet.mergeCells('D' + rowNumber + ':L' + rowNumber)
+          worksheet.getCell('A' + rowNumber).value = label
+          worksheet.getCell('C' + rowNumber).value = ':'
+          worksheet.getCell('D' + rowNumber).value = value
+          worksheet.getRow(rowNumber).height = 18
+          worksheet.getCell('A' + rowNumber).font = { name: 'Arial', size: 9 }
+          worksheet.getCell('C' + rowNumber).font = { name: 'Arial', size: 9 }
+          worksheet.getCell('D' + rowNumber).font = { name: 'Arial', size: 9 }
+        })
+
+        const headerRowNumber = 13
+        const headerRow = worksheet.getRow(headerRowNumber)
+        columns.forEach(({ header }, index) => {
+          const cell = headerRow.getCell(index + 1)
+          cell.value = header
+          cell.font = { name: 'Arial', size: 8, bold: true }
+          cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+          cell.border = { top: border, right: border, bottom: border, left: border }
+        })
+        headerRow.height = 36
+
+        const rows = rowsByRequest.get(request.id)
+        const outputRows = rows.map(row => isHps ? { ...row, ...rpdHpsItemAmounts(row) } : row)
+        for (const itemRow of outputRows) {
+          const rowValues = [
+            itemRow.item_number,
+            itemRow.item_name,
+            '',
+            itemRow.technical_specification,
+            itemRow.brand_type,
+            itemRow.justification,
+            itemRow.quantity,
+            itemRow.unit,
+            isHps ? itemRow.hps_unit_price : itemRow.estimated_unit_price,
+            isHps ? itemRow.hps_total : itemRow.estimated_total,
+            itemRow.receiving_location,
+            itemRow.reference_url ? { text: itemRow.reference_url, hyperlink: itemRow.reference_url } : '—',
+          ]
+          const excelRow = worksheet.addRow(rowValues)
+          const rowNumber = excelRow.number
+          const lineCount = Math.max(
+            1,
+            ...[itemRow.item_name, itemRow.technical_specification, itemRow.brand_type, itemRow.justification,
+              itemRow.receiving_location, itemRow.reference_url].map((value, index) =>
+              String(value ?? '').split(/\r?\n/).reduce((total, line) =>
+                total + Math.max(1, Math.ceil(line.length / [20, 28, 16, 25, 27, 30][index])), 0)),
+          )
+          excelRow.height = Math.min(180, Math.max(92, lineCount * 12 + 12))
+          excelRow.eachCell({ includeEmpty: true }, cell => {
+            cell.font = { name: 'Arial', size: 8, color: cell.col === 12 && itemRow.reference_url ? { argb: 'FF0563C1' } : { argb: 'FF111111' } }
+            cell.alignment = { horizontal: [1, 7, 8, 9, 10].includes(cell.col) ? 'center' : 'left', vertical: 'middle', wrapText: true }
+            cell.border = { top: border, right: border, bottom: border, left: border }
+          })
+          excelRow.getCell(12).font = { name: 'Arial', size: 8, color: { argb: 'FF0563C1' }, underline: true }
+
+          if (itemRow.image_path) {
+            try {
+              const imageUrl = await api.getRpdImageUrl(itemRow.image_path)
+              const image = await rasterizeImage(imageUrl, 320, 240)
+              const imageId = workbook.addImage({ base64: image.dataUrl, extension: 'png' })
+              const scale = Math.min(1, 130 / image.width, 98 / image.height)
+              const width = image.width * scale
+              const height = image.height * scale
+              worksheet.addImage(imageId, {
+                tl: { col: 2 + (140 - width) / 140 / 2, row: rowNumber - 1 + (excelRow.height * 4 / 3 - height) / (excelRow.height * 4 / 3) / 2 },
+                ext: { width, height },
+              })
+            } catch (err) {
+              throw new Error('Gambar barang "' + itemRow.item_name + '" gagal dimuat: ' + err.message)
+            }
+          }
+        }
+        const total = Math.round(outputRows.reduce((sum, row) =>
+          sum + (isHps ? row.hps_total : row.estimated_total), 0) * 100) / 100
+        if (!Number.isFinite(total) || total > Number.MAX_SAFE_INTEGER) {
+          throw new Error((isHps ? 'Total HPS' : 'Total perkiraan harga RPD') + ' melebihi batas nilai yang didukung.')
+        }
+        const totalRow = worksheet.addRow(['', '', '', '', '', '', '', '', 'Total', total, '', ''])
+        totalRow.height = 22
+        for (const column of [9, 10]) {
+          const cell = totalRow.getCell(column)
+          cell.font = { name: 'Arial', size: 9, bold: true }
+          cell.alignment = { horizontal: column === 9 ? 'left' : 'right', vertical: 'middle' }
+          cell.border = { top: border, right: border, bottom: border, left: border }
+        }
+        worksheet.getColumn(9).numFmt = '#,##0.00'
+        worksheet.getColumn(10).numFmt = isHps ? '#,##0.00' : '#,##0'
+        worksheet.autoFilter = { from: 'A13', to: 'L13' }
+        worksheet.pageSetup.printArea = 'A1:L' + worksheet.lastRow.number
+      }
+
+      const buffer = await workbook.xlsx.writeBuffer()
+      const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = (isHps ? 'HPS_RPD_' : 'Form_RPD_') + new Date().toISOString().slice(0, 10) + '.xlsx'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      toast.success(isHps ? 'HPS RPD berhasil diekspor ke Excel.' : 'Data RPD berhasil diekspor ke Excel.')
+    } catch (err) {
+      toast.error((isHps ? 'Gagal mengekspor HPS: ' : 'Gagal mengekspor Excel: ') + err.message)
+    } finally {
+      if (isHps) setExportingHps(false)
+      else setExporting(false)
+    }
+  }
+
+  async function downloadImportTemplate() {
+    try {
+      const workbook = new ExcelJS.Workbook()
+      workbook.creator = 'DFRI'
+      const guide = workbook.addWorksheet('Petunjuk')
+      guide.columns = [{ width: 110 }]
+      guide.addRows([
+        ['Petunjuk Template Import RPD'],
+        ['Isi satu barang pada setiap baris di sheet Data Barang. Jangan mengubah judul kolom.'],
+        ['Kolom Nama Barang, Spesifikasi Teknis, Merek dan Tipe, Justifikasi, Jumlah, Satuan, Harga, dan Asal Barang wajib diisi.'],
+        ['Asal Barang pilih Dalam negeri / e-commerce atau Luar negeri untuk perhitungan HPS.'],
+        ['Gambar bersifat opsional. Sisipkan gambar ke kolom Gambar Barang pada baris barang yang sesuai.'],
+        ['Lokasi penerimaan dipilih satu kali pada form aplikasi sebelum impor, bukan di file Excel.'],
+        ['Gambar akan diproses menjadi PNG; ukuran hasil setiap gambar harus maksimal 5 MB.'],
+      ])
+      guide.getRow(1).font = { bold: true, size: 14 }
+      guide.getColumn(1).alignment = { wrapText: true, vertical: 'middle' }
+      guide.eachRow(row => { row.height = 30 })
+
+      const worksheet = workbook.addWorksheet('Data Barang', { views: [{ state: 'frozen', ySplit: 1 }] })
+      const widths = [6, 24, 20, 32, 20, 34, 12, 14, 22, 26, 34]
+      worksheet.columns = RPD_IMPORT_HEADERS.map((header, index) => ({ header, width: widths[index] }))
+      const border = { style: 'thin', color: { argb: 'FF9CA3AF' } }
+      worksheet.getRow(1).height = 36
+      worksheet.getRow(1).eachCell(cell => {
+        cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } }
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+        cell.border = { top: border, right: border, bottom: border, left: border }
+      })
+      worksheet.getColumn(9).numFmt = '#,##0'
+      for (let rowNumber = 2; rowNumber <= 101; rowNumber += 1) {
+        worksheet.getRow(rowNumber).height = 72
+        worksheet.getCell(rowNumber, 10).dataValidation = {
+          type: 'list',
+          allowBlank: true,
+          formulae: ['"Dalam negeri / e-commerce,Luar negeri"'],
+          showErrorMessage: true,
+          errorTitle: 'Asal barang tidak valid',
+          error: 'Pilih Dalam negeri / e-commerce atau Luar negeri.',
+        }
+      }
+
+      const buffer = await workbook.xlsx.writeBuffer()
+      const url = URL.createObjectURL(new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'Template_Import_RPD.xlsx'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (err) {
+      toast.error('Gagal mengunduh template import: ' + err.message)
+    }
+  }
+
+  function requestRpdImport() {
+    if (!receivingLocation) {
+      toast.error('Pilih lokasi penerimaan barang sebelum mengimpor Excel.')
+      return
+    }
+    const hasExistingData = items.some(item =>
+      item.file || item.image_path ||
+      [item.item_name, item.technical_specification, item.brand_type, item.justification,
+        item.unit, item.estimated_unit_price, item.reference_url].some(value => String(value ?? '').trim()))
+    if (hasExistingData && !window.confirm('Impor Excel akan mengganti seluruh daftar barang yang sedang diedit. Lanjutkan?')) return
+    rpdImportInput.current?.click()
+  }
+
+  async function importRpdExcel(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (importing || saving) {
+      event.target.value = ''
+      return
+    }
+    setImporting(true)
+    try {
+      const workbook = new ExcelJS.Workbook()
+      await workbook.xlsx.load(await file.arrayBuffer())
+      const worksheet = workbook.getWorksheet('Data Barang')
+      if (!worksheet) throw new Error('Sheet "Data Barang" tidak ditemukan. Gunakan Template Import RPD.')
+      const headers = Array.from({ length: worksheet.columnCount }, (_, index) => worksheet.getCell(1, index + 1).value)
+      const rows = Array.from({ length: Math.max(0, worksheet.rowCount - 1) }, (_, index) => {
+        const rowNumber = index + 2
+        return {
+          rowNumber,
+          values: Array.from({ length: worksheet.columnCount }, (__, columnIndex) =>
+            worksheet.getCell(rowNumber, columnIndex + 1).value),
+        }
+      })
+      const parsedItems = parseRpdImportRows(headers, rows, receivingLocation)
+      const itemIndexesByRow = new Map(parsedItems.map((item, index) => [item.source_row, index]))
+      const importedFiles = new Map()
+      for (const imageRef of worksheet.getImages()) {
+        const rowNumber = Math.floor(imageRef.range.tl.nativeRow) + 1
+        const columnNumber = Math.floor(imageRef.range.tl.nativeCol) + 1
+        if (columnNumber !== 3) {
+          throw new Error('Letakkan setiap gambar di kolom Gambar Barang pada sheet Data Barang.')
+        }
+        if (!itemIndexesByRow.has(rowNumber)) {
+          throw new Error('Gambar pada baris ' + rowNumber + ' tidak memiliki data barang yang dapat diimpor.')
+        }
+        if (importedFiles.has(rowNumber)) {
+          throw new Error('Ada lebih dari satu gambar pada baris ' + rowNumber + '. Gunakan maksimal satu gambar per barang.')
+        }
+        importedFiles.set(rowNumber, await excelImageToFile(workbook, imageRef))
+      }
+      setItems(parsedItems.map(item => {
+        const { source_row: sourceRow, ...values } = item
+        return { ...createItem(values), file: importedFiles.get(sourceRow) ?? null }
+      }))
+      const missingImages = parsedItems.length - importedFiles.size
+      toast.success(
+        parsedItems.length + ' barang berhasil diimpor; ' + importedFiles.size +
+        ' gambar tertanam ditemukan.' + (missingImages ? ' Gambar untuk ' + missingImages + ' barang dapat ditambahkan manual.' : ''),
+      )
+    } catch (err) {
+      toast.error('Gagal mengimpor Excel: ' + err.message)
+    } finally {
+      setImporting(false)
+      event.target.value = ''
+    }
+  }
+
+  async function updateContact(event) {
+    event.preventDefault()
+    if (contactSaving || saving) return
+    setContactSaving(true)
+    try {
+      await write(client => client.updateRpdContact(state, contact))
+      toast.success('Kontak periset disimpan.')
+    } catch (err) {
+      toast.error(err.message)
+    } finally {
+      setContactSaving(false)
+    }
+  }
+
+  async function submit(event, status) {
+    event.preventDefault()
+    if (saving || importing) return
+    setError('')
+    let normalized
+    try {
+      normalized = normalizeRpdItems(items, receivingLocation)
+    } catch (err) {
+      setError(err.message)
+      return
+    }
+    const uploaded = []
+    const oldPaths = (editing?.items ?? []).map(item => item.image_path).filter(Boolean)
+    const researcherId = reviewerView ? Number(selectedResearcherId) : ownResearcher.id
+    let savedItems = normalized
+    try {
+      await write(async client => {
+        savedItems = await Promise.all(normalized.map(async (item, index) => {
+          const file = items[index].file
+          const imagePath = file ? await client.uploadRpdImage(state, file, researcherId) : item.image_path
+          if (file) uploaded.push(imagePath)
+          return { ...item, image_path: imagePath }
+        }))
+        await client.saveRpdRequest(state, { items: savedItems, status, researcher_id: researcherId }, editingId === 'new' ? null : editingId)
+      })
+      const currentPaths = new Set(savedItems.map(item => item.image_path).filter(Boolean))
+      for (const path of oldPaths.filter(oldPath => !currentPaths.has(oldPath))) {
+        try {
+          await api.removeRpdImage(state, path)
+        } catch (err) {
+          toast.error('Ajuan tersimpan, tetapi gambar lama gagal dibersihkan: ' + err.message)
+        }
+      }
+      toast.success(status === 'DRAFT' ? 'Draf RPD disimpan.' : 'Ajuan RPD dikirim untuk verifikasi.')
+      cancelEdit()
+    } catch (err) {
+      for (const path of uploaded) {
+        try {
+          await api.removeRpdImage(state, path)
+        } catch (cleanupError) {
+          toast.error('Gagal membersihkan unggahan sementara: ' + cleanupError.message)
+        }
+      }
+      setError(err.message)
+      toast.error(err.message)
+    }
+  }
+
+  async function deleteDraft(request) {
+    if (!window.confirm('Hapus draf RPD ini?')) return
+    try {
+      await write(client => client.deleteRpdRequest(state, request.id))
+      const imagePaths = request.items.map(item => item.image_path).filter(Boolean)
+      for (const path of imagePaths) {
+        try {
+          await api.removeRpdImage(state, path)
+        } catch (err) {
+          toast.error('Draf dihapus, tetapi gambar gagal dibersihkan: ' + err.message)
+        }
+      }
+      toast.success('Draf RPD dihapus.')
+    } catch (err) {
+      toast.error(err.message)
+    }
+  }
+
+  if (researcherView && (!ownResearcher || !proposal)) return <>
+    <header className="page-heading"><div><h1>Data RPD Periset</h1><p>Akun periset belum ditautkan ke data periset dan proposal.</p></div></header>
+    <p className="error" role="alert">Hubungi operator/admin untuk menautkan akun periset ke data periset.</p>
+  </>
+
+  return <div className="rpd-page">
+    <header className="page-heading"><div><h1>Data RPD Periset</h1><p>Rencana Penarikan Dana · Kelola daftar barang dan pantau verifikasi ajuan.</p></div>
+      <div className="rpd-page-actions">
+        <button type="button" className="button" onClick={() => window.print()} disabled={!printRequestDetails.length}>
+          <Printer size={16} /> Ekspor PDF Terpilih ({printRequestDetails.length})
+        </button>
+        <button type="button" className="button" onClick={() => exportExcel()} disabled={!requests.length || exporting || exportingHps}>
+          <FileSpreadsheet size={16} /> {exporting ? 'Mengekspor…' : 'Ekspor Excel'}
+        </button>
+        <button type="button" className="button" onClick={() => exportExcel(true)} disabled={!printRequestDetails.length || exporting || exportingHps}>
+          <FileSpreadsheet size={16} /> {exportingHps ? 'Mengekspor HPS…' : 'Ekspor HPS Terpilih'}
+        </button>
+        {(researcherView || reviewerView) && !editingId &&
+          <button type="button" className="button primary" onClick={() => startEdit()} disabled={reviewerView && !filterResearcherId}>
+            <Plus size={16} /> Buat Ajuan RPD
+          </button>}
+      </div>
+    </header>
+    {reviewerView && <section className="card rpd-researcher-filter">
+      <Field label="Cari periset">
+        <input type="search" value={researcherSearch} placeholder="Nama, nomor proposal, atau pusat riset"
+          disabled={editingId !== null} onChange={event => setResearcherSearch(event.target.value)} />
+      </Field>
+      <Field label="Pilih periset">
+        <select value={filterResearcherId} disabled={editingId !== null} onChange={event => {
+          setFilterResearcherId(event.target.value)
+          setSelectedPdfRequestIds([])
+        }}>
+          <option value="">Pilih periset untuk melihat ajuan RPD</option>
+          {filterResearchers.map(row => {
+            const linkedProposal = state.proposals.find(item => item.id === row.proposal_id)
+            return <option key={row.id} value={row.id}>{row.name} — {linkedProposal?.contract_number ?? 'Proposal #' + row.proposal_id}</option>
+          })}
+          {filterResearchers.length === 0 && <option value="" disabled>Tidak ada periset yang cocok</option>}
+        </select>
+      </Field>
+    </section>}
+    {researcherView && <section className="card rpd-profile">
+        <div><h2>Data Proposal dan Periset</h2><dl className="rpd-header-data">
+          <div><dt>Pusat Riset</dt><dd>{centerName || '—'}</dd></div>
+          <div><dt>Nomor Urut Proposal</dt><dd>{proposal?.contract_number || '—'}</dd></div>
+          <div><dt>Nama Ketua Tim Periset</dt><dd>{ownResearcher.name}</dd></div>
+          <div><dt>Kontak</dt><dd>{contact || 'Belum diisi'}</dd></div>
+        </dl></div>
+        <form className="rpd-contact-form" onSubmit={updateContact}>
+          <Field label="Kontak periset"><input value={contact} onChange={event => setContact(event.target.value)} minLength="3" maxLength="40" required /></Field>
+          <button className="button" type="submit" disabled={saving || contactSaving}>{contactSaving ? 'Menyimpan…' : 'Simpan Kontak'}</button>
+        </form>
+      </section>}
+    {editingId !== null && <section className="card rpd-editor">
+        <h2>{editing ? 'Edit Ajuan RPD' : 'Buat Ajuan RPD'}</h2>
+        <p>Isi semua data barang. Perkiraan harga total dihitung otomatis dari jumlah × harga satuan.</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <form onSubmit={event => submit(event, 'PENDING')} aria-busy={saving || importing}>
+          <Field label="Lokasi Penerimaan Barang">
+            <select value={receivingLocation} required disabled={saving || importing} onChange={event => setReceivingLocation(event.target.value)}>
+              <option value="" disabled>Pilih lokasi penerimaan</option>
+              {RPD_RECEIVING_LOCATIONS.map(location => <option key={location} value={location}>{location}</option>)}
+            </select>
+          </Field>
+          <div className="actions">
+            <button type="button" className="button" onClick={downloadImportTemplate} disabled={saving || importing}>
+              <Download size={15} /> Unduh Template Import
+            </button>
+            <button type="button" className="button" onClick={requestRpdImport} disabled={saving || importing}>
+              <Upload size={15} /> {importing ? 'Mengimpor Excel…' : 'Import dari Excel'}
+            </button>
+            <input
+              ref={rpdImportInput}
+              type="file"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              hidden
+              onChange={importRpdExcel}
+            />
+          </div>
+          <p>Gambar ikut diimpor jika disisipkan pada kolom Gambar Barang di baris yang sama; gambar yang tidak tertanam bisa ditambahkan manual.</p>
+          {reviewerView && <>
+            <Field label="Periset">
+              <select value={selectedResearcherId} required disabled={saving || Boolean(editing)} onChange={event => {
+                setSelectedResearcherId(event.target.value)
+                setFilterResearcherId(event.target.value)
+                setSelectedPdfRequestIds([])
+              }}>
+                <option value="">Pilih periset</option>
+                {state.researchers.map(row => {
+                  const linkedProposal = state.proposals.find(item => item.id === row.proposal_id)
+                  return <option key={row.id} value={row.id}>{row.name} — {linkedProposal?.title ?? 'Proposal #' + row.proposal_id}</option>
+                })}
+              </select>
+            </Field>
+            {selectedResearcher && <dl className="rpd-header-data">
+              <div><dt>Pusat Riset</dt><dd>{editorCenter || '—'}</dd></div>
+              <div><dt>Nomor Urut Proposal</dt><dd>{editorProposal?.contract_number || '—'}</dd></div>
+              <div><dt>Nama Ketua Tim Periset</dt><dd>{selectedResearcher.name}</dd></div>
+              <div><dt>Kontak</dt><dd>{selectedResearcher.phone || 'Belum diisi'}</dd></div>
+            </dl>}
+          </>}
+          {items.map((item, index) => <section className="rpd-item-editor" key={item.item_id}>
+            <div className="card-title"><h3>Barang {index + 1}</h3>
+              <button type="button" className="button danger-text" disabled={items.length === 1 || saving || importing} onClick={() => setItems(current => current.filter(row => row.item_id !== item.item_id))}><Trash2 size={15} /> Hapus Barang</button>
+            </div>
+            <div className="rpd-form-grid">
+              <Field label="Nama Barang"><input value={item.item_name} maxLength="200" required onChange={event => updateItem(item.item_id, { item_name: event.target.value })} /></Field>
+              <Field label="Asal Barang untuk HPS">
+                <select value={item.origin} required disabled={saving || importing} onChange={event => updateItem(item.item_id, { origin: event.target.value })}>
+                  <option value="" disabled>Pilih asal barang</option>
+                  {Object.entries(RPD_HPS_ORIGINS).map(([origin, option]) =>
+                    <option key={origin} value={origin}>{option.label} (×{option.factor.toLocaleString('id-ID')})</option>)}
+                </select>
+                <small>Dipakai hanya pada ekspor HPS; harga pada RPD tidak berubah.</small>
+              </Field>
+              <Field label="Gambar Barang (JPG/PNG/WebP, maks. 5 MB)">
+                <input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving || importing} onChange={event => {
+                  const file = event.target.files?.[0]
+                  if (file && (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024)) {
+                    toast.error('Gambar harus JPG, PNG, atau WebP dan maksimal 5 MB.')
+                    event.target.value = ''
+                    return
+                  }
+                  updateItem(item.item_id, { file: file ?? null, image_path: file ? null : item.image_path })
+                }} />
+                {item.file && <small>Dipilih: {item.file.name}</small>}
+                {!item.file && item.image_path && <small>Gambar tersimpan tersedia.</small>}
+              </Field>
+              <Field label="Spesifikasi Teknis"><textarea value={item.technical_specification} maxLength="2000" required onChange={event => updateItem(item.item_id, { technical_specification: event.target.value })} /></Field>
+              <Field label="Merek dan Tipe"><input value={item.brand_type} maxLength="200" required onChange={event => updateItem(item.item_id, { brand_type: event.target.value })} /></Field>
+              <Field label="Justifikasi/Urgensi Kebutuhan"><textarea value={item.justification} maxLength="2000" required onChange={event => updateItem(item.item_id, { justification: event.target.value })} /></Field>
+              <div className="rpd-form-inline">
+                <Field label="Jumlah"><input type="number" min="0.001" step="any" value={item.quantity} required onChange={event => updateItem(item.item_id, { quantity: event.target.value })} /></Field>
+                <Field label="Satuan"><input value={item.unit} maxLength="40" required onChange={event => updateItem(item.item_id, { unit: event.target.value })} /></Field>
+                <Field label="Perkiraan Harga Satuan (Rp)"><input type="number" min="1" step="1" value={item.estimated_unit_price} required onChange={event => updateItem(item.item_id, { estimated_unit_price: event.target.value })} /></Field>
+                <Field label="Perkiraan Harga Total"><output>{rupiah(Math.round(Number(item.quantity) * Number(item.estimated_unit_price) || 0))}</output></Field>
+              </div>
+              <Field label="Link Referensi Barang (opsional)"><input type="url" maxLength="2000" value={item.reference_url} placeholder="https://" onChange={event => updateItem(item.item_id, { reference_url: event.target.value })} /></Field>
+            </div>
+          </section>)}
+          <div className="rpd-estimated-total"><strong>Total harga estimasi RPD</strong><output>{rupiah(rpdItemsTotal(items))}</output></div>
+          <button type="button" className="button" onClick={() => setItems(current => [...current, createItem()])} disabled={saving || importing}><Plus size={15} /> Tambah Barang</button>
+          <div className="form-actions">
+            <button type="button" className="button" onClick={cancelEdit} disabled={saving || importing}>Batal</button>
+            {(!editing || editing.status === 'DRAFT') && <button type="button" className="button" disabled={saving || importing} onClick={event => {
+              const form = event.currentTarget.closest('form')
+              if (!form.reportValidity()) return
+              void submit({ preventDefault() {} }, 'DRAFT')
+            }}><Save size={15} /> Simpan Draf</button>}
+            <button className="button primary" type="submit" disabled={saving || importing}><Send size={15} />{editing && editing.status !== 'DRAFT' ? 'Simpan Perubahan & Ajukan Ulang' : 'Ajukan untuk Verifikasi'}</button>
+          </div>
+        </form>
+      </section>}
+    <section className="rpd-print-area" aria-hidden="true">
+      {printRequestDetails.map(({ request, researcher, proposal, centerName }) => <article className="rpd-print-request" key={request.id}>
+        <header className="rpd-print-brand">
+          <img src="/kwitanku/brin_logo_official.svg" alt="Logo BRIN" />
+          <div>
+            <h1>ORGANISASI RISET PENERBANGAN DAN ANTARIKSA</h1>
+            <p>Jalan Raya Jakarta-Bogor KM. 46, Cibinong, Jawa Barat 16911</p>
+            <p>Telepon/WA: 081110684678 · Surel: orpa@brin.go.id</p>
+            <p>Laman: https://www.brin.go.id</p>
+          </div>
+        </header>
+        <dl className="rpd-print-meta">
+          <div><dt>Pusat Riset</dt><dd>{centerName || '—'}</dd></div>
+          <div><dt>Nomor Urut Proposal</dt><dd>{proposal?.contract_number || '—'}</dd></div>
+          <div><dt>Nama Ketua Tim Periset</dt><dd>{researcher?.name || proposal?.researcher_name || '—'}</dd></div>
+          <div><dt>Kontak</dt><dd>{researcher?.phone || 'Belum diisi'}</dd></div>
+        </dl>
+        <table className="rpd-print-table">
+          <colgroup>{rpdExportColumns.map(({ width, header }) => <col key={header} style={{ width: width / rpdExportTotalWidth * 100 + '%' }} />)}</colgroup>
+          <thead><tr>{rpdExportColumns.map(({ header }) => <th key={header}>{header}</th>)}</tr></thead>
+          <tbody>{request.items.map((item, index) => <tr key={item.item_id}>
+            <td>{index + 1}</td>
+            <td>{item.item_name}</td>
+            <td><RpdImage api={api} path={item.image_path} /></td>
+            <td>{item.technical_specification}</td>
+            <td>{item.brand_type}</td>
+            <td>{item.justification}</td>
+            <td>{item.quantity}</td>
+            <td>{item.unit}</td>
+            <td>{rupiah(item.estimated_unit_price)}</td>
+            <td>{rupiah(Math.round(Number(item.quantity) * Number(item.estimated_unit_price)))}</td>
+            <td>{item.receiving_location}</td>
+            <td>{item.reference_url ? <a href={item.reference_url}>{item.reference_url}</a> : '—'}</td>
+          </tr>)}          </tbody><tfoot><tr>
+            <td colSpan={8}></td><th scope="row">Total</th><td>{rupiah(rpdItemsTotal(request.items))}</td><td colSpan={2}></td>
+          </tr></tfoot>
+        </table>
+      </article>)}
+    </section>
+    <section className="rpd-request-list">
+      <div className="rpd-request-list-heading">
+        <h2>{reviewerView ? filteredResearcher ? 'Ajuan RPD — ' + filteredResearcher.name : 'Ajuan RPD Periset' : 'Riwayat Ajuan RPD'}</h2>
+        {requestDetails.length > 0 && <label className="rpd-pdf-select">
+          <input type="checkbox" checked={allVisibleRequestsSelected} onChange={event => selectAllVisiblePdfRequests(event.target.checked)} />
+          Pilih semua yang tampil
+        </label>}
+      </div>
+      {reviewerView && !filterResearcherId
+        ? <p className="card empty">Cari lalu pilih periset untuk melihat ajuan RPD-nya.</p>
+        : requestDetails.length ? requestDetails.map(({ request, researcher, proposal, centerName }) =>
+        <RpdRequestCard key={request.id} request={request} researcher={researcher} proposal={proposal}
+          centerName={centerName} api={api} state={state} write={write} saving={saving} researcherView={researcherView}
+          reviewerView={reviewerView} pdfSelected={selectedPdfRequestIds.includes(request.id)}
+          onPdfSelectionChange={updatePdfRequestSelection} onEdit={startEdit} onDelete={deleteDraft} />)
+        : <p className="card empty">{reviewerView ? 'Periset ini belum memiliki ajuan RPD.' : 'Anda belum membuat ajuan RPD.'}</p>}
+    </section>
+  </div>
+}

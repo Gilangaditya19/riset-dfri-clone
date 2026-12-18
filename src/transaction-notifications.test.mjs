@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { canAccessRoute } from './demo.mjs'
-import { markNotificationsRead, readNotificationIds, selectNotificationSnapshot, transactionNotifications } from './transaction-notifications.mjs'
+import { markNotificationsRead, readNotificationIds, rpdNotifications, selectNotificationSnapshot, transactionNotifications } from './transaction-notifications.mjs'
 
 const pending = { id: 3, version: 1, status: 'PENDING', proposal_id: 1, created_by: 'operator', description: 'Pengajuan' }
 const approved = { ...pending, id: 1, status: 'APPROVED', review: { timestamp: '2026-12-12T01:00:00Z' } }
@@ -13,6 +13,23 @@ test('Ketua Divisi receives pending submissions with links to their verification
   assert.equal(notice.to, '/verifikasi/3')
   assert.equal(canAccessRoute('ketua', notice.to), true)
   assert.deepEqual(transactionNotifications([approved, rejected], 'ketua', 'ketua'), [])
+})
+
+test('Tim Keuangan and administrators receive pending submissions they can review', () => {
+  for (const role of ['finance', 'admin']) {
+    const [notice] = transactionNotifications([pending], role, role)
+    assert.equal(notice.to, '/verifikasi/3')
+    assert.equal(canAccessRoute(role, notice.to), true)
+  }
+})
+
+test('reviewers do not get a review notice for their own submissions but still see their decisions', () => {
+  const ownPending = { ...pending, created_by: 'finance' }
+  const ownDecision = { ...approved, created_by: 'finance' }
+  const notices = transactionNotifications([ownPending, ownDecision], 'finance', 'finance')
+  assert.deepEqual(notices.map(({ title, to }) => [title, to]), [
+    ['Pengajuan disetujui', '/proposals/1/transactions/1'],
+  ])
 })
 
 test('a delayed dashboard snapshot does not remove a newer unread Realtime submission', async () => {
@@ -72,4 +89,23 @@ test('marking a notice read from a stale tab preserves IDs saved by another tab'
   const result = markNotificationsRead(secondTab, [{ id: 'second' }], storage, 'ketua')
   assert.deepEqual(result, new Set(['first', 'second']))
   assert.deepEqual(readNotificationIds(storage, 'ketua'), result)
+})
+
+test('operators and administrators receive pending RPD requests; researchers receive decisions', () => {
+  const pendingRpd = { id: 8, researcher_id: 2, proposal_id: 3, status: 'PENDING', created_by: 'researcher', version: 2, updated_at: '2026-12-17T10:00:00Z' }
+  const approvedRpd = { ...pendingRpd, status: 'APPROVED', reviewer_note: null, version: 3 }
+  const rejectedRpd = { ...pendingRpd, id: 9, status: 'REJECTED', reviewer_note: 'Lengkapi spesifikasi', version: 4 }
+  for (const role of ['operator', 'admin']) {
+    const [notice] = rpdNotifications([pendingRpd], role, role)
+    assert.equal(notice.title, 'Ajuan RPD menunggu verifikasi')
+    assert.equal(notice.to, '/rpd')
+  }
+  assert.deepEqual(rpdNotifications([pendingRpd], 'operator', 'researcher'), [])
+  const staffAuthoredApproved = { ...approvedRpd, created_by: 'operator' }
+  assert.deepEqual(rpdNotifications([pendingRpd, staffAuthoredApproved, rejectedRpd], 'researcher', 'researcher', 2).map(({ title, description }) =>
+    [title, description]), [
+    ['Ajuan RPD ditolak', 'Lengkapi spesifikasi'],
+    ['Ajuan RPD disetujui', 'Ajuan RPD untuk proposal #3'],
+  ])
+  assert.deepEqual(rpdNotifications([staffAuthoredApproved], 'researcher', 'researcher', 99), [])
 })

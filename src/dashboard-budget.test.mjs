@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows, researcherBudgetRows } from './dashboard-budget.mjs'
+import { budgetPercent, budgetProposalOptions, budgetTrendData, dashboardBudget, filterBudgetRows, researcherBudgetRows, stateForOrganization } from './dashboard-budget.mjs'
 
 const proposals = [
   { id: 1, researcher_name: 'Ratna Sari', title: 'Propulsi Mikro', total_fund: '1000' },
@@ -24,6 +24,63 @@ test('dashboard distinguishes realized spending, available funds, and pending su
   assert.equal(rows[0].remaining, 700)
   assert.equal(budgetPercent(227, 1000), '22,7%')
   assert.equal(budgetPercent(0, 0), '0%')
+})
+
+test('organization filter scopes proposal budgets while retaining general-cash transactions', () => {
+  const state = {
+    proposals: [
+      { id: 1, organization_id: 1, researcher_name: 'Ratna Sari', title: 'Propulsi Mikro', total_fund: '1000' },
+      { id: 2, organization_id: 2, researcher_name: 'Hendra Wijaya', title: 'Sensor Inersia', total_fund: '2000' },
+    ],
+    researchers: [
+      { id: 10, name: 'Ratna Sari', proposal_id: 1, pagu: '500' },
+      { id: 20, name: 'Hendra Wijaya', proposal_id: 2, pagu: '1100' },
+    ],
+    transactions: [
+      { id: 1, proposal_id: 1, amount: '300', status: 'APPROVED' },
+      { id: 2, proposal_id: 2, amount: '250', status: 'APPROVED' },
+      { id: 3, proposal_id: null, amount: '500', status: 'APPROVED', transaction_kind: 'DEBET' },
+    ],
+  }
+  const filtered = stateForOrganization(state, '1')
+  assert.deepEqual(filtered.proposals.map(proposal => proposal.id), [1])
+  assert.deepEqual(filtered.researchers.map(researcher => researcher.id), [10])
+  assert.deepEqual(filtered.transactions.map(transaction => transaction.id), [1, 3])
+  assert.deepEqual(dashboardBudget(filtered).totals, { ceiling: 1000, realized: 300, remaining: 700, pending: 0 })
+  assert.equal(stateForOrganization(state, '').proposals.length, 2)
+})
+
+test('budget trend aggregates approved Kredit cumulatively by month, quarter, and year', () => {
+  const state = {
+    proposals: [{ id: 1, total_fund: '1000' }, { id: 2, total_fund: '500' }],
+    transactions: [
+      { proposal_id: 1, transaction_date: '2026-01-10', status: 'APPROVED', amount: '100' },
+      { proposal_id: 1, transaction_date: '2026-03-10', status: 'APPROVED', amount: '200' },
+      { proposal_id: 2, transaction_date: '2026-04-10', status: 'APPROVED', amount: '50' },
+      { proposal_id: 1, transaction_date: '2026-04-12', status: 'PENDING', amount: '400' },
+      { proposal_id: 1, transaction_date: '2026-05-12', status: 'APPROVED', amount: '300', transaction_kind: 'DEBET' },
+      { proposal_id: 1, transaction_date: '2025-12-31', status: 'APPROVED', amount: '250' },
+      { proposal_id: 99, transaction_date: '2026-06-01', status: 'APPROVED', amount: '500' },
+    ],
+  }
+
+  const monthly = budgetTrendData(state, 2026)
+  assert.equal(monthly.ceiling, 1500)
+  assert.deepEqual(monthly.points.slice(0, 4), [
+    { label: 'Jan', realized: 100, remaining: 1400 },
+    { label: 'Feb', realized: 100, remaining: 1400 },
+    { label: 'Mar', realized: 300, remaining: 1200 },
+    { label: 'Apr', realized: 350, remaining: 1150 },
+  ])
+  assert.deepEqual(budgetTrendData(state, 2026, 'quarterly').points, [
+    { label: 'Triwulan 1', realized: 300, remaining: 1200 },
+    { label: 'Triwulan 2', realized: 350, remaining: 1150 },
+    { label: 'Triwulan 3', realized: 350, remaining: 1150 },
+    { label: 'Triwulan 4', realized: 350, remaining: 1150 },
+  ])
+  assert.deepEqual(budgetTrendData(state, 2026, 'annual').points, [
+    { label: 'TA 2026', realized: 350, remaining: 1150 },
+  ])
 })
 
 test('pending submissions include Debet without counting it toward proposal budgets', () => {
