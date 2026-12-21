@@ -291,3 +291,14 @@ test('skips rows with only vertical merge continuations but preserves shared fie
   assert.deepEqual(items.map(item => [item.source_row, item.item_name, item.technical_specification]),
     [[2, 'Kabel', '20 m'], [4, 'Steker', '20 m']])
 })
+
+test('stops at a total label but not at a brand named Total before the item name', () => {
+  const items = parseRpdImportRows(['No', 'Brand', 'Nama Barang', 'Qty'], [
+    { rowNumber: 2, values: [1, 'Merk A', 'Kabel', 1] },
+    { rowNumber: 3, values: [2, 'Total', 'Bor', 2] },
+    { rowNumber: 4, values: [3, 'Merk B', 'Steker', 3] },
+    { rowNumber: 5, values: ['Grand Total', '', '', 6] },
+    { rowNumber: 6, values: [4, 'Merk C', 'Tidak diimpor', 4] },
+  ])
+  assert.deepEqual(items.map(item => item.item_name), ['Kabel', 'Bor', 'Steker'])
+})
