@@ -1,4 +1,4 @@
-import { createRpdId, normalizeRpdItems } from './rpd.mjs'
+import { createRpdId, normalizeRpdItems, RPD_HPS_ORIGINS } from './rpd.mjs'
 
 export const RPD_IMPORT_HEADERS = [
   'No',
@@ -13,6 +13,27 @@ export const RPD_IMPORT_HEADERS = [
   'Asal Barang untuk HPS',
   'Link Referensi Barang',
 ]
+
+const fieldHeaders = {
+  number: ['No', 'Nomor'],
+  item_name: ['Nama Barang', 'Nama', 'Uraian', 'Uraian Barang', 'Item', 'Nama barang, spesifikasi teknis, merek & type'],
+  image: ['Gambar Barang', 'Gambar', 'Foto', 'Foto Barang'],
+  technical_specification: ['Spesifikasi Teknis', 'Spesifikasi', 'Spec'],
+  brand_type: ['Merek dan Tipe', 'Merk dan Tipe', 'Merek', 'Merk', 'Brand', 'Merek Tipe', 'Merk Tipe', 'Merek Type', 'Merk Type'],
+  justification: ['Justifikasi/Urgensi Kebutuhan', 'Justifikasi', 'Urgensi', 'Urgensi Kebutuhan', 'Alasan Kebutuhan'],
+  quantity: ['Jumlah', 'Volume', 'Qty', 'Kuantitas'],
+  unit: ['Satuan', 'Satuah', 'Unit'],
+  estimated_unit_price: ['Perkiraan Harga Satuan (Rp)', 'Perkiraan Harga Satuan', 'Harga Satuan (Rp)', 'Harga Satuan', 'Harga (Rp)', 'Harga'],
+  origin: ['Asal Barang untuk HPS', 'Asal Barang', 'Asal HPS', 'Asal', 'Origin'],
+  receiving_location: ['Lokasi Penerimaan Barang', 'Lokasi Penerimaan', 'Lokasi'],
+  reference_url: ['Link Referensi Barang', 'Link Referensi', 'Referensi Barang', 'Referensi', 'Link', 'URL'],
+}
+const fieldByHeader = new Map(Object.entries(fieldHeaders).flatMap(([field, labels]) =>
+  labels.map(label => [headerKey(label), field])))
+const totalHeaders = new Set(['Jumlah', 'Total', 'Grand Total', 'Total Harga', 'Total Harga (Rp)', 'Jumlah Harga'].map(headerKey))
+const summarySheets = new Set(['jumlah', 'rekap', 'ringkasan', 'summary'])
+const requiredFields = ['item_name', 'technical_specification', 'brand_type', 'justification',
+  'quantity', 'unit', 'estimated_unit_price', 'origin', 'receiving_location']
 
 function cellValue(value) {
   if (value == null) return ''
@@ -29,7 +50,55 @@ function referenceValue(value) {
 }
 
 function headerKey(value) {
-  return String(cellValue(value)).trim().toLocaleLowerCase('id-ID')
+  return String(cellValue(value)).toLocaleLowerCase('id-ID').replace(/[^\p{L}\p{N}]/gu, '')
+}
+
+function mapHeaders(headers) {
+  const columns = {}
+  headers.forEach((value, index) => {
+    const field = fieldByHeader.get(headerKey(value))
+    if (field && !Object.hasOwn(columns, field)) columns[field] = index
+  })
+  return columns
+}
+
+function hasItemHeaders(columns) {
+  return columns.item_name !== undefined &&
+    (columns.quantity !== undefined || columns.estimated_unit_price !== undefined)
+}
+
+function isTemplate(headers) {
+  const keys = new Set(headers.map(value => String(cellValue(value)).trim().toLocaleLowerCase('id-ID')))
+  return RPD_IMPORT_HEADERS.slice(1).every(header => keys.has(header.toLocaleLowerCase('id-ID')))
+}
+
+function worksheetValues(row, includeVerticalMerges = false) {
+  const values = []
+  row.eachCell(cell => {
+    if (!cell.isMerged || (cell.master.col === cell.col && (includeVerticalMerges || cell.master.row === cell.row))) {
+      values[cell.col - 1] = cell.value
+    }
+  })
+  return values
+}
+
+export function findRpdImportSheets(workbook) {
+  return workbook.worksheets.flatMap(worksheet => {
+    if (summarySheets.has(headerKey(worksheet.name))) return []
+    let best = null
+    for (let rowNumber = 1; rowNumber <= Math.min(30, worksheet.rowCount); rowNumber += 1) {
+      const headers = worksheetValues(worksheet.getRow(rowNumber))
+      const columns = mapHeaders(headers)
+      if (!hasItemHeaders(columns)) continue
+      const score = Object.keys(columns).length
+      if (!best || score > best.score) best = { worksheet, rowNumber, headers, columns, score }
+    }
+    return best ? [best] : []
+  })
+}
+
+export function preferredRpdImportSheet(sheets) {
+  return sheets.find(({ worksheet }) => worksheet.name === 'Data Barang') ?? (sheets.length === 1 ? sheets[0] : null)
 }
 
 function numericValue(value) {
@@ -53,40 +122,91 @@ function originValue(value) {
   return origin
 }
 
-export function parseRpdImportRows(headers, rows, receivingLocation) {
-  const headerIndexes = new Map(headers.map((header, index) => [headerKey(header), index]))
-  const requiredHeaders = RPD_IMPORT_HEADERS.filter(header => header !== 'No')
-  const missingHeaders = requiredHeaders.filter(header => !headerIndexes.has(headerKey(header)))
-  if (missingHeaders.length) {
-    throw new Error('Kolom template tidak lengkap: ' + missingHeaders.join(', ') + '.')
+function isNumberingGuide(values, columns) {
+  const entries = Object.entries(columns)
+    .filter(([field]) => field !== 'number')
+    .map(([, index]) => [index, String(cellValue(values[index])).trim()])
+    .filter(([, value]) => value)
+    .sort(([a], [b]) => a - b)
+  return entries.length >= 3 && entries.every(([column, value], index) => {
+    if (!/^[+-]?\d+$/.test(value)) return false
+    const number = Math.abs(Number(value))
+    if (index === 0) return number === 1 || number === 2
+    const [previousColumn, previousValue] = entries[index - 1]
+    const difference = number - Math.abs(Number(previousValue))
+    return difference > 0 && difference <= column - previousColumn
+  })
+}
+
+export function parseRpdImportRows(headers, rows, receivingLocation, strict = isTemplate(headers)) {
+  const columns = mapHeaders(headers)
+  if (!hasItemHeaders(columns)) {
+    throw new Error('Kolom template tidak lengkap: diperlukan Nama Barang serta Jumlah atau Harga Satuan.')
   }
 
-  const headerIndex = header => headerIndexes.get(headerKey(header))
   const parsedRows = []
   for (const { rowNumber, values } of rows) {
-    if (values.every(value => String(cellValue(value)).trim() === '')) continue
+    const read = field => values[columns[field]]
+    const text = field => String(cellValue(read(field))).trim()
+    const labelArea = text('item_name') ? values.slice(0, columns.item_name + 1) : values
+    if (labelArea.some(value => totalHeaders.has(headerKey(value)))) break
+    const quantity = numericValue(read('quantity'))
+    const price = numericValue(read('estimated_unit_price'))
+    const origin = originValue(read('origin'))
+    const reference = String(referenceValue(read('reference_url'))).trim()
+    if (Object.keys(columns).every(field => field === 'image' || field === 'number' || !text(field))) continue
+    if (isNumberingGuide(values, columns)) continue
+    if (!strict && !text('item_name') && !(quantity > 0 || price > 0)) continue
     const item = {
       item_id: createRpdId(),
-      item_name: String(cellValue(values[headerIndex('Nama Barang')])).trim(),
+      item_name: text('item_name'),
       image_path: null,
-      technical_specification: String(cellValue(values[headerIndex('Spesifikasi Teknis')])).trim(),
-      brand_type: String(cellValue(values[headerIndex('Merek dan Tipe')])).trim(),
-      justification: String(cellValue(values[headerIndex('Justifikasi/Urgensi Kebutuhan')])).trim(),
-      quantity: numericValue(values[headerIndex('Jumlah')]),
-      unit: String(cellValue(values[headerIndex('Satuan')])).trim(),
-      estimated_unit_price: numericValue(values[headerIndex('Perkiraan Harga Satuan (Rp)')]),
-      origin: originValue(values[headerIndex('Asal Barang untuk HPS')]),
-      receiving_location: receivingLocation,
-      reference_url: String(referenceValue(values[headerIndex('Link Referensi Barang')])).trim(),
+      technical_specification: text('technical_specification'),
+      brand_type: text('brand_type'),
+      justification: text('justification'),
+      quantity: strict || (Number.isFinite(quantity) && quantity > 0) ? quantity : '',
+      unit: text('unit'),
+      estimated_unit_price: strict || (Number.isFinite(price) && price > 0) ? price : '',
+      estimated_total: quantity > 0 && price > 0 ? Math.round(quantity * price) : '',
+      origin: strict || Object.hasOwn(RPD_HPS_ORIGINS, origin) ? origin : '',
+      receiving_location: receivingLocation || text('receiving_location'),
+      reference_url: strict || /^https?:\/\//i.test(reference) ? reference : '',
     }
     try {
-      parsedRows.push({ source_row: rowNumber, item: normalizeRpdItems([item], receivingLocation)[0] })
+      parsedRows.push({ source_row: rowNumber, item: strict ? normalizeRpdItems([item], receivingLocation)[0] : item })
     } catch (error) {
       throw new Error('Baris ' + rowNumber + ': ' + error.message)
     }
   }
   if (!parsedRows.length) throw new Error('Tidak ada baris barang yang dapat diimpor.')
 
-  const items = normalizeRpdItems(parsedRows.map(row => row.item), receivingLocation)
+  const items = parsedRows.map(row => row.item)
+  if (strict) normalizeRpdItems(items, receivingLocation)
   return items.map((item, index) => ({ ...item, source_row: parsedRows[index].source_row }))
+}
+
+export function readRpdImportSheet({ worksheet, rowNumber, headers, columns }, receivingLocation) {
+  const rows = []
+  worksheet.eachRow(row => {
+    if (row.number > rowNumber) rows.push({ rowNumber: row.number, values: worksheetValues(row, true) })
+  })
+  const items = parseRpdImportRows(headers, rows, receivingLocation, false)
+  const itemRows = new Set(items.map(item => item.source_row))
+  const images = new Map()
+  if (columns.image !== undefined) {
+    for (const image of worksheet.getImages()) {
+      const { nativeRow, nativeCol } = image.range.tl
+      const sourceRow = nativeRow + 1
+      if (nativeCol !== columns.image || !itemRows.has(sourceRow)) continue
+      if (images.has(sourceRow)) {
+        throw new Error('Ada lebih dari satu gambar pada baris ' + sourceRow + '. Gunakan maksimal satu gambar per barang.')
+      }
+      images.set(sourceRow, image)
+    }
+  }
+  const missingFields = requiredFields.filter(field => items.some(item => item[field] === ''))
+    .map(field => fieldHeaders[field][0])
+  const fractionalPrices = items.filter(item => item.estimated_unit_price !== '' &&
+    !Number.isInteger(item.estimated_unit_price)).length
+  return { items, images, missingFields, fractionalPrices }
 }

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import ExcelJS from 'exceljs'
 import { createRpdId, normalizeRpdItems, rpdExportRows, rpdItemsTotal, rpdHpsItemAmounts } from './rpd.mjs'
-import { parseRpdImportRows, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
+import { findRpdImportSheets, parseRpdImportRows, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
 
 const item = {
   item_id: 'item-1',
@@ -161,4 +162,114 @@ test('reports spreadsheet import errors with the row number and missing template
   }]
   assert.throws(() => parseRpdImportRows(RPD_IMPORT_HEADERS, invalidRows, 'Pusat Riset'), /Baris 7: Pilih asal barang/)
   assert.throws(() => parseRpdImportRows(['Nama Barang'], [], 'Pusat Riset'), /Kolom template tidak lengkap/)
+})
+
+function addRpdTestImage(workbook, sheet, col, row) {
+  const image = workbook.addImage({
+    extension: 'png',
+    base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC1sAAAAASUVORK5CYII=',
+  })
+  sheet.addImage(image, { tl: { col, row }, ext: { width: 1, height: 1 } })
+}
+
+async function reloadRpdWorkbook(workbook) {
+  return new ExcelJS.Workbook().xlsx.load(await workbook.xlsx.writeBuffer())
+}
+
+test('prefers the original Data Barang template and retains its item and photo handling', async () => {
+  const workbook = new ExcelJS.Workbook()
+  workbook.addWorksheet('Periset').addRow(['Item', 'Qty'])
+  const template = workbook.addWorksheet('Data Barang')
+  template.addRow(RPD_IMPORT_HEADERS)
+  template.addRow([1, 'Kabel', '', '40 PIN', 'Merek A', 'Uji', 2, 'meter', 'Rp 32.000', 'Dalam negeri', ''])
+  addRpdTestImage(workbook, template, 2, 1)
+  const sheet = preferredRpdImportSheet(findRpdImportSheets(await reloadRpdWorkbook(workbook)))
+  assert.equal(sheet.worksheet.name, 'Data Barang')
+  const { items, images, missingFields } = readRpdImportSheet(sheet, 'KST Jacob Salatun, Rumpin')
+  assert.equal(items.length, 1)
+  assert.equal(items[0].estimated_total, 64000)
+  assert.equal(items[0].origin, 'domestic')
+  assert.deepEqual([...images.keys()], [2])
+  assert.deepEqual(missingFields, [])
+  assert.deepEqual(readRpdImportSheet(sheet).missingFields, ['Lokasi Penerimaan Barang'])
+})
+
+test('discovers the four researcher layouts, imports selected rows, and skips the recap', async () => {
+  const workbook = new ExcelJS.Workbook()
+  const retno = workbook.addWorksheet('retno')
+  retno.getRow(7).values = [null, 'No', 'Nama Barang', 'Gambar Barang', 'Spesifikasi Teknis', 'Merek dan Tipe',
+    'Justifikasi/Urgensi Kebutuhan', 'Jumlah', 'Satuan', { richText: [{ text: 'Perkiraan Harga Satuan\n' }, { text: '(Rp)' }] },
+    'PPN 12%', 'Lokasi Penerimaan Barang', 'Link Referensi Barang', 'Dokumentasi']
+  retno.getRow(8).values = [null, 1, 'Kabel', null, '40 PIN', 'Merek A', 'Uji', 2, 'pak', 32000, 64000, 'Lab A',
+    { text: 'Toko', hyperlink: 'https://example.test/kabel' }]
+  retno.mergeCells('B9:G9')
+  retno.getCell('B9').value = 'TOTAL'
+  retno.getCell('K9').value = { formula: 'SUM(K8:K8)', result: 64000 }
+  retno.getRow(10).values = [null, 2, 'Tidak diimpor', null, null, null, null, 4]
+  addRpdTestImage(workbook, retno, 3, 7)
+  addRpdTestImage(workbook, retno, 13, 7)
+  addRpdTestImage(workbook, retno, 3, 0)
+
+  const ahmedi = workbook.addWorksheet('Ahmedi')
+  ahmedi.getRow(8).values = [null, 'No', 'Nama barang, spesifikasi teknis, merek & type', 'Justifikasi / urgensi kebutuhan',
+    'Volume', 'Harga satuan', 'Total', 'PPN (12%)', 'Link referensi barang', 'Dokumentasi']
+  ahmedi.getRow(9).values = [null, 1, 'Karet lembaran 5 mm', 'Uji', 8, 'Rp 3.125', 25000, 28000]
+  addRpdTestImage(workbook, ahmedi, 9, 8)
+
+  const heru = workbook.addWorksheet('Heru')
+  heru.getRow(3).values = ['Item', 'Qty']
+  heru.getRow(16).values = [null, 'No', 'Nama Barang', 'Gambar Barang', 'Spesifikasi Teknis', 'Merek dan Tipe',
+    'Justifikasi/Urgensi Kebutuhan ', 'Jumlah', 'Satuan', 'Perkiraan Harga Satuan (Rp)', 'PPN 11%',
+    'Total Harga (Rp)', 'Lokasi Penerimaan Barang', 'Link Referensi Barang', 'Dokumentasi']
+  heru.getRow(17).values = [null, 1, 'Obeng 1', null, 'Baja', null, 'Uji', 2, 'buah', { formula: '49000*1.2', result: 58800 },
+    0, 117600, 'Lab B', 'Penawaran']
+  heru.getRow(18).values = [null, null, 'Obeng 2', null, 'Baja', null, 'Uji', 1, 'buah', 64000.4, 0, 64000, 'Lab B']
+  heru.mergeCells('B17:B18')
+  heru.mergeCells('E17:E18')
+  heru.getCell('E17').value = 'Baja'
+  heru.getRow(19).values = [null, 'Total Harga', null, null, null, null, null, null, null, null, null, 181600]
+  addRpdTestImage(workbook, heru, 14, 16)
+
+  const idris = workbook.addWorksheet('idris')
+  idris.getRow(6).values = ['No', 'Nama Barang', 'Gambar Barang', 'Spesifikasi Teknis', 'Merek dan Tipe',
+    'Justifikasi/Urgensi\n Kebutuhan', 'Volume', 'Satuah', 'Harga Satuan', 'Total', 'PPN 12%',
+    'Lokasi Penerimaan\n Barang', 'Link Referensi Barang', 'Dokumentasi']
+  idris.getRow(7).values = [null, -1, -2, -3, -4, -5, -6, null, null, null, -9, -10, -11]
+  idris.getRow(8).values = [1, 'Baut', null, 'M10', 'Merek B', 'Uji', 4, 'pcs', 25000, 100000, null, 'Lab C', 'Penawaran Quotation']
+  idris.getCell('A10').value = 'Jumlah'
+  idris.getCell('J10').value = 100000
+  addRpdTestImage(workbook, idris, 13, 7)
+
+  const recap = workbook.addWorksheet('JUMLAH')
+  recap.getRow(2).values = [null, 'MEI']
+  recap.getRow(3).values = [null, 1, 'Retno', 64000]
+  recap.getRow(7).values = [null, null, 'JUMLAH', 445600]
+  recap.getRow(8).values = [null, 'Uraian', 'Jumlah']
+
+  const sheets = findRpdImportSheets(await reloadRpdWorkbook(workbook))
+  assert.deepEqual(sheets.map(({ worksheet, rowNumber }) => [worksheet.name, rowNumber]),
+    [['retno', 7], ['Ahmedi', 8], ['Heru', 16], ['idris', 6]])
+  assert.equal(preferredRpdImportSheet(sheets), null)
+  assert.equal(preferredRpdImportSheet([sheets[1]]), sheets[1])
+  const [a, b, c, d] = sheets.map(sheet => readRpdImportSheet(sheet))
+  assert.deepEqual(a.items.map(item => [item.source_row, item.receiving_location, item.reference_url]),
+    [[8, 'Lab A', 'https://example.test/kabel']])
+  assert.deepEqual([...a.images.keys()], [8])
+  assert.deepEqual(a.missingFields, ['Asal Barang untuk HPS'])
+  assert.deepEqual(b.items.map(item => [item.item_name, item.quantity, item.estimated_unit_price, item.unit]),
+    [['Karet lembaran 5 mm', 8, 3125, '']])
+  assert.deepEqual(b.missingFields, ['Spesifikasi Teknis', 'Merek dan Tipe', 'Satuan', 'Asal Barang untuk HPS', 'Lokasi Penerimaan Barang'])
+  assert.deepEqual(c.items.map(item => [item.source_row, item.technical_specification, item.estimated_unit_price, item.reference_url]),
+    [[17, 'Baja', 58800, ''], [18, 'Baja', 64000.4, '']])
+  assert.equal(c.fractionalPrices, 1)
+  assert.deepEqual(d.items.map(item => [item.source_row, item.unit, item.receiving_location, item.reference_url]),
+    [[8, 'pcs', 'Lab C', '']])
+  assert.deepEqual([b.images.size, c.images.size, d.images.size], [0, 0, 0])
+})
+
+test('imports a minimal header using quantity or price and leaves absent values blank', () => {
+  const [byQuantity] = parseRpdImportRows(['Uraian', 'Kuantitas'], [{ rowNumber: 2, values: ['Kabel', 3] }])
+  const [byPrice] = parseRpdImportRows(['ITEM', 'Harga'], [{ rowNumber: 2, values: ['Kabel', 25000] }])
+  assert.deepEqual([byQuantity.quantity, byQuantity.estimated_unit_price], [3, ''])
+  assert.deepEqual([byPrice.quantity, byPrice.estimated_unit_price], ['', 25000])
 })

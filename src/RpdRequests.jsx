@@ -7,7 +7,7 @@ import {
   createRpdId, normalizeRpdItems, rpdExportRows, rpdItemsTotal, rpdHpsItemAmounts,
   RPD_HPS_ORIGINS, RPD_RECEIVING_LOCATIONS,
 } from './rpd.mjs'
-import { parseRpdImportRows, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
+import { findRpdImportSheets, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
 
 const statusLabels = { DRAFT: 'Draf', PENDING: 'Menunggu Verifikasi', APPROVED: 'Disetujui', REJECTED: 'Perlu Perbaikan' }
 const rpdExportColumns = [
@@ -196,6 +196,7 @@ export default function RpdRequests({ state, api, write, saving }) {
   const [exporting, setExporting] = useState(false)
   const [exportingHps, setExportingHps] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [importChoice, setImportChoice] = useState(null)
   const [error, setError] = useState('')
   const rpdImportInput = useRef(null)
   const editing = state.rpdRequests.find(request => request.id === editingId)
@@ -230,7 +231,10 @@ export default function RpdRequests({ state, api, write, saving }) {
     setEditingId(request?.id ?? 'new')
     setSelectedResearcherId(request ? String(request.researcher_id) : reviewerView ? filterResearcherId : '')
     setItems(request?.items.map(createItem) ?? [createItem()])
-    setReceivingLocation(request?.items[0]?.receiving_location ?? '')
+    const location = request?.items[0]?.receiving_location
+    setReceivingLocation(RPD_RECEIVING_LOCATIONS.includes(location) &&
+      request.items.every(item => item.receiving_location === location) ? location : '')
+    setImportChoice(null)
     setError('')
   }
 
@@ -239,6 +243,7 @@ export default function RpdRequests({ state, api, write, saving }) {
     setSelectedResearcherId('')
     setItems([createItem()])
     setReceivingLocation('')
+    setImportChoice(null)
     setError('')
   }
 
@@ -497,10 +502,6 @@ export default function RpdRequests({ state, api, write, saving }) {
   }
 
   function requestRpdImport() {
-    if (!receivingLocation) {
-      toast.error('Pilih lokasi penerimaan barang sebelum mengimpor Excel.')
-      return
-    }
     const hasExistingData = items.some(item =>
       item.file || item.image_path ||
       [item.item_name, item.technical_specification, item.brand_type, item.justification,
@@ -517,51 +518,51 @@ export default function RpdRequests({ state, api, write, saving }) {
       return
     }
     setImporting(true)
+    setImportChoice(null)
     try {
       const workbook = new ExcelJS.Workbook()
       await workbook.xlsx.load(await file.arrayBuffer())
-      const worksheet = workbook.getWorksheet('Data Barang')
-      if (!worksheet) throw new Error('Sheet "Data Barang" tidak ditemukan. Gunakan Template Import RPD.')
-      const headers = Array.from({ length: worksheet.columnCount }, (_, index) => worksheet.getCell(1, index + 1).value)
-      const rows = Array.from({ length: Math.max(0, worksheet.rowCount - 1) }, (_, index) => {
-        const rowNumber = index + 2
-        return {
-          rowNumber,
-          values: Array.from({ length: worksheet.columnCount }, (__, columnIndex) =>
-            worksheet.getCell(rowNumber, columnIndex + 1).value),
-        }
-      })
-      const parsedItems = parseRpdImportRows(headers, rows, receivingLocation)
-      const itemIndexesByRow = new Map(parsedItems.map((item, index) => [item.source_row, index]))
-      const importedFiles = new Map()
-      for (const imageRef of worksheet.getImages()) {
-        const rowNumber = Math.floor(imageRef.range.tl.nativeRow) + 1
-        const columnNumber = Math.floor(imageRef.range.tl.nativeCol) + 1
-        if (columnNumber !== 3) {
-          throw new Error('Letakkan setiap gambar di kolom Gambar Barang pada sheet Data Barang.')
-        }
-        if (!itemIndexesByRow.has(rowNumber)) {
-          throw new Error('Gambar pada baris ' + rowNumber + ' tidak memiliki data barang yang dapat diimpor.')
-        }
-        if (importedFiles.has(rowNumber)) {
-          throw new Error('Ada lebih dari satu gambar pada baris ' + rowNumber + '. Gunakan maksimal satu gambar per barang.')
-        }
-        importedFiles.set(rowNumber, await excelImageToFile(workbook, imageRef))
-      }
-      setItems(parsedItems.map(item => {
-        const { source_row: sourceRow, ...values } = item
-        return { ...createItem(values), file: importedFiles.get(sourceRow) ?? null }
-      }))
-      const missingImages = parsedItems.length - importedFiles.size
-      toast.success(
-        parsedItems.length + ' barang berhasil diimpor; ' + importedFiles.size +
-        ' gambar tertanam ditemukan.' + (missingImages ? ' Gambar untuk ' + missingImages + ' barang dapat ditambahkan manual.' : ''),
-      )
+      const sheets = findRpdImportSheets(workbook)
+      if (!sheets.length) throw new Error('Tidak ada sheet dengan kolom nama barang serta jumlah atau harga satuan.')
+      const sheet = preferredRpdImportSheet(sheets)
+      if (sheet) await applyRpdImport(workbook, sheet)
+      else setImportChoice({ workbook, sheets, sheetId: '' })
     } catch (err) {
       toast.error('Gagal mengimpor Excel: ' + err.message)
     } finally {
       setImporting(false)
       event.target.value = ''
+    }
+  }
+
+  async function applyRpdImport(workbook, sheet) {
+    const { items: parsedItems, images, missingFields, fractionalPrices } = readRpdImportSheet(sheet, receivingLocation || undefined)
+    const importedFiles = new Map()
+    for (const [rowNumber, image] of images) {
+      importedFiles.set(rowNumber, await excelImageToFile(workbook, image))
+    }
+    setItems(parsedItems.map(({ source_row: sourceRow, ...values }) =>
+      ({ ...createItem(values), file: importedFiles.get(sourceRow) ?? null })))
+    toast.success(
+      'Sheet "' + sheet.worksheet.name + '": ' + parsedItems.length + ' barang dan ' + images.size + ' gambar berhasil diimpor.' +
+      (missingFields.length ? ' Lengkapi: ' + missingFields.join(', ') + '.' : '') +
+      (fractionalPrices ? ' Ubah ' + fractionalPrices + ' harga satuan ke rupiah bulat sebelum menyimpan.' : ''),
+    )
+  }
+
+  async function importSelectedRpdSheet() {
+    if (importing || saving || !importChoice) return
+    const { workbook, sheets, sheetId } = importChoice
+    const sheet = sheets.find(candidate => String(candidate.worksheet.id) === sheetId)
+    if (!sheet) return
+    setImporting(true)
+    try {
+      await applyRpdImport(workbook, sheet)
+      setImportChoice(null)
+    } catch (err) {
+      toast.error('Gagal mengimpor Excel: ' + err.message)
+    } finally {
+      setImporting(false)
     }
   }
 
@@ -585,7 +586,7 @@ export default function RpdRequests({ state, api, write, saving }) {
     setError('')
     let normalized
     try {
-      normalized = normalizeRpdItems(items, receivingLocation)
+      normalized = normalizeRpdItems(items, receivingLocation || undefined)
     } catch (err) {
       setError(err.message)
       return
@@ -704,9 +705,9 @@ export default function RpdRequests({ state, api, write, saving }) {
         <p>Isi semua data barang. Perkiraan harga total dihitung otomatis dari jumlah × harga satuan.</p>
         {error && <p className="error" role="alert">{error}</p>}
         <form onSubmit={event => submit(event, 'PENDING')} aria-busy={saving || importing}>
-          <Field label="Lokasi Penerimaan Barang">
-            <select value={receivingLocation} required disabled={saving || importing} onChange={event => setReceivingLocation(event.target.value)}>
-              <option value="" disabled>Pilih lokasi penerimaan</option>
+          <Field label="Lokasi Penerimaan Barang (semua barang)">
+            <select value={receivingLocation} disabled={saving || importing} onChange={event => setReceivingLocation(event.target.value)}>
+              <option value="">Isi lokasi per barang</option>
               {RPD_RECEIVING_LOCATIONS.map(location => <option key={location} value={location}>{location}</option>)}
             </select>
           </Field>
@@ -725,6 +726,23 @@ export default function RpdRequests({ state, api, write, saving }) {
               onChange={importRpdExcel}
             />
           </div>
+          {importChoice && <div className="actions">
+            <Field label="Pilih sheet Excel">
+              <select value={importChoice.sheetId} disabled={saving || importing} onChange={event => {
+                const sheetId = event.target.value
+                setImportChoice(current => ({ ...current, sheetId }))
+              }}>
+                <option value="">Pilih sheet</option>
+                {importChoice.sheets.map(({ worksheet }) =>
+                  <option key={worksheet.id} value={worksheet.id}>{worksheet.name}</option>)}
+              </select>
+            </Field>
+            <button type="button" className="button" disabled={saving || importing || !importChoice.sheetId} onClick={importSelectedRpdSheet}>
+              <Upload size={15} /> Impor Sheet
+            </button>
+            <button type="button" className="button" disabled={saving || importing} onClick={() => setImportChoice(null)}>Batal Impor</button>
+          </div>}
+          <p>Template bersifat opsional. Anda dapat memakai workbook sendiri dengan kolom nama barang serta jumlah atau harga satuan.</p>
           <p>Gambar ikut diimpor jika disisipkan pada kolom Gambar Barang di baris yang sama; gambar yang tidak tertanam bisa ditambahkan manual.</p>
           {reviewerView && <>
             <Field label="Periset">
@@ -777,6 +795,9 @@ export default function RpdRequests({ state, api, write, saving }) {
               <Field label="Spesifikasi Teknis"><textarea value={item.technical_specification} maxLength="2000" required onChange={event => updateItem(item.item_id, { technical_specification: event.target.value })} /></Field>
               <Field label="Merek dan Tipe"><input value={item.brand_type} maxLength="200" required onChange={event => updateItem(item.item_id, { brand_type: event.target.value })} /></Field>
               <Field label="Justifikasi/Urgensi Kebutuhan"><textarea value={item.justification} maxLength="2000" required onChange={event => updateItem(item.item_id, { justification: event.target.value })} /></Field>
+              {!receivingLocation && <Field label="Lokasi Penerimaan Barang">
+                <input value={item.receiving_location} maxLength="500" required onChange={event => updateItem(item.item_id, { receiving_location: event.target.value })} />
+              </Field>}
               <div className="rpd-form-inline">
                 <Field label="Jumlah"><input type="number" min="0.001" step="any" value={item.quantity} required onChange={event => updateItem(item.item_id, { quantity: event.target.value })} /></Field>
                 <Field label="Satuan"><input value={item.unit} maxLength="40" required onChange={event => updateItem(item.item_id, { unit: event.target.value })} /></Field>
