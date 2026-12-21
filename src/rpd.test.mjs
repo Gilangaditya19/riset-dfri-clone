@@ -273,3 +273,21 @@ test('imports a minimal header using quantity or price and leaves absent values 
   assert.deepEqual([byQuantity.quantity, byQuantity.estimated_unit_price], [3, ''])
   assert.deepEqual([byPrice.quantity, byPrice.estimated_unit_price], ['', 25000])
 })
+
+test('skips rows with only vertical merge continuations but preserves shared fields on real items', async () => {
+  const workbook = new ExcelJS.Workbook()
+  const worksheet = workbook.addWorksheet('Barang')
+  worksheet.addRows([
+    ['Nama Barang', 'Jumlah', 'Spesifikasi'],
+    ['Kabel', 2, '20 m'],
+    [],
+    ['Steker', 1],
+  ])
+  worksheet.mergeCells('A2:A3')
+  worksheet.mergeCells('B2:B3')
+  worksheet.mergeCells('C2:C4')
+  const [sheet] = findRpdImportSheets(await reloadRpdWorkbook(workbook))
+  const { items } = readRpdImportSheet(sheet)
+  assert.deepEqual(items.map(item => [item.source_row, item.item_name, item.technical_specification]),
+    [[2, 'Kabel', '20 m'], [4, 'Steker', '20 m']])
+})

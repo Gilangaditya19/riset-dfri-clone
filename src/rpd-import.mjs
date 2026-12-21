@@ -188,7 +188,8 @@ export function parseRpdImportRows(headers, rows, receivingLocation, strict = is
 export function readRpdImportSheet({ worksheet, rowNumber, headers, columns }, receivingLocation) {
   const rows = []
   worksheet.eachRow(row => {
-    if (row.number > rowNumber) rows.push({ rowNumber: row.number, values: worksheetValues(row, true) })
+    if (row.number <= rowNumber || !worksheetValues(row).some(value => String(cellValue(value)).trim())) return
+    rows.push({ rowNumber: row.number, values: worksheetValues(row, true) })
   })
   const items = parseRpdImportRows(headers, rows, receivingLocation, false)
   const itemRows = new Set(items.map(item => item.source_row))
