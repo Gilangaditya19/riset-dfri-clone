@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import ExcelJS from 'exceljs'
 import { createRpdId, normalizeRpdItems, rpdExportRows, rpdItemsTotal, rpdHpsItemAmounts } from './rpd.mjs'
 import { findRpdImportSheets, parseRpdImportRows, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
 import { excelImageToFile } from './rpd-image.mjs'
+
+test('allows saved RPD images from the Supabase Storage origin in the Vercel policy', () => {
+  const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'))
+  const policy = config.headers.find(rule => rule.source === '/(.*)').headers
+    .find(header => header.key === 'Content-Security-Policy').value
+  const imageSources = policy.split(';').map(directive => directive.trim().split(/\s+/))
+    .find(([name]) => name === 'img-src').slice(1)
+  assert.deepEqual(new Set(imageSources), new Set(["'self'", 'data:', 'blob:', 'https://nredddwhfeeqvjthjhrh.supabase.co']))
+})
 
 const item = {
   item_id: 'item-1',
