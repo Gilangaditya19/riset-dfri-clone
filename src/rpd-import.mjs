@@ -30,6 +30,7 @@ const fieldHeaders = {
 }
 const fieldByHeader = new Map(Object.entries(fieldHeaders).flatMap(([field, labels]) =>
   labels.map(label => [headerKey(label), field])))
+const genericPriceHeaders = new Set(['Harga', 'Harga (Rp)'].map(headerKey))
 const totalHeaders = new Set(['Jumlah', 'Total', 'Grand Total', 'Total Harga', 'Total Harga (Rp)', 'Jumlah Harga'].map(headerKey))
 const summarySheets = new Set(['jumlah', 'rekap', 'ringkasan', 'summary'])
 const requiredFields = ['item_name', 'technical_specification', 'brand_type', 'justification',
@@ -56,8 +57,12 @@ function headerKey(value) {
 function mapHeaders(headers) {
   const columns = {}
   headers.forEach((value, index) => {
-    const field = fieldByHeader.get(headerKey(value))
-    if (field && !Object.hasOwn(columns, field)) columns[field] = index
+    const key = headerKey(value)
+    const field = fieldByHeader.get(key)
+    if (!field) return
+    const previous = columns[field]
+    if (previous === undefined || (field === 'estimated_unit_price' &&
+      genericPriceHeaders.has(headerKey(headers[previous])) && !genericPriceHeaders.has(key))) columns[field] = index
   })
   return columns
 }

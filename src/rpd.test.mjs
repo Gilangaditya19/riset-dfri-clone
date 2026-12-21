@@ -302,3 +302,11 @@ test('stops at a total label but not at a brand named Total before the item name
   ])
   assert.deepEqual(items.map(item => item.item_name), ['Kabel', 'Bor', 'Steker'])
 })
+
+test('prefers explicit unit prices over generic Harga regardless of column order', () => {
+  const headers = ['Nama Barang', 'Harga', 'Harga Satuan (Rp)', 'Jumlah']
+  const values = ['Kabel', 60000, 20000, 3]
+  const [forward] = parseRpdImportRows(headers, [{ rowNumber: 2, values }])
+  const [reverse] = parseRpdImportRows([...headers].reverse(), [{ rowNumber: 2, values: [...values].reverse() }])
+  assert.deepEqual([forward.estimated_unit_price, reverse.estimated_unit_price], [20000, 20000])
+})
