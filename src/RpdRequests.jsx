@@ -4,7 +4,7 @@ import ExcelJS from 'exceljs'
 import { Download, FileSpreadsheet, Plus, Printer, Save, Send, Trash2, Upload } from 'lucide-react'
 import { rupiah } from './demo.mjs'
 import {
-  createRpdId, normalizeRpdItems, rpdExportRows, rpdItemsTotal, rpdHpsItemAmounts,
+  createRpdId, normalizeRpdItems, rpdExportRows, rpdItemsTotal, rpdHpsItemAmounts, rpdHpsOrigin,
   RPD_HPS_ORIGINS, RPD_RECEIVING_LOCATIONS,
 } from './rpd.mjs'
 import { findRpdImportSheets, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
@@ -42,7 +42,7 @@ function createItem(item = {}) {
     quantity: String(item.quantity ?? '1'),
     unit: item.unit ?? '',
     estimated_unit_price: String(item.estimated_unit_price ?? ''),
-    origin: item.origin ?? '',
+    origin: rpdHpsOrigin(item.origin),
     receiving_location: item.receiving_location ?? '',
     reference_url: item.reference_url ?? '',
     file: null,
@@ -70,7 +70,7 @@ function RpdItemTable({ items, api }) {
   return <div className="table-scroll rpd-items-scroll"><table className="rpd-items-table">
     <thead><tr>{['No', 'Nama Barang', 'Gambar Barang', 'Spesifikasi Teknis', 'Merek dan Tipe', 'Justifikasi/Urgensi Kebutuhan', 'Jumlah', 'Satuan', 'Perkiraan Harga Satuan (Rp)', 'Perkiraan Harga Total', 'Lokasi Penerimaan Barang', 'Link Referensi Barang'].map(label => <th key={label}>{label}</th>)}</tr></thead>
     <tbody>{items.map((item, index) => <tr key={item.item_id}>
-      <td>{index + 1}</td><td>{item.item_name}{item.origin && <small>{RPD_HPS_ORIGINS[item.origin]?.label ?? 'Asal belum ditentukan'}</small>}</td><td><RpdImage api={api} path={item.image_path} /></td>
+      <td>{index + 1}</td><td>{item.item_name}<small>{RPD_HPS_ORIGINS[rpdHpsOrigin(item.origin)]?.label ?? 'Asal belum ditentukan'}</small></td><td><RpdImage api={api} path={item.image_path} /></td>
       <td>{item.technical_specification}</td><td>{item.brand_type}</td><td>{item.justification}</td>
       <td>{item.quantity}</td><td>{item.unit}</td><td>{rupiah(item.estimated_unit_price)}</td>
       <td>{rupiah(Math.round(Number(item.quantity) * Number(item.estimated_unit_price)))}</td>
@@ -406,8 +406,8 @@ export default function RpdRequests({ state, api, write, saving }) {
       guide.addRows([
         ['Petunjuk Template Import RPD'],
         ['Isi satu barang pada setiap baris di sheet Data Barang. Jangan mengubah judul kolom.'],
-        ['Kolom Nama Barang, Spesifikasi Teknis, Merek dan Tipe, Justifikasi, Jumlah, Satuan, Harga, dan Asal Barang wajib diisi.'],
-        ['Asal Barang pilih Dalam negeri / e-commerce atau Luar negeri untuk perhitungan HPS.'],
+        ['Kolom Nama Barang, Spesifikasi Teknis, Merek dan Tipe, Justifikasi, Jumlah, Satuan, dan Harga wajib diisi.'],
+        ['Asal Barang otomatis Dalam negeri / e-commerce jika kosong. Pilih Luar negeri bila sesuai untuk perhitungan HPS.'],
         ['Gambar bersifat opsional. Sisipkan gambar ke kolom Gambar Barang pada baris barang yang sesuai.'],
         ['Lokasi penerimaan dipilih satu kali pada form aplikasi sebelum impor, bukan di file Excel.'],
         ['Gambar akan diproses menjadi PNG; ukuran hasil setiap gambar harus maksimal 5 MB.'],
@@ -495,7 +495,7 @@ export default function RpdRequests({ state, api, write, saving }) {
       importedFiles.set(rowNumber, await excelImageToFile(workbook, image))
     }
     setItems(parsedItems.map(({ source_row: sourceRow, ...values }) =>
-      ({ ...createItem(values), file: importedFiles.get(sourceRow) ?? null })))
+      ({ ...createItem(values), origin: values.origin, file: importedFiles.get(sourceRow) ?? null })))
     toast.success(
       'Sheet "' + sheet.worksheet.name + '": ' + parsedItems.length + ' barang dan ' + images.size + ' gambar berhasil diimpor.' +
       (missingFields.length ? ' Lengkapi: ' + missingFields.join(', ') + '.' : '') +

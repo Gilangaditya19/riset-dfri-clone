@@ -125,7 +125,14 @@ test('calculates HPS prices using the selected item origin without changing RPD 
   assert.deepEqual(rpdHpsItemAmounts(domesticItem), { hps_unit_price: 40000, hps_total: 80000 })
   assert.deepEqual(rpdHpsItemAmounts(foreignItem), { hps_unit_price: 54400, hps_total: 108800 })
   assert.equal(domesticItem.estimated_unit_price, 32000)
-  assert.throws(() => rpdHpsItemAmounts({ ...item, origin: '' }), /Tentukan asal barang/)
+  assert.throws(() => rpdHpsItemAmounts({ ...item, origin: 'unknown' }), /Tentukan asal barang/)
+})
+
+test('exports legacy items with a missing HPS origin as domestic', () => {
+  const items = [undefined, null, '', ' ', 'foreign'].map(origin => ({ ...item, origin }))
+  const rows = rpdExportRows([{ items }], [], [], [])
+  assert.deepEqual(rows.map(row => row.origin), ['domestic', 'domestic', 'domestic', 'domestic', 'foreign'])
+  assert.deepEqual(items.slice(0, 4).map(row => rpdHpsItemAmounts(row).hps_unit_price), [40000, 40000, 40000, 40000])
 })
 
 test('rejects invalid quantities, unsafe totals, duplicate rows, and unsafe reference URLs', () => {
@@ -172,7 +179,16 @@ test('reports spreadsheet import errors with the row number and missing template
     ],
   }]
   assert.throws(() => parseRpdImportRows(RPD_IMPORT_HEADERS, invalidRows, 'Pusat Riset'), /Baris 7: Pilih asal barang/)
+  assert.equal(parseRpdImportRows(RPD_IMPORT_HEADERS, invalidRows, 'Pusat Riset', false)[0].origin, '')
   assert.throws(() => parseRpdImportRows(['Nama Barang'], [], 'Pusat Riset'), /Kolom template tidak lengkap/)
+})
+
+test('defaults a blank HPS origin in the template and preserves foreign origins', () => {
+  const rows = ['', 'Luar negeri'].map((origin, index) => ({
+    rowNumber: index + 2,
+    values: [index + 1, 'Kabel', '', '40 PIN', 'CNC Store', 'Komponen prototipe.', 2, 'meter', 32000, origin, ''],
+  }))
+  assert.deepEqual(parseRpdImportRows(RPD_IMPORT_HEADERS, rows, 'Pusat Riset').map(item => item.origin), ['domestic', 'foreign'])
 })
 
 function addRpdTestImage(workbook, sheet, col, row) {
@@ -266,10 +282,11 @@ test('discovers the four researcher layouts, imports selected rows, and skips th
   assert.deepEqual(a.items.map(item => [item.source_row, item.receiving_location, item.reference_url]),
     [[8, 'Lab A', 'https://example.test/kabel']])
   assert.deepEqual([...a.images.keys()], [8])
-  assert.deepEqual(a.missingFields, ['Asal Barang untuk HPS'])
+  assert.deepEqual(a.missingFields, [])
   assert.deepEqual(b.items.map(item => [item.item_name, item.quantity, item.estimated_unit_price, item.unit]),
     [['Karet lembaran 5 mm', 8, 3125, '']])
-  assert.deepEqual(b.missingFields, ['Spesifikasi Teknis', 'Merek dan Tipe', 'Satuan', 'Asal Barang untuk HPS', 'Lokasi Penerimaan Barang'])
+  assert.deepEqual(b.missingFields, ['Spesifikasi Teknis', 'Merek dan Tipe', 'Satuan', 'Lokasi Penerimaan Barang'])
+  assert.ok([a, b, c, d].every(result => result.items.every(item => item.origin === 'domestic')))
   assert.deepEqual(c.items.map(item => [item.source_row, item.technical_specification, item.estimated_unit_price, item.reference_url]),
     [[17, 'Baja', 58800, ''], [18, 'Baja', 64000.4, '']])
   assert.equal(c.fractionalPrices, 1)

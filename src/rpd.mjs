@@ -27,6 +27,10 @@ export const RPD_HPS_ORIGINS = {
   foreign: { label: 'Luar negeri', factor: 1.7 },
 }
 
+export function rpdHpsOrigin(value) {
+  return String(value ?? '').trim() || 'domestic'
+}
+
 export function rpdExportRows(requests, researchers, proposals, centers) {
   return requests.flatMap(request => {
     const researcher = researchers.find(row => row.id === request.researcher_id)
@@ -45,7 +49,7 @@ export function rpdExportRows(requests, researchers, proposals, centers) {
       item_number: index + 1,
       item_name: item.item_name,
       image_path: item.image_path ?? '',
-      origin: item.origin ?? '',
+      origin: rpdHpsOrigin(item.origin),
       technical_specification: item.technical_specification,
       brand_type: item.brand_type,
       justification: item.justification,
@@ -65,7 +69,8 @@ export function rpdItemsTotal(items) {
 }
 
 export function rpdHpsItemAmounts(item) {
-  const origin = Object.hasOwn(RPD_HPS_ORIGINS, item.origin) ? RPD_HPS_ORIGINS[item.origin] : null
+  const originKey = rpdHpsOrigin(item.origin)
+  const origin = Object.hasOwn(RPD_HPS_ORIGINS, originKey) ? RPD_HPS_ORIGINS[originKey] : null
   if (!origin) throw new Error('Tentukan asal barang sebelum mengekspor HPS.')
   const unitPrice = Math.round(Number(item.estimated_unit_price) * origin.factor * 100) / 100
   const total = Math.round(Number(item.quantity) * unitPrice * 100) / 100

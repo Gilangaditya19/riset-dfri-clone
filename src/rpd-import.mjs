@@ -1,4 +1,4 @@
-import { createRpdId, normalizeRpdItems, RPD_HPS_ORIGINS } from './rpd.mjs'
+import { createRpdId, normalizeRpdItems, rpdHpsOrigin, RPD_HPS_ORIGINS } from './rpd.mjs'
 
 export const RPD_IMPORT_HEADERS = [
   'No',
@@ -157,7 +157,7 @@ export function parseRpdImportRows(headers, rows, receivingLocation, strict = is
       (!text('item_name') && values.some(value => totalHeaders.has(headerKey(value))))) break
     const quantity = numericValue(read('quantity'))
     const price = numericValue(read('estimated_unit_price'))
-    const origin = originValue(read('origin'))
+    const origin = rpdHpsOrigin(originValue(read('origin')))
     const reference = String(referenceValue(read('reference_url'))).trim()
     if (Object.keys(columns).every(field => field === 'image' || field === 'number' || !text(field))) continue
     if (isNumberingGuide(values, columns)) continue
