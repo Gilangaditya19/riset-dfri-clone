@@ -202,8 +202,13 @@ export function readRpdImportSheet({ worksheet, rowNumber, headers, columns }, r
   if (columns.image !== undefined) {
     for (const image of worksheet.getImages()) {
       const { nativeRow, nativeCol } = image.range.tl
-      const sourceRow = nativeRow + 1
-      if (nativeCol !== columns.image || !itemRows.has(sourceRow)) continue
+      if (nativeCol !== columns.image) continue
+      const anchorRow = nativeRow + 1
+      const row = worksheet.findRow(anchorRow)
+      const photoMasterRow = row?.findCell(columns.image + 1)?.master.row
+      const nameMasterRow = row?.findCell(columns.item_name + 1)?.master.row
+      const sourceRow = [photoMasterRow, anchorRow, nameMasterRow].find(rowNumber => itemRows.has(rowNumber))
+      if (sourceRow === undefined) continue
       if (images.has(sourceRow)) {
         throw new Error('Ada lebih dari satu gambar pada baris ' + sourceRow + '. Gunakan maksimal satu gambar per barang.')
       }

@@ -319,3 +319,24 @@ test('stops at a total footer to the right of a blank item name', () => {
   ])
   assert.deepEqual(items.map(item => [item.source_row, item.item_name, item.brand_type]), [[2, 'Kabel', 'Total']])
 })
+
+test('assigns photos anchored in vertical merge continuations to their imported item rows', async () => {
+  const workbook = new ExcelJS.Workbook()
+  const worksheet = workbook.addWorksheet('Barang')
+  worksheet.addRows([
+    ['Nama Barang', 'Foto', 'Jumlah', 'Dokumentasi'],
+    ['Kabel', null, 2],
+    [],
+    ['Steker', null, 1],
+    [],
+  ])
+  worksheet.mergeCells('B2:B3')
+  worksheet.mergeCells('A4:A5')
+  addRpdTestImage(workbook, worksheet, 1, 2)
+  addRpdTestImage(workbook, worksheet, 1, 4)
+  addRpdTestImage(workbook, worksheet, 3, 2)
+  const [sheet] = findRpdImportSheets(await reloadRpdWorkbook(workbook))
+  const { items, images } = readRpdImportSheet(sheet)
+  assert.deepEqual(items.map(item => item.source_row), [2, 4])
+  assert.deepEqual([...images.keys()], [2, 4])
+})
