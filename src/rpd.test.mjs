@@ -3,6 +3,7 @@ import test from 'node:test'
 import ExcelJS from 'exceljs'
 import { createRpdId, normalizeRpdItems, rpdExportRows, rpdItemsTotal, rpdHpsItemAmounts } from './rpd.mjs'
 import { findRpdImportSheets, parseRpdImportRows, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
+import { excelImageToFile } from './rpd-image.mjs'
 
 const item = {
   item_id: 'item-1',
@@ -339,4 +340,46 @@ test('assigns photos anchored in vertical merge continuations to their imported 
   const { items, images } = readRpdImportSheet(sheet)
   assert.deepEqual(items.map(item => item.source_row), [2, 4])
   assert.deepEqual([...images.keys()], [2, 4])
+})
+
+test('converts embedded RPD photos without fetching their blob URL', async t => {
+  const workbook = new ExcelJS.Workbook()
+  const worksheet = workbook.addWorksheet('Barang')
+  addRpdTestImage(workbook, worksheet, 0, 0)
+  const stored = await reloadRpdWorkbook(workbook)
+  const [image] = stored.getWorksheet('Barang').getImages()
+  assert.ok(image)
+  const embedded = stored.getImage(Number(image.imageId))
+  const png = Buffer.from(embedded.buffer)
+  const objectUrl = 'blob:https://example.test/rpd-image'
+  t.mock.method(globalThis, 'fetch', () => { throw new Error('Blocked by connect-src') })
+  const createUrl = t.mock.method(URL, 'createObjectURL', blob => {
+    assert.equal(blob.type, 'image/png')
+    assert.equal(blob.size, png.length)
+    return objectUrl
+  })
+  const revokeUrl = t.mock.method(URL, 'revokeObjectURL', () => {})
+  t.after(() => {
+    delete globalThis.Image
+    delete globalThis.document
+  })
+  globalThis.Image = class {
+    naturalWidth = 1
+    naturalHeight = 1
+    set src(value) {
+      assert.equal(value, objectUrl)
+      this.onload()
+    }
+  }
+  globalThis.document = {
+    createElement: () => ({
+      getContext: () => ({ drawImage() {} }),
+      toDataURL: () => 'data:image/png;base64,' + png.toString('base64'),
+    }),
+  }
+  const file = await excelImageToFile(stored, image)
+  assert.equal(file.type, 'image/png')
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()), png)
+  assert.equal(createUrl.mock.callCount(), 1)
+  assert.deepEqual(revokeUrl.mock.calls.map(call => call.arguments), [[objectUrl]])
 })
