@@ -149,14 +149,12 @@ export function parseRpdImportRows(headers, rows, receivingLocation, strict = is
     throw new Error('Kolom template tidak lengkap: diperlukan Nama Barang serta Jumlah atau Harga Satuan.')
   }
 
-  const mappedColumns = new Set(Object.values(columns))
   const parsedRows = []
   for (const { rowNumber, values } of rows) {
     const read = field => values[columns[field]]
     const text = field => String(cellValue(read(field))).trim()
     if (totalHeaders.has(headerKey(read('item_name'))) ||
-      (!text('item_name') && values.slice(0, columns.item_name).some((value, index) =>
-        (columns.number === index || !mappedColumns.has(index)) && totalHeaders.has(headerKey(value))))) break
+      (!text('item_name') && values.some(value => totalHeaders.has(headerKey(value))))) break
     const quantity = numericValue(read('quantity'))
     const price = numericValue(read('estimated_unit_price'))
     const origin = originValue(read('origin'))

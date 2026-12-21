@@ -310,3 +310,12 @@ test('prefers explicit unit prices over generic Harga regardless of column order
   const [reverse] = parseRpdImportRows([...headers].reverse(), [{ rowNumber: 2, values: [...values].reverse() }])
   assert.deepEqual([forward.estimated_unit_price, reverse.estimated_unit_price], [20000, 20000])
 })
+
+test('stops at a total footer to the right of a blank item name', () => {
+  const items = parseRpdImportRows(['Nama Barang', 'Brand', 'Qty', 'Harga'], [
+    { rowNumber: 2, values: ['Kabel', 'Total', 1, 5000] },
+    { rowNumber: 3, values: ['', 'Grand Total', 1, 5000] },
+    { rowNumber: 4, values: ['Tidak diimpor', '', 2, 10000] },
+  ])
+  assert.deepEqual(items.map(item => [item.source_row, item.item_name, item.brand_type]), [[2, 'Kabel', 'Total']])
+})
