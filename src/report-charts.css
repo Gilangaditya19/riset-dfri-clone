@@ -14,6 +14,7 @@
 .budget-trend-summary strong{color:var(--fg);font-family:var(--font-code)}
 .report-plot{width:100%;min-width:0}
 .report-bar-scroll{max-height:470px;overflow:auto;margin-top:12px}
+.report-bars{height:320px;margin-top:12px}
 .report-line{height:290px;margin-top:12px}
 .report-donut{height:210px}
 .report-legend{list-style:none;display:flex;flex-wrap:wrap;gap:8px 16px;padding:0;margin:12px 0 0}

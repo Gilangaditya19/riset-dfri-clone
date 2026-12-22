@@ -1,14 +1,14 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import toast from 'react-hot-toast'
-import { ArrowLeft, Bell, BookOpen, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
+import { ArrowLeft, Bell, BookOpen, Building2, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
 import { approvedTotal, available, budgetSummary, canAccessRoute, canManageResearchData, canManageTransactions, canReviewTransaction, canReviewTransactions, dateLabel, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
 import { minPasswordLength, proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
-import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows, researcherBudgetRows, stateForOrganization } from './dashboard-budget.mjs'
+import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows, fundedCenters, researchCenterBudgets, proposalBudgetBreakdown, researcherBudgetRows, stateForResearchBudget, stateForResearchScope } from './dashboard-budget.mjs'
 import { BudgetReportResults } from './budget-report.mjs'
 import { fiscalYearOptions, stateForFiscalYear } from './fiscal-year.mjs'
 import { chartsReportPath } from './report-charts.mjs'
@@ -22,6 +22,7 @@ import '@fontsource-variable/source-code-pro'
 import './style.css'
 
 const Kwitanku = lazy(() => import('./kwitanku/Workspace.jsx'))
+const PurchaseRekap = lazy(() => import('./PurchaseRekap.jsx'))
 const ChartsReport = lazy(() => import('./ChartsReport.jsx'))
 const BudgetTrendChart = lazy(() => import('./BudgetTrendChart.jsx'))
 const RpdRequests = lazy(() => import('./RpdRequests.jsx'))
@@ -40,7 +41,7 @@ const proposalLink = p => '/proposals/' + p.id
 const transactionLink = p => p ? proposalLink(p) + '/transactions' : '/transactions'
 const titles = {
   '/dashboard': 'Dashboard Operator', '/proposals': 'Daftar Proposal Riset', '/transactions/approvals': 'Verifikasi Pembayaran',
-  '/rpd': 'Data RPD Periset',
+  '/rpd': 'Data RPD Periset', '/purchases': 'Rekap Pembelian',
   '/reports/budget-card': 'Kartu Kendali Anggaran', [chartsReportPath]: 'Laporan Diagram', '/user-guide': 'Panduan Pengguna',
   '/settings/profile': 'Profile settings', '/settings/password': 'Password settings', '/settings/appearance': 'Appearance settings',
   '/kwitanku': 'Kwitanku',
@@ -140,12 +141,14 @@ function Workspace({ api, user }) {
     }
     const unsubscribeTransactions = api.subscribeToTransactions(scheduleRefresh)
     const unsubscribeRpdRequests = api.subscribeToRpdRequests(scheduleRefresh)
+    const unsubscribePurchaseItems = api.subscribeToPurchaseItems ? api.subscribeToPurchaseItems(() => { void refresh(() => active) }) : undefined
     const interval = setInterval(scheduleRefresh, 60_000)
     window.addEventListener('focus', scheduleRefresh)
     return () => {
       active = false
       unsubscribeTransactions()
       unsubscribeRpdRequests()
+      unsubscribePurchaseItems?.()
       clearInterval(interval)
       clearTimeout(timer)
       window.removeEventListener('focus', scheduleRefresh)
@@ -162,7 +165,7 @@ function Workspace({ api, user }) {
     mutation.current = true
     revision.current += 1
     setSaving(true)
-    try { await action(api); await reload() }
+    try { const value = await action(api); await reload(); return value }
     finally { mutation.current = false; setSaving(false) }
   }
   useEffect(() => {
@@ -201,6 +204,7 @@ function Workspace({ api, user }) {
   } else if (path === '/dashboard') page = <Dashboard state={state} />
   else if (path === '/periset') page = <Researchers {...props} />
   else if (path === '/rpd') page = <Suspense fallback={<RocketLoader />}><RpdRequests state={state} api={api} write={write} saving={saving} /></Suspense>
+  else if (path === '/purchases') page = <Suspense fallback={<RocketLoader />}><PurchaseRekap state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/transactions/create') page = <TransactionForm key={path} {...props} />
   else if (cashMatch && (!cashMatch[1] || cash)) {
     heading = cash ? (cashMatch[2] ? 'Edit Transaksi' : 'Detail Transaksi') : 'Transaksi Kas Umum'
@@ -323,7 +327,7 @@ function Login({ signin }) {
 }
 const navGroups = [
   ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals'], ['Data Periset', '/periset'], ['Data RPD', '/rpd']]],
-  ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Kwitanku', '/kwitanku']]],
+  ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Rekap Pembelian', '/purchases'], ['Kwitanku', '/kwitanku']]],
   ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card'], ['Laporan Diagram', chartsReportPath]]],
 ]
 function navLink(label, href, path) {
@@ -520,30 +524,62 @@ function ReviewDetail({ proposal, trx, state, write, saving }) {
     </section>
   </>
 }
-function ResearchBudget({ state, fiscalYear, trendYear }) {
+function ProposalBudgetBreakdown({ state, scopeLabel }) {
+  const breakdown = proposalBudgetBreakdown(state)
+  return <section className="card research-budget proposal-breakdown" aria-labelledby="proposal-breakdown-heading">
+    <div className="research-budget-heading"><div><h2 id="proposal-breakdown-heading">Pembagian Pagu Proposal (RAB)</h2><p>Pos RAB yang diinput operator pada proposal. Kolom digunakan dan menunggu hanya menghitung transaksi milik <strong>{scopeLabel}</strong>.</p></div></div>
+    {breakdown.length ? breakdown.map(({ proposal, proposalCeiling, researcherFunds, items, unassigned }) => {
+      const totalRealized = items.reduce((sum, item) => sum + item.realized, unassigned?.realized ?? 0)
+      const totalPending = items.reduce((sum, item) => sum + item.pending, unassigned?.pending ?? 0)
+      return <div className="proposal-breakdown-item" key={proposal.id}>
+        <div className="proposal-breakdown-title">
+          <div><strong>{proposal.title}</strong><small>{proposal.contract_number || '—'} · {proposal.researcher_name}</small></div>
+          <div className="proposal-breakdown-pills"><span className="budget-pill">Pagu proposal {rupiah(proposalCeiling)}</span><span className="budget-pill budget-pill--ceiling">Dana periset {rupiah(researcherFunds)}</span></div>
+        </div>
+        <Table headers={['Pos Anggaran', 'Pagu Pos', 'Porsi Proposal', 'Digunakan', labels.PENDING, 'Progres']}>
+          {items.map(item => <tr key={item.id}>
+            <td>{item.name}</td><td><code>{rupiah(item.amount)}</code></td><td>{budgetPercent(item.amount, proposalCeiling)}</td>
+            <td><code>{rupiah(item.realized)}</code></td><td>{item.pending ? <code className="budget-pill budget-pill--pending">{rupiah(item.pending)}</code> : '—'}</td>
+            <td><div className="budget-progress"><progress aria-label={'Penggunaan pos ' + item.name} value={Math.min(item.realized, item.amount)} max={item.amount > 0 ? item.amount : 1} /><span>{budgetPercent(item.realized, item.amount)}</span></div></td>
+          </tr>)}
+          {unassigned && <tr><td><em>Tanpa pos RAB</em></td><td>—</td><td>—</td><td><code>{rupiah(unassigned.realized)}</code></td><td>{unassigned.pending ? <code className="budget-pill budget-pill--pending">{rupiah(unassigned.pending)}</code> : '—'}</td><td>—</td></tr>}
+          <tr className="proposal-breakdown-total"><td>Total</td><td><code>{rupiah(proposalCeiling)}</code></td><td>100%</td><td><code>{rupiah(totalRealized)}</code></td><td>{totalPending ? <code>{rupiah(totalPending)}</code> : '—'}</td><td /></tr>
+        </Table>
+      </div>
+    }) : <p className="empty">Belum ada proposal untuk pilihan ini.</p>}
+  </section>
+}
+function ResearchBudget({ state, fiscalYear, trendYear, scopeLabel, cashTransactions = state.transactions }) {
   const [search, setSearch] = useState('')
   const [proposalId, setProposalId] = useState('')
   const { rows: proposalRows, totals, pendingSubmissions, researcherCount } = dashboardBudget(state)
   const rows = researcherBudgetRows(state)
   const filtered = filterBudgetRows(rows, search, proposalId)
   const researcherCountLabel = rows.length && rows.every(({ proposal }) => proposal.proposal_status === 'ACTIVE') ? 'periset aktif' : 'periset'
+  const proposalBudget = scopeLabel && state.proposalBudget
   const stats = [
-    ['Total Pagu Anggaran', 'ceiling', Wallet, proposalRows.length + ' Proposal', totals.ceiling],
-    ['Total Terealisasi', 'realized', ChartNoAxesCombined, budgetPercent(totals.realized, totals.ceiling) + ' Serapan', totals.realized],
-    ['Total Sisa Anggaran', 'remaining', ClipboardList, budgetPercent(totals.remaining, totals.ceiling) + ' Tersedia', totals.remaining],
-    [labels.PENDING, 'pending', History, pendingSubmissions.count + ' Pengajuan', pendingSubmissions.credit + pendingSubmissions.debit],
+    proposalBudget
+      ? ['Total Pagu Anggaran', 'proposal', Wallet, proposalRows.length + ' Proposal', proposalBudget.ceiling, 'Sisa pagu proposal ' + rupiah(proposalBudget.remaining) + ' setelah realisasi disetujui.']
+      : ['Total Pagu Anggaran', 'ceiling', Wallet, proposalRows.length + ' Proposal', totals.ceiling],
+    ...proposalBudget ? [['Dana Didapat Periset', 'ceiling', Wallet, researcherCount + ' Periset', totals.ceiling, 'Sisa dana periset ' + rupiah(totals.remaining) + ' setelah realisasi disetujui.']] : [],
+    ['Total Terealisasi', 'realized', ChartNoAxesCombined, budgetPercent(totals.realized, totals.ceiling) + ' Serapan', totals.realized, 'Hanya transaksi Kredit yang sudah diverifikasi dan disetujui.'],
+    ['Total Sisa Anggaran', 'remaining', ClipboardList, budgetPercent(totals.remaining, totals.ceiling) + ' Tersedia', totals.remaining, proposalBudget && 'Dana didapat periset dikurangi total terealisasi.'],
+    [labels.PENDING, 'pending', History, pendingSubmissions.count + ' Pengajuan', pendingSubmissions.credit + pendingSubmissions.debit, 'Belum masuk total terealisasi sampai disetujui.'],
     ['Total Periset', 'researchers', Users, null, researcherCount],
   ]
   return <>
-    <section className="dashboard-stats dashboard-stats--with-researchers" aria-label="Ringkasan anggaran dan periset">
-      {stats.map(([label, key, Icon, badge, amount]) => <div className="card stat-card" key={key}>
+    {scopeLabel && <p className="budget-scope" role="status"><Users size={15} aria-hidden="true" /> Ringkasan anggaran untuk <strong>{scopeLabel}</strong></p>}
+    <section className={'dashboard-stats dashboard-stats--with-researchers' + (proposalBudget ? ' dashboard-stats--scoped' : '')} aria-label={'Ringkasan anggaran dan periset' + (scopeLabel ? ' · ' + scopeLabel : '')}>
+      {stats.map(([label, key, Icon, badge, amount, note]) => <div className="card stat-card" key={key}>
         <div className="stat-card-top"><span className="stat-icon"><Icon size={19} aria-hidden="true" /></span>{badge && <span className={'budget-pill budget-pill--' + key}>{badge}</span>}</div>
         <span>{label}</span><strong>{key === 'researchers' ? amount.toLocaleString('id-ID') : rupiah(amount)}</strong>
         {key === 'pending' && <small>Kredit {rupiah(pendingSubmissions.credit)} · Debet {rupiah(pendingSubmissions.debit)}</small>}
+        {note && <small>{note}</small>}
       </div>)}
     </section>
-    <section className="card stat-card"><h2>Saldo Kas</h2><strong>{rupiah(cashBalance(state.transactions))}</strong><small>Debet disetujui dikurangi Kredit disetujui; bukan saldo rekening bank.</small></section>
-    {trendYear && <Suspense fallback={<section className="card report-empty" role="status">Memuat grafik anggaran…</section>}><BudgetTrendChart state={state} fiscalYear={trendYear} /></Suspense>}
+    {scopeLabel && <ProposalBudgetBreakdown state={state} scopeLabel={scopeLabel} />}
+    <section className="card stat-card"><h2>Saldo Kas</h2><strong>{rupiah(cashBalance(cashTransactions))}</strong><small>Debet disetujui dikurangi Kredit disetujui; bukan saldo rekening bank.{scopeLabel && ' Dihitung untuk seluruh anggaran, bukan per pusat riset.'}</small></section>
+    {trendYear && <Suspense fallback={<section className="card report-empty" role="status">Memuat grafik anggaran…</section>}><BudgetTrendChart state={state} fiscalYear={trendYear} scopeLabel={scopeLabel} /></Suspense>}
     <section className="card research-budget" aria-labelledby="research-budget-heading">
       <div className="research-budget-heading">
         <div><h2 id="research-budget-heading">Anggaran per Periset</h2><p>Sisa anggaran periset dihitung dari pagu periset dikurangi transaksi periset yang disetujui. Pengajuan yang menunggu verifikasi ditampilkan terpisah.</p></div>
@@ -558,7 +594,7 @@ function ResearchBudget({ state, fiscalYear, trendYear }) {
       <Table headers={['Periset / Proposal', 'Pagu Periset', 'Total Pagu Proposal', 'Realisasi', labels.PENDING, 'Sisa Anggaran', 'Progres']}>
         {filtered.length ? filtered.map(({ researcher, researcherLabel, proposal, ceiling, realized, pending, remaining }) => <tr key={researcher.id}>
           <td><div className="budget-researcher"><span className="budget-initials" aria-hidden="true">{researcher.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('id-ID')}</span><div><strong>{researcherLabel}</strong><small>{proposal.title}{proposal.contract_number && <> · {proposal.contract_number}</>}</small></div></div></td>
-          <td><code>{rupiah(ceiling)}</code></td><td><code>{rupiah(proposal.total_fund)}</code></td><td><code>{rupiah(realized)}</code></td>
+          <td><code>{rupiah(ceiling)}</code></td><td><code>{rupiah(proposal.proposal_total_fund ?? proposal.total_fund)}</code></td><td><code>{rupiah(realized)}</code></td>
           <td>{pending ? <code className="budget-pill budget-pill--pending">{rupiah(pending)}</code> : '—'}</td>
           <td><code>{rupiah(remaining)}</code></td>
           <td><div className="budget-progress"><progress aria-label={'Realisasi ' + researcherLabel + ' · ' + proposal.title} value={realized} max={ceiling > 0 ? ceiling : 1} /><span>{budgetPercent(realized, ceiling)}</span></div></td>
@@ -608,14 +644,15 @@ function Researchers({ state, write, saving }) {
             edit(null)
           }
         }}>
-          <Field label="Nama Periset"><input name="name" defaultValue={selected?.name} required /></Field>
+          <Field label="Nama Periset" help="Tulis beserta gelar agar sesuai di blok tanda tangan RPD."><input name="name" defaultValue={selected?.name} required /></Field>
+          <Field label="NIP" help="Ditampilkan di bawah nama Pengusul pada dokumen RPD."><input name="nip" inputMode="numeric" pattern="[0-9 ]{8,40}" maxLength={40} defaultValue={selected?.nip ?? ''} /></Field>
           <Field label="Proposal"><select name="proposal_id" value={proposalId} onChange={event => setProposalId(event.target.value)} required>
             <option value="">Pilih Proposal</option>
             {proposalOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </select></Field>
-          <Field label="Pusat Riset"><select name="pusat_riset_id" defaultValue={selected?.pusat_riset_id ?? ''} required>
+          <Field label="Pusat Riset" help={proposal?.pusat_riset_ids?.length ? 'Hanya pusat riset yang didanai proposal ini.' : undefined}><select name="pusat_riset_id" defaultValue={selected?.pusat_riset_id ?? ''} required>
             <option value="">Pilih Pusat Riset</option>
-            {state.centers.map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
+            {state.centers.filter(center => !proposal?.pusat_riset_ids?.length || proposal.pusat_riset_ids.includes(center.id)).map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
           </select></Field>
           <Field label="Pagu Anggaran (Rp)" help={proposal && <>Sisa pagu proposal: {rupiah(allowance)}<br />Sisa setelah alokasi ini: {rupiah(allowance - Number(pagu))}</>}><input name="pagu" type="number" min="0" value={pagu} onChange={event => setPagu(event.target.value)} required /></Field>
           <div className="form-actions">{selected && <button type="button" className="button" onClick={() => edit(null)}>Batal</button>}<button className="button primary" disabled={saving}><Save size={16} /> Simpan Periset</button></div>
@@ -632,28 +669,54 @@ function Researchers({ state, write, saving }) {
     </div>
   </>
 }
+function CenterBudgetPicker({ centers, selected, researcherId, onCenter, onResearcher, budgetSource }) {
+  return <section className="card research-budget center-budget" aria-labelledby="center-budget-heading">
+    <div className="research-budget-heading"><div><h2 id="center-budget-heading">Anggaran {budgetSource} per Pusat Riset</h2><p>Pilih pusat riset, lalu periset. Ringkasan anggaran, grafik, dan tabel di bawah otomatis mengikuti pilihan ini.</p></div></div>
+    <div className="center-budget-picker" role="group" aria-label="Pilih pusat riset">
+      {centers.length > 0 && <button type="button" className={'button' + (!selected ? ' primary' : '')} aria-pressed={!selected} onClick={() => onCenter('')}>Semua Pusat</button>}
+      {centers.map(center => <button key={center.key} type="button" className={'button' + (center.key === selected?.key ? ' primary' : '')} aria-pressed={center.key === selected?.key} onClick={() => onCenter(center.key)}>{center.name} <small>· {center.rows.length} periset</small></button>)}
+      {!centers.length && <p className="empty">Belum ada alokasi periset untuk anggaran {budgetSource} ini.</p>}
+    </div>
+    {selected && <div className="center-budget-controls">
+      <Field label="Pilih Periset"><select aria-label="Pilih Periset" value={researcherId} onChange={event => onResearcher(event.target.value)}><option value="">Semua Periset di {selected.name}</option>{selected.rows.map(row => <option key={row.researcher.id} value={row.researcher.id}>{row.researcherLabel} · {row.proposal.title}</option>)}</select></Field>
+      <small>Dana didapat periset = jumlah pagu periset yang dipilih, bukan total pagu proposal. Transaksi proposal tanpa periset tidak termasuk. Pusat mengikuti data periset saat ini.</small>
+    </div>}
+  </section>
+}
 function Dashboard({ state }) {
   const [currentYear] = useState(() => new Date().getFullYear())
   const years = fiscalYearOptions(state.proposals.map(proposal => proposal.fiscal_year), currentYear)
   const [fiscalYear, setFiscalYear] = useState(String(currentYear))
-  const [organizationId, setOrganizationId] = useState('')
-  const organization = state.auth?.user?.organization
+  const [budgetSource, setBudgetSource] = useState('BKU')
+  const [perCenter, setPerCenter] = useState(false)
+  const [centerKey, setCenterKey] = useState('')
+  const [researcherId, setResearcherId] = useState('')
   const year = years.includes(Number(fiscalYear)) ? Number(fiscalYear) : years[0]
-  const annualState = stateForOrganization(stateForFiscalYear(state, year), organizationId)
+  const yearState = stateForFiscalYear(state, year)
+  const annualState = stateForResearchBudget(yearState, budgetSource)
+  const centers = perCenter ? researchCenterBudgets(annualState) : []
+  const selectedCenter = centers.find(center => center.key === centerKey)
+  const selectedResearcher = selectedCenter?.rows.find(row => String(row.researcher.id) === researcherId)
+  const scopedState = stateForResearchScope(annualState, selectedCenter?.key, selectedResearcher?.researcher.id)
+  const scopeLabel = selectedCenter && [selectedCenter.name, selectedResearcher?.researcherLabel].filter(Boolean).join(' · ')
+  function selectCenter(key) { setCenterKey(key); setResearcherId('') }
   const auditNoted = annualState.transactions.filter(t => t.audit_status === 'NOTED')
   const auditProposal = annualState.proposals.find(p => p.id === auditNoted[0]?.proposal_id)
   return <><DashboardIntro eyebrow="Dashboard operator" title="Selamat Datang, Operator" description="Kelola transaksi dan pantau anggaran proposal Anda.">
     <div className="dashboard-intro-actions">
-      <Field label="Tahun Anggaran"><select aria-label="Tahun Anggaran" value={year} onChange={event => setFiscalYear(event.target.value)}>{years.map(value => <option key={value} value={value}>{value}</option>)}</select></Field>
-      <Field label="Organisasi Riset"><select aria-label="Filter Organisasi Riset" value={organizationId} onChange={event => setOrganizationId(event.target.value)}>
-        <option value="">Semua Organisasi Riset</option>
-        {organization && <option value={organization.id}>{organizationName} (Demo)</option>}
+      <Field label="Tahun Anggaran"><select aria-label="Tahun Anggaran" value={year} onChange={event => { setFiscalYear(event.target.value); selectCenter('') }}>{years.map(value => <option key={value} value={value}>{value}</option>)}</select></Field>
+      <Field label="Anggaran Riset"><select aria-label="Anggaran Riset" value={budgetSource} onChange={event => { setBudgetSource(event.target.value); selectCenter('') }}>
+        <option value="BKU">BKU</option>
+        <option value="RIIM">RIIM</option>
       </select></Field>
+      <button type="button" className={'button' + (perCenter ? ' primary' : '')} aria-pressed={perCenter} onClick={() => { setPerCenter(value => !value); selectCenter('') }}><Users size={16} /> Per Pusat Riset</button>
       <Link className="button" to="/transactions/create"><Plus size={16} /> Tambah Transaksi</Link>
     </div>
   </DashboardIntro>
-    <ResearchBudget state={annualState} fiscalYear={year} trendYear={year} />
-    <section className="card"><h2>Kas Umum</h2><TransactionRows rows={annualState.transactions.filter(t => t.proposal_id === null).slice(0, 5)} /><Link className="text-link" to="/transactions">Lihat Semua Transaksi Kas Umum →</Link></section>
+    {budgetSource === 'RIIM' && !annualState.proposals.length && <p className="card empty">Belum ada proposal anggaran RIIM untuk tahun ini.</p>}
+    {perCenter && <CenterBudgetPicker centers={centers} selected={selectedCenter} researcherId={selectedResearcher ? researcherId : ''} onCenter={selectCenter} onResearcher={setResearcherId} budgetSource={budgetSource} />}
+    <ResearchBudget key={budgetSource + '-' + (selectedCenter?.key ?? '') + '-' + (selectedResearcher ? researcherId : '')} state={scopedState} fiscalYear={year} trendYear={year} scopeLabel={scopeLabel} cashTransactions={annualState.transactions} />
+    <section className="card"><h2>Kas Umum</h2><p>Kas umum ditampilkan terpisah dan belum dikelompokkan berdasarkan anggaran riset.</p><TransactionRows rows={yearState.transactions.filter(t => t.proposal_id === null).slice(0, 5)} /><Link className="text-link" to="/transactions">Lihat Semua Transaksi Kas Umum →</Link></section>
     {auditNoted.length > 0 && <div className="audit-banner"><Shield size={17} /><div><strong>Catatan Audit</strong><div>Terdapat <b>{auditNoted.length}</b> transaksi dengan catatan dari auditor yang perlu diperhatikan. <Link className="button audit-button" to={transactionLink(auditProposal)}>{auditProposal ? 'Lihat Transaksi' : 'Lihat Kas Umum'} →</Link></div></div></div>}
     {annualState.proposals.map(p => {
       const rows = annualState.transactions.filter(trx => trx.proposal_id === p.id)
@@ -681,10 +744,16 @@ function Dashboard({ state }) {
     })}
   </>
 }
-function ProposalEditor({ proposal, fiscalYears, defaultFiscalYear, transactions, onSave, onCancel, saving }) {
+function ProposalEditor({ proposal, centers, researchers, fiscalYears, defaultFiscalYear, transactions, onSave, onCancel, saving }) {
   const [budgetItems, setBudgetItems] = useState(() => proposal
     ? proposalBudgetItems(proposal).map(({ id, name, amount }) => ({ id, name, amount }))
     : [{ id: 1, name: '', amount: '' }])
+  const [centerIds, setCenterIds] = useState(() => proposal?.pusat_riset_ids?.length ? proposal.pusat_riset_ids : proposal?.centerIds ?? [])
+  const centerNames = new Map(centers.map(center => [center.id, center.name]))
+  const strayResearchers = proposal ? researchers.filter(researcher => researcher.proposal_id === proposal.id && !centerIds.includes(researcher.pusat_riset_id)) : []
+  function toggleCenter(id) {
+    setCenterIds(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])
+  }
   const totalFund = budgetItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
   function updateBudgetItem(id, field, value) {
     setBudgetItems(items => items.map(item => item.id === id ? { ...item, [field]: value } : item))
@@ -697,17 +766,29 @@ function ProposalEditor({ proposal, fiscalYears, defaultFiscalYear, transactions
   }
   return <section className="card proposal-editor">
     <h2>{proposal ? 'Edit Proposal' : 'Tambah Proposal'}</h2>
-    <form onSubmit={e => { e.preventDefault(); onSave({ ...Object.fromEntries(new FormData(e.currentTarget)), budget_items: budgetItems }) }}>
+    <form onSubmit={e => { e.preventDefault(); onSave({ ...Object.fromEntries(new FormData(e.currentTarget)), pusat_riset_ids: centerIds, budget_items: budgetItems }) }}>
       <div className="proposal-fields">
         <Field label="Judul Proposal"><input name="title" required defaultValue={proposal?.title} /></Field>
         <Field label="Pelaksana"><input name="researcher_name" required defaultValue={proposal?.researcher_name} /></Field>
         <Field label="Tahun Anggaran"><select name="fiscal_year" required defaultValue={proposal?.fiscal_year ?? defaultFiscalYear}>{fiscalYears.map(year => <option key={year} value={year}>{year}</option>)}</select></Field>
+        <Field label="Sumber Anggaran"><select name="funding_source" defaultValue={proposal?.funding_source ?? 'BKU'}><option value="BKU">BKU</option><option value="RIIM">RIIM</option></select></Field>
         <Field label="ID Proyek Tim Program"><input name="program_project_id" maxLength={120} defaultValue={proposal?.program_project_id ?? ''} /></Field>
         <Field label="Total Pagu RAB (Rp)" help="Dihitung otomatis dari seluruh pos RAB."><input name="total_fund" type="number" min="1" step="1" value={totalFund} readOnly /></Field>
         <Field label="Jenis"><select name="type" defaultValue={proposal?.type ?? 'UNCLASSIFIED'}>{Object.entries(types).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <Field label="Status Proposal"><select name="proposal_status" defaultValue={proposal?.proposal_status ?? 'ACTIVE'}>{Object.entries(proposalStatuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <Field label="Periode"><input name="period" maxLength={80} defaultValue={proposal?.period ?? ''} /></Field>
       </div>
+      <fieldset className="center-checklist">
+        <legend>Pusat Riset yang Didanai</legend>
+        <small>{centers.length ? 'Pilih satu atau lebih pusat riset, misalnya bila tiap pusat mengerjakan purwarupa yang berbeda.' : 'Belum ada pusat riset. Tambahkan pusat riset terlebih dahulu.'}</small>
+        <div className="center-checklist-options">
+          {centers.map(center => <label key={center.id} className={'check center-chip' + (centerIds.includes(center.id) ? ' selected' : '')}>
+            <input type="checkbox" checked={centerIds.includes(center.id)} onChange={() => toggleCenter(center.id)} /> {center.name}
+          </label>)}
+        </div>
+        {centers.length > 0 && !centerIds.length && <small className="center-checklist-error" role="status">Pilih minimal satu pusat riset.</small>}
+        {strayResearchers.length > 0 && <p className="purchase-warning" role="status">Periset berikut masih terdaftar di pusat riset yang tidak dipilih: {strayResearchers.map(researcher => researcher.name + ' (' + (centerNames.get(researcher.pusat_riset_id) ?? 'tanpa pusat') + ')').join(', ')}. Ubah pusatnya di Data Periset agar pembagian anggaran per pusat sesuai.</p>}
+      </fieldset>
       <section className="rab-editor" aria-label="Rincian RAB">
         <div className="card-title"><div><h3>Rincian Pos RAB</h3><p>Jumlah pagu seluruh pos harus sama dengan total RAB.</p></div><button type="button" className="button" onClick={addBudgetItem}><Plus size={15} /> Tambah Pos</button></div>
         {budgetItems.map(item => {
@@ -731,6 +812,7 @@ function ProposalList({ state, write, saving, role }) {
   const [fiscalYearFilter, setFiscalYearFilter] = useState('')
   const [editing, setEditing] = useState(null)
   const [centerEditor, setCenterEditor] = useState(null)
+  const editedCenter = state.centers.find(center => center.id === centerEditor)
   const [error, setError] = useState('')
   const operator = canManageResearchData(role)
   const [currentYear] = useState(() => new Date().getFullYear())
@@ -738,7 +820,9 @@ function ProposalList({ state, write, saving, role }) {
   const fiscalYears = fiscalYearOptions(state.proposals.map(proposal => proposal.fiscal_year), currentYear)
   const defaultFiscalYear = currentYear + 1
   const centerNames = p => p.centerIds.map(id => centers.get(id)).filter(Boolean).join(', ')
-  const rows = state.proposals.filter(p => [p.title,p.researcher_name,p.contract_number,p.program_project_id,centerNames(p)].join(' ').toLowerCase().includes(search.toLowerCase()) && (!type || type === p.type) && (!centerFilter || p.centerIds.includes(Number(centerFilter))) && (!fiscalYearFilter || Number(p.fiscal_year) === Number(fiscalYearFilter)))
+  const unfilteredByCenter = state.proposals.filter(p => [p.title,p.researcher_name,p.contract_number,p.program_project_id,centerNames(p)].join(' ').toLowerCase().includes(search.toLowerCase()) && (!type || type === p.type) && (!fiscalYearFilter || Number(p.fiscal_year) === Number(fiscalYearFilter)))
+  const rows = unfilteredByCenter.filter(p => !centerFilter || p.centerIds.includes(Number(centerFilter)))
+  const funded = fundedCenters(unfilteredByCenter, state.centers)
   async function change(action, message, form = false) {
     setError('')
     try {
@@ -762,7 +846,7 @@ function ProposalList({ state, write, saving, role }) {
   return <><PageHeading title="Daftar Proposal Riset" subtitle={'Total ' + rows.length + ' proposal ditemukan.'}><div className="actions">{operator && <button className="button primary" onClick={() => edit()}><Plus size={16} /> Tambah Proposal</button>}<button className="button" onClick={exportList}><FileSpreadsheet size={15} /> Export CSV</button></div></PageHeading>
     {error && <p className="error" role="alert">{error}</p>}
     {operator && editing !== null && <div className="proposal-management">
-      <ProposalEditor key={editing} proposal={state.proposals.find(p => p.id === editing)} fiscalYears={fiscalYears} defaultFiscalYear={defaultFiscalYear} transactions={state.transactions} saving={saving} onCancel={() => setEditing(null)} onSave={async input => {
+      <ProposalEditor key={editing} proposal={state.proposals.find(p => p.id === editing)} centers={state.centers} researchers={state.researchers} fiscalYears={fiscalYears} defaultFiscalYear={defaultFiscalYear} transactions={state.transactions} saving={saving} onCancel={() => setEditing(null)} onSave={async input => {
         if (await change(api => api.saveProposal(state, input, editing === 'new' ? null : editing), 'Proposal disimpan.', true)) setEditing(null)
       }} />
     </div>}
@@ -771,6 +855,17 @@ function ProposalList({ state, write, saving, role }) {
       <select aria-label="Filter Pusat Riset" value={centerFilter} onChange={e => setCenterFilter(e.target.value)}><option value="">Semua Pusat Riset</option>{state.centers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
       <select aria-label="Filter Tahun Anggaran" value={fiscalYearFilter} onChange={e => setFiscalYearFilter(e.target.value)}><option value="">Semua Tahun Anggaran</option>{fiscalYears.map(year => <option key={year} value={year}>{year}</option>)}</select>
       {(search || type || centerFilter || fiscalYearFilter) && <button className="button" onClick={() => { setSearch(''); setType(''); setCenterFilter(''); setFiscalYearFilter('') }}>Reset Filter</button>}
+    </div>
+    <div className="funded-centers" role="group" aria-label="Pusat riset yang didanai">
+      <span className="funded-centers-label"><Building2 size={15} aria-hidden="true" /> Pusat Riset yang Didanai</span>
+      <button type="button" className={'button' + (!centerFilter ? ' primary' : '')} aria-pressed={!centerFilter} onClick={() => setCenterFilter('')}>Semua <small>· {unfilteredByCenter.length} proposal</small></button>
+      {funded.map(center => {
+        const active = String(center.id) === centerFilter
+        return <button key={center.id} type="button" className={'button' + (active ? ' primary' : '')} aria-pressed={active} title={'Total pendanaan ' + rupiah(center.totalFund)} onClick={() => setCenterFilter(active ? '' : String(center.id))}>
+          {center.name} <small>· {center.proposalCount} proposal · {rupiah(center.totalFund)}</small>
+        </button>
+      })}
+      {!funded.length && <small className="funded-centers-empty">Belum ada pusat riset yang didanai untuk filter ini.</small>}
     </div>
     <Table headers={['Proposal', 'Pelaksana / Pusat Riset', 'Jenis / Status', 'Total Pendanaan', 'Progres', 'Verifikasi Transaksi', 'Aksi']}>{rows.length ? rows.map(p => {
       const submissions = state.transactions.filter(t => t.proposal_id === p.id && t.status !== 'DRAFT')
@@ -782,7 +877,7 @@ function ProposalList({ state, write, saving, role }) {
     <div className="pagination"><button className="button" disabled aria-label="Halaman sebelumnya"><ChevronLeft size={15} /></button><span className="button primary" aria-current="page">1</span><button className="button" disabled aria-label="Halaman berikutnya"><ChevronRight size={15} /></button></div></section>
     {operator && <section className="card proposal-management"><h2>Kelola Pusat Riset</h2>
       <button className="button" type="button" onClick={() => setCenterEditor('new')}><Plus size={16} /> Tambah Pusat Riset</button>
-      <Table headers={['Pusat Riset', 'Aksi']}>{state.centers.map(c => <tr key={c.id}><td>{c.name}</td><td><div className="actions"><button className="button" onClick={() => setCenterEditor(c.id)}>Edit Pusat Riset</button><button className="button danger-text" disabled={saving} onClick={async () => {
+      <Table headers={['Pusat Riset', 'Kepala Pusat Riset (TTD RPD)', 'Aksi']}>{state.centers.map(c => <tr key={c.id}><td>{c.name}</td><td>{c.head_name || '—'}<small>{c.head_nip ? 'NIP. ' + c.head_nip : 'NIP belum diisi'}{c.signature_city && ' · ' + c.signature_city}</small></td><td><div className="actions"><button className="button" onClick={() => setCenterEditor(c.id)}>Edit Pusat Riset</button><button className="button danger-text" disabled={saving} onClick={async () => {
         if (await confirmAction({ title: 'Hapus pusat riset ini?', detail: c.name, label: 'Hapus', destructive: true }) && await change(api => api.deleteCenter(state, c.id), 'Pusat riset dihapus.')) {
           if (centerFilter === String(c.id)) setCenterFilter('')
           if (centerEditor === c.id) setCenterEditor(null)
@@ -790,9 +885,16 @@ function ProposalList({ state, write, saving, role }) {
       }}>Hapus Pusat Riset</button></div></td></tr>)}</Table>
       {centerEditor !== null && <form key={centerEditor} onSubmit={async e => {
         e.preventDefault()
-        const name = new FormData(e.currentTarget).get('center_name')
-        if (await change(api => api.saveCenter(state, name, centerEditor === 'new' ? null : centerEditor), 'Pusat riset disimpan.', true)) setCenterEditor(null)
-      }}><Field label="Nama Pusat Riset"><input name="center_name" required maxLength={120} defaultValue={centers.get(centerEditor)} /></Field><div className="form-actions"><button type="button" className="button" onClick={() => setCenterEditor(null)}>Batal</button><button className="button primary" disabled={saving}>Simpan Pusat Riset</button></div></form>}
+        const data = new FormData(e.currentTarget)
+        const input = { name: data.get('center_name'), head_name: data.get('head_name'), head_nip: data.get('head_nip'), signature_city: data.get('signature_city') }
+        if (await change(api => api.saveCenter(state, input, centerEditor === 'new' ? null : centerEditor), 'Pusat riset disimpan.', true)) setCenterEditor(null)
+      }}><Field label="Nama Pusat Riset"><input name="center_name" required maxLength={120} defaultValue={centers.get(centerEditor)} /></Field>
+        <div className="proposal-fields">
+          <Field label="Nama Kepala Pusat Riset" help="Beserta gelar, untuk blok 'Menyetujui' di dokumen RPD."><input name="head_name" maxLength={150} defaultValue={editedCenter?.head_name ?? ''} placeholder="Dr. Nama Kepala, M.Sc" /></Field>
+          <Field label="NIP Kepala Pusat Riset"><input name="head_nip" inputMode="numeric" pattern="[0-9 ]{8,40}" maxLength={40} defaultValue={editedCenter?.head_nip ?? ''} /></Field>
+          <Field label="Kota Tanda Tangan" help="Contoh: Rumpin"><input name="signature_city" maxLength={80} defaultValue={editedCenter?.signature_city ?? ''} /></Field>
+        </div>
+        <div className="form-actions"><button type="button" className="button" onClick={() => setCenterEditor(null)}>Batal</button><button className="button primary" disabled={saving}>Simpan Pusat Riset</button></div></form>}
     </section>}
   </>
 }

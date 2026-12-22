@@ -11,6 +11,8 @@ export function canAccessRoute(role, path) {
   return role === 'ketua' && (['/dashboard', '/user-guide', '/proposals', chartsReportPath].includes(path) || /^\/(verifikasi|proposals)\/[1-9]\d*$/.test(path))
 }
 export const canManageResearchData = role => role === 'operator' || role === 'admin'
+export const canManagePurchases = role => role === 'operator' || role === 'admin'
+export const canViewPurchases = role => ['operator', 'finance', 'admin'].includes(role)
 export const canManageTransactions = role => ['operator', 'finance', 'admin'].includes(role)
 export const canReviewTransactions = role => ['ketua', 'finance', 'admin'].includes(role)
 export const types = { PURWARUPA: 'Purwarupa', MODEL: 'Model', UNCLASSIFIED: 'Belum diklasifikasikan' }
@@ -47,6 +49,8 @@ export function saveProposal(state, input, editingId, role) {
   if (!Number.isSafeInteger(ceiling) || ceiling <= 0) throw new Error('Pagu anggaran harus berupa rupiah bulat lebih dari nol.')
   const previous = state.proposals.find(p => p.id === editingId)
   if (editingId && !previous) throw new Error('Data periset tidak ditemukan.')
+  const funding_source = input.funding_source ?? previous?.funding_source ?? 'BKU'
+  if (!['BKU', 'RIIM'].includes(funding_source)) throw new Error('Pilih sumber anggaran BKU atau RIIM.')
   const fiscal_year = Number(input.fiscal_year ?? previous?.fiscal_year ?? new Date().getFullYear() + 1)
   if (!Number.isSafeInteger(fiscal_year) || fiscal_year < 2000 || fiscal_year > 2100) throw new Error('Tahun anggaran harus antara 2000 dan 2100.')
   const program_project_id = input.program_project_id === undefined
@@ -71,7 +75,7 @@ export function saveProposal(state, input, editingId, role) {
   const adjusted = previous && ceiling !== Number(previous.total_fund)
     ? resizeBudgetItems(items, state.transactions, ceiling)
     : items
-  const row = { organization_id: organizations[0].id, contract_number: 'DEMO/' + String(id).padStart(3, '0'), type: 'UNCLASSIFIED', ...previous, id, title, researcher_name, total_fund: String(ceiling), fiscal_year, program_project_id, budget_items: adjusted }
+  const row = { organization_id: organizations[0].id, contract_number: 'DEMO/' + String(id).padStart(3, '0'), type: 'UNCLASSIFIED', ...previous, id, title, researcher_name, total_fund: String(ceiling), fiscal_year, funding_source, program_project_id, budget_items: adjusted }
   return { ...state, lastProposalId: Math.max(state.lastProposalId ?? 0, id), proposals: previous ? state.proposals.map(p => p.id === id ? row : p) : [...state.proposals, row] }
 }
 function normalizeBudgetItems(items, proposalId) {
