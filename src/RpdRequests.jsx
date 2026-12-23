@@ -10,6 +10,7 @@ import {
 import { findRpdImportSheets, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
 import { excelImageToFile, rasterizeImage } from './rpd-image.mjs'
 import RupiahInput from './RupiahInput.jsx'
+import RequestTimeline from './RequestTimeline.jsx'
 
 const statusLabels = { DRAFT: 'Draf', PENDING: 'Menunggu Verifikasi', APPROVED: 'Disetujui', REJECTED: 'Perlu Perbaikan' }
 const rpdExportColumns = [
@@ -126,8 +127,8 @@ function RpdRequestCard({ request, researcher, proposal, centerName, api, state,
     <div className="rpd-request-heading">
       <div>
         <h2>{researcher?.name ?? 'Periset'} · {proposal?.title ?? 'Proposal'}</h2>
-        <p><span className={'status ' + request.status.toLowerCase()}>{statusLabels[request.status]}</span>
-          {' · Diperbarui '}{new Date(request.updated_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+        <p><span className={'status ' + request.status.toLowerCase()}>{statusLabels[request.status]}</span></p>
+        <RequestTimeline request={request} />
         {request.reviewer_note && <p className="rpd-review-note">Catatan verifikasi: {request.reviewer_note}</p>}
       </div>
       {(researcherView || reviewerView) && <div className="actions">
