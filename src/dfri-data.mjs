@@ -1,4 +1,4 @@
-import { approvedTotal, canManagePurchases, canManageResearchData, canViewPurchases, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
+import { approvedTotal, canManagePurchases, canManageResearchData, canManageRpdSignatures, canViewPurchases, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
 import { isDebit } from './transaction-ledger.mjs'
 import { createRpdId, normalizeNip, normalizeRpdItems } from './rpd.mjs'
 import { validatePurchaseDocument } from './purchase-rekap.mjs'
@@ -53,11 +53,11 @@ async function result(request) {
   return data
 }
 
-async function allRows(client, table, ascending, columns = '*') {
+async function allRows(client, table, ascending, columns = '*', orderColumn = 'id') {
   const rows = []
   const limit = 100
   for (let from = 0; ; from += limit) {
-    const page = await result(client.from(table).select(columns).order('id', { ascending }).range(from, from + limit - 1))
+    const page = await result(client.from(table).select(columns).order(orderColumn, { ascending }).range(from, from + limit - 1))
     rows.push(...page)
     if (page.length < limit) return rows
   }
@@ -72,6 +72,15 @@ async function loadPurchases(client) {
   } catch (error) {
     if (!['PGRST205', '42P01'].includes(error.code) || !/\b(purchase_items|purchase_documents)\b/i.test(error.message)) throw error
     return { items: [], documents: [], available: false }
+  }
+}
+
+async function loadRpdSignatureStatuses(client) {
+  try {
+    return { rows: await allRows(client, 'rpd_signature_status', false, '*', 'rpd_request_id'), available: true }
+  } catch (error) {
+    if (!['PGRST205', '42P01'].includes(error.code) || !/\brpd_signature_status\b/i.test(error.message)) throw error
+    return { rows: [], available: false }
   }
 }
 
@@ -107,6 +116,12 @@ export function createDfriData(client) {
       const channel = client.channel('dfri-rpd-requests:' + ++transactionSubscription)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'rpd_requests' }, () => onChange())
         .subscribe(status => { if (status === 'SUBSCRIBED') onChange() })
+      return () => { void client.removeChannel(channel) }
+    },
+    subscribeToRpdSignatureStatus(onChange) {
+      const channel = client.channel('dfri-rpd-signatures:' + ++transactionSubscription)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'rpd_signature_status' }, () => onChange())
+        .subscribe()
       return () => { void client.removeChannel(channel) }
     },
     subscribeToPurchaseItems(onChange) {
@@ -151,10 +166,11 @@ export function createDfriData(client) {
       const profiles = await result(client.from('profiles').select('id,role,display_name'))
       const profile = profiles.find(p => p.id === user.id)
       if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin'].includes(profile.role)) throw new Error('Profil akun DFRI belum tersedia.')
-      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases] = await Promise.all([
+      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures] = await Promise.all([
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
         allRows(client, 'researchers', true), allRows(client, 'rpd_requests', false),
         canViewPurchases(profile.role) ? loadPurchases(client) : { items: [], documents: [], available: false },
+        canManageRpdSignatures(profile.role) ? loadRpdSignatureStatuses(client) : { rows: [], available: false },
       ])
       const researchers = researcherRows.map(row => ({ ...row, id: Number(row.id), proposal_id: Number(row.proposal_id),
         pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) }))
@@ -171,6 +187,8 @@ export function createDfriData(client) {
         transactions: transactions.map(row => ({ ...mapTransaction(row, profiles), researcherName: researcherNames.get(Number(row.researcher_id)) })),
         rpdRequests: rpdRequests.map(row => ({ ...row, id: Number(row.id), researcher_id: Number(row.researcher_id),
           proposal_id: Number(row.proposal_id), items: Array.isArray(row.items) ? row.items : [] })),
+        rpdSignatureAvailable: signatures.available,
+        rpdSignatureStatuses: signatures.rows.map(row => ({ ...row, rpd_request_id: Number(row.rpd_request_id), version: Number(row.version) })),
         purchaseAvailable: purchases.available,
         purchaseItems: purchases.items.map(row => ({ ...row, id: Number(row.id), rpd_request_id: Number(row.rpd_request_id),
           researcher_id: Number(row.researcher_id), proposal_id: Number(row.proposal_id) })),
@@ -259,6 +277,24 @@ export function createDfriData(client) {
       if (status === 'REJECTED' && !reviewer_note) throw new Error('Isi catatan jika menolak ajuan.')
       await requireChanged(client.from('rpd_requests').update({ status, reviewer_note })
         .eq('id', id).eq('status', 'PENDING').eq('version', request.version))
+    },
+    async updateRpdSignatureStatus(state, requestId, changes) {
+      if (!canManageRpdSignatures(state.role)) throw new Error('Hanya operator, Tim Keuangan, atau admin yang dapat mencatat tanda tangan RPD.')
+      const id = Number(requestId)
+      if (!Number.isSafeInteger(id) || id <= 0 || !state.rpdRequests.some(row => row.id === id && row.status === 'APPROVED')) {
+        throw new Error('Status tanda tangan hanya dapat dicatat untuk RPD yang sudah disetujui.')
+      }
+      const previous = (state.rpdSignatureStatuses ?? []).find(row => row.rpd_request_id === id)
+      const next = {
+        head_signed: Boolean(changes.head_signed ?? previous?.head_signed ?? false),
+        leader_signed: Boolean(changes.leader_signed ?? previous?.leader_signed ?? false),
+      }
+      const table = client.from('rpd_signature_status')
+      const query = previous
+        ? table.update(next).eq('rpd_request_id', id).eq('version', previous.version)
+        : table.insert({ rpd_request_id: id, ...next })
+      const row = await result(query.select('rpd_request_id').maybeSingle())
+      if (!row) throw new Error('Status tanda tangan sudah berubah atau Anda tidak memiliki akses. Muat ulang lalu coba lagi.')
     },
     async syncPurchaseItemsFromRpdRequest(state, requestId) {
       if (!canManagePurchases(state.role)) throw new Error('Hanya operator/admin yang dapat mengelola rekap pembelian.')

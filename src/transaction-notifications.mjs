@@ -1,3 +1,5 @@
+import { hasOperatorAccess } from './demo.mjs'
+
 const decisionLabels = { APPROVED: 'Pengajuan disetujui', REJECTED: 'Pengajuan ditolak' }
 
 const rpdDecisionLabels = { APPROVED: 'Ajuan RPD disetujui', REJECTED: 'Ajuan RPD ditolak' }
@@ -32,7 +34,7 @@ export function transactionNotifications(transactions, role, userId) {
 
 export function rpdNotifications(requests, role, userId, researcherId) {
   const notices = []
-  if (['operator', 'admin'].includes(role)) {
+  if (hasOperatorAccess(role) || role === 'admin') {
     notices.push(...requests.filter(row => row.status === 'PENDING' && row.created_by !== userId).map(row => ({
       id: `rpd:${row.id}:PENDING:${row.version}`,
       title: 'Ajuan RPD menunggu verifikasi',

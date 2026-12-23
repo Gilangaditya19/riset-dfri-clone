@@ -1,18 +1,25 @@
 import { chartsReportPath } from './report-charts.mjs'
 import { isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 
+// SEMENTARA: Tim Keuangan mendapat semua akses operator (di samping akses verifikasinya sendiri)
+// sampai data profil dari Tim Program tersedia. Set ke false untuk kembali ke akses Tim Keuangan
+// biasa, dan kembalikan dfri_private.has_role (lihat migrasi 202612230005_finance_operator_access.sql).
+export const FINANCE_ACTS_AS_OPERATOR = true
+export const hasOperatorAccess = role => role === 'operator' || (FINANCE_ACTS_AS_OPERATOR && role === 'finance')
+
 export function canAccessRoute(role, path) {
   const proposalDetails = /^\/proposals\/[1-9]\d*$/.test(path)
   if (role === 'admin') return true
   if (role === 'operator') return !path.startsWith('/verifikasi')
-  if (role === 'finance') return !path.startsWith('/periset') && path !== '/rpd'
+  if (role === 'finance') return FINANCE_ACTS_AS_OPERATOR || !path.startsWith('/periset')
   if (role === 'program') return ['/proposals', '/user-guide', chartsReportPath].includes(path) || proposalDetails
   if (role === 'researcher') return ['/proposals', '/user-guide', '/rpd', '/settings/profile'].includes(path) || proposalDetails
   return role === 'ketua' && (['/dashboard', '/user-guide', '/proposals', chartsReportPath].includes(path) || /^\/(verifikasi|proposals)\/[1-9]\d*$/.test(path))
 }
-export const canManageResearchData = role => role === 'operator' || role === 'admin'
-export const canManagePurchases = role => role === 'operator' || role === 'admin'
+export const canManageResearchData = role => hasOperatorAccess(role) || role === 'admin'
+export const canManagePurchases = role => hasOperatorAccess(role) || role === 'admin'
 export const canViewPurchases = role => ['operator', 'finance', 'admin'].includes(role)
+export const canManageRpdSignatures = role => ['operator', 'finance', 'admin'].includes(role)
 export const canManageTransactions = role => ['operator', 'finance', 'admin'].includes(role)
 export const canReviewTransactions = role => ['ketua', 'finance', 'admin'].includes(role)
 export const types = { PURWARUPA: 'Purwarupa', MODEL: 'Model', UNCLASSIFIED: 'Belum diklasifikasikan' }
