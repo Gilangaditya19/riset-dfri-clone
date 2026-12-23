@@ -3,7 +3,7 @@ import toast from 'react-hot-toast'
 import { BedDouble, CalendarDays, MapPin, Plane, Plus, Save, Send, Trash2, Users } from 'lucide-react'
 import { canManageResearchData, rupiah } from './demo.mjs'
 import RupiahInput from './RupiahInput.jsx'
-import { MAX_SPPD_TRAVELERS, SPPD_STATUS_LABELS, SPPD_TRANSPORT_TYPES, filterSppdRequests, sppdCosts, sppdDuration } from './sppd.mjs'
+import { MAX_SPPD_TRAVELERS, SPPD_STATUS_LABELS, SPPD_TRANSPORT_TYPES, exactResearcherMatch, filterSppdRequests, sppdCosts, sppdDuration, travelerSuggestions } from './sppd.mjs'
 
 function Field({ label, children, wide }) {
   return <label className={'field' + (wide ? ' sppd-wide' : '')}><span>{label}</span>{children}</label>
@@ -34,6 +34,41 @@ function formFromRequest(request) {
     transport_cost: request.transport_cost ? String(request.transport_cost) : '',
     lodging_rate: request.lodging_rate ? String(request.lodging_rate) : '',
   }
+}
+
+// Name field that suggests researchers from the database while typing; free text stays allowed for people outside the system.
+function TravelerNameInput({ id, value, required, suggestionsFor, describe, onType, onPick }) {
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(-1)
+  const suggestions = open ? suggestionsFor(value) : []
+  const listId = id + '-options'
+  function pick(row) {
+    onPick(row.researcher)
+    setOpen(false)
+    setActive(-1)
+  }
+  return <div className="sppd-name-combo">
+    <input id={id} value={value} required={required} maxLength={150} autoComplete="off" placeholder="Ketik nama periset, atau tulis manual"
+      role="combobox" aria-autocomplete="list" aria-expanded={suggestions.length > 0} aria-controls={listId}
+      aria-activedescendant={active >= 0 && suggestions[active] ? listId + '-' + active : undefined}
+      onFocus={() => setOpen(true)} onBlur={() => { setOpen(false); setActive(-1) }}
+      onChange={event => { onType(event.target.value); setOpen(true); setActive(-1) }}
+      onKeyDown={event => {
+        if (event.key === 'Escape') { setOpen(false); setActive(-1); return }
+        if (!suggestions.length) { if (event.key === 'ArrowDown') setOpen(true); return }
+        if (event.key === 'ArrowDown') { event.preventDefault(); setActive(index => (index + 1) % suggestions.length) }
+        if (event.key === 'ArrowUp') { event.preventDefault(); setActive(index => (index <= 0 ? suggestions.length : index) - 1) }
+        if (event.key === 'Enter' && active >= 0 && suggestions[active]) { event.preventDefault(); pick(suggestions[active]) }
+      }} />
+    {suggestions.length > 0 && <ul id={listId} role="listbox" className="sppd-name-options" aria-label="Periset di database">
+      {suggestions.map((row, index) => <li key={row.researcher.id} id={listId + '-' + index} role="option" aria-selected={index === active}
+        className={index === active ? 'active' : undefined} onMouseDown={event => event.preventDefault()}
+        onMouseEnter={() => setActive(index)} onClick={() => pick(row)}>
+        <strong>{row.researcher.name}</strong>{row.team && <span className="sppd-team-badge">Tim proposal</span>}
+        <small>{describe(row.researcher)}</small>
+      </li>)}
+    </ul>}
+  </div>
 }
 
 function CostTable({ costs }) {
@@ -120,9 +155,6 @@ export default function SppdRequests({ state, write, saving }) {
   const [query, setQuery] = useState('')
   const editing = requests.find(request => request.id === editingId)
   const formResearcher = state.researchers.find(row => row.id === Number(form.researcher_id))
-  const teamMembers = useMemo(() => formResearcher
-    ? state.researchers.filter(row => row.proposal_id === formResearcher.proposal_id).sort((a, b) => a.name.localeCompare(b.name, 'id'))
-    : [], [state.researchers, formResearcher])
   const duration = sppdDuration(form.departure_date, form.return_date)
   const formCosts = sppdCosts({ ...form, travelers: form.travelers.filter(row => row.name.trim()) })
   const transport = SPPD_TRANSPORT_TYPES[form.transport_type]
@@ -173,9 +205,26 @@ export default function SppdRequests({ state, write, saving }) {
     }
   }
 
-  function pickTraveler(index, name) {
-    const match = teamMembers.find(row => row.name === name)
+  function typeTraveler(index, name) {
+    const match = exactResearcherMatch(state.researchers, name)
     updateTraveler(index, match ? { name, nip: match.nip ?? '' } : { name })
+  }
+
+  function pickTraveler(index, researcher) {
+    updateTraveler(index, { name: researcher.name, nip: researcher.nip ?? '' })
+    // Staff filing a new request: picking the first traveler also chooses the requesting researcher if none is chosen yet.
+    if (index === 0 && reviewerView && !editing && !form.researcher_id) update({ researcher_id: String(researcher.id) })
+  }
+
+  const travelerSuggestionsFor = index => query => travelerSuggestions(state.researchers, query, {
+    proposalId: formResearcher?.proposal_id ?? null,
+    exclude: form.travelers.filter((_, i) => i !== index).map(row => row.name),
+  })
+
+  function describeResearcher(researcher) {
+    const proposal = state.proposals.find(row => row.id === researcher.proposal_id)
+    const center = state.centers.find(row => row.id === researcher.pusat_riset_id)
+    return [researcher.nip ? 'NIP. ' + researcher.nip : 'NIP belum diisi', center?.name, proposal?.contract_number || proposal?.title].filter(Boolean).join(' · ')
   }
 
   const heading = <header className="page-heading">
@@ -215,13 +264,14 @@ export default function SppdRequests({ state, write, saving }) {
 
         <fieldset className="sppd-section">
           <legend><Users size={16} aria-hidden="true" /> 1. Nama periset dan anggota yang berangkat</legend>
-          <datalist id="sppd-team-members">{teamMembers.map(row => <option key={row.id} value={row.name} />)}</datalist>
+          <p className="sppd-muted">Ketik nama untuk memilih dari data periset (NIP terisi otomatis). Untuk anggota yang belum terdaftar, tulis saja namanya secara manual.</p>
           <div className="sppd-travelers-form">
             {form.travelers.map((row, index) => <div className="sppd-traveler-row" key={index}>
               <span className="sppd-traveler-number">{index + 1}.</span>
               <Field label={index === 0 ? 'Nama (ketua/periset)' : 'Nama anggota'}>
-                <input value={row.name} list="sppd-team-members" maxLength={150} required={index === 0}
-                  onChange={event => pickTraveler(index, event.target.value)} placeholder="Nama lengkap beserta gelar" />
+                <TravelerNameInput id={'sppd-traveler-' + index} value={row.name} required={index === 0}
+                  suggestionsFor={travelerSuggestionsFor(index)} describe={describeResearcher}
+                  onType={name => typeTraveler(index, name)} onPick={researcher => pickTraveler(index, researcher)} />
               </Field>
               <Field label="NIP (opsional)">
                 <input value={row.nip} inputMode="numeric" pattern="[0-9 ]{8,40}" maxLength={40} onChange={event => updateTraveler(index, { nip: event.target.value })} />

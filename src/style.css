@@ -334,6 +334,13 @@ td.empty{text-align:center;color:var(--muted);padding:26px}
 .sppd-traveler-row{display:grid;grid-template-columns:24px minmax(0,2fr) minmax(0,1fr) auto;gap:10px;align-items:end}
 .sppd-traveler-number{padding-bottom:9px;font-weight:600;color:var(--muted)}
 .sppd-traveler-row>.button{padding:8px 10px}
+.sppd-name-combo{position:relative;min-width:0}
+.sppd-name-options{position:absolute;z-index:30;top:calc(100% + 4px);left:0;right:0;margin:0;padding:4px;list-style:none;background:var(--bg);border:1px solid var(--border);border-radius:9px;box-shadow:0 10px 28px #192b4224;max-height:290px;overflow-y:auto}
+.sppd-name-options li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;row-gap:1px;align-items:center;padding:7px 10px;border-radius:6px;cursor:pointer;font-weight:400}
+.sppd-name-options li.active{background:var(--selected)}
+.sppd-name-options li strong{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sppd-name-options li small{grid-column:1/-1;color:var(--muted);font-size:12px}
+.sppd-team-badge{font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;background:#dcfce7;color:#166534;white-space:nowrap}
 .sppd-transport-types{display:flex;flex-wrap:wrap;gap:8px}
 .sppd-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:999px;padding:6px 14px 6px 10px;cursor:pointer;font-size:14px;background:var(--bg)}
 .sppd-chip input{margin:0;accent-color:var(--button)}

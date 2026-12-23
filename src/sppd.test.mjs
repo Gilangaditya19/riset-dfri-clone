@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { filterSppdRequests, normalizeSppdInput, sppdCosts, sppdDuration } from './sppd.mjs'
+import { exactResearcherMatch, filterSppdRequests, normalizeSppdInput, sppdCosts, sppdDuration, travelerSuggestions } from './sppd.mjs'
 
 const input = {
   travelers: [{ name: ' Dony Hidayat ', nip: '1980 0101 2005 011001' }, { name: 'Kirana', nip: '' }, { name: '', nip: '' }],
@@ -44,6 +44,35 @@ test('sppdCosts multiplies daily allowance by people × days and lodging by peop
   const costs = sppdCosts({ ...normalizeSppdInput(input), lodging_rate: 750000 })
   assert.deepEqual(costs, { travelers: 2, days: 3, nights: 2, daily: 2460000, lodging: 3000000, transport: 4500000, total: 9960000 })
   assert.equal(sppdCosts({ travelers: [], departure_date: '', return_date: '' }).total, 0)
+})
+
+const people = [
+  { id: 1, name: 'Dr. Dony Hidayat', nip: '198001012005011001', proposal_id: 3 },
+  { id: 2, name: 'Kirana Putri', nip: null, proposal_id: 3 },
+  { id: 3, name: 'Dodi Saputra', nip: '199002022015021002', proposal_id: 4 },
+  { id: 4, name: 'Andi Doni', nip: null, proposal_id: 4 },
+  { id: 5, name: 'Rékha', nip: null, proposal_id: 5 },
+]
+
+test('travelerSuggestions searches every researcher, team first, then names starting with the query', () => {
+  const names = (query, options) => travelerSuggestions(people, query, options).map(row => row.researcher.name)
+  assert.deepEqual(names('do'), ['Dodi Saputra', 'Andi Doni', 'Dr. Dony Hidayat'])
+  assert.deepEqual(names('do', { proposalId: 3 }), ['Dr. Dony Hidayat', 'Dodi Saputra', 'Andi Doni'])
+  assert.deepEqual(names('19900202'), ['Dodi Saputra'])
+  assert.deepEqual(names('rekha'), ['Rékha'])
+  assert.deepEqual(names('', { proposalId: 3 }), ['Dr. Dony Hidayat', 'Kirana Putri'])
+  assert.deepEqual(names(''), [])
+  assert.deepEqual(names('do', { exclude: ['dodi saputra '] }), ['Andi Doni', 'Dr. Dony Hidayat'])
+  assert.equal(travelerSuggestions(people, 'a', { limit: 2 }).length, 2)
+  assert.equal(travelerSuggestions(people, 'kirana', { proposalId: 3 })[0].team, true)
+})
+
+test('exactResearcherMatch finds one researcher by full name, ignoring case and accents', () => {
+  assert.equal(exactResearcherMatch(people, ' kirana putri ').id, 2)
+  assert.equal(exactResearcherMatch(people, 'REKHA').id, 5)
+  assert.equal(exactResearcherMatch(people, 'Kirana'), null)
+  assert.equal(exactResearcherMatch([...people, { id: 9, name: 'Kirana Putri' }], 'Kirana Putri'), null)
+  assert.equal(exactResearcherMatch(people, ''), null)
 })
 
 test('filterSppdRequests filters by status and searches travelers, destination and proposal', () => {
