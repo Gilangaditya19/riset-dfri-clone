@@ -3,6 +3,7 @@ import { isDebit } from './transaction-ledger.mjs'
 import { createRpdId, normalizeNip, normalizeRpdItems } from './rpd.mjs'
 import { validatePurchaseDocument } from './purchase-rekap.mjs'
 import { normalizeSppdInput } from './sppd.mjs'
+import { researcherDeleteBlockers, researcherDeleteMessage } from './researcher-delete.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
 export const minPasswordLength = 6
@@ -494,10 +495,14 @@ export function createDfriData(client) {
     },
     async deleteResearcher(state, id) {
       requireOperator(state)
+      const name = state.researchers?.find(row => row.id === id)?.name
+      const blockers = researcherDeleteBlockers(state, id)
+      if (blockers.length) throw new Error(researcherDeleteMessage(name, blockers))
       try {
         await requireChanged(client.from('researchers').delete().eq('id', id))
       } catch (error) {
-        if (error.code === '23503') throw new Error('Periset masih memiliki transaksi dan tidak dapat dihapus.')
+        // Records this account cannot see (or added meanwhile) can still block the delete in the database.
+        if (error.code === '23503') throw new Error(researcherDeleteMessage(name, []))
         throw error
       }
     },
