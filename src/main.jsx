@@ -15,6 +15,7 @@ import { chartsReportPath } from './report-charts.mjs'
 import { cashBalance, isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 import { markNotificationsRead, readNotificationIds, rpdNotifications, selectNotificationSnapshot, transactionNotifications } from './transaction-notifications.mjs'
 import { RocketLoader } from './rocket-loader.mjs'
+import RupiahInput from './RupiahInput.jsx'
 import { guideSectionId, normalizeGuidePath } from './user-guide.mjs'
 import '@fontsource-variable/roboto-condensed'
 import '@fontsource-variable/source-serif-4'
@@ -662,7 +663,7 @@ function Researchers({ state, write, saving }) {
             <option value="">Pilih Pusat Riset</option>
             {state.centers.filter(center => !proposal?.pusat_riset_ids?.length || proposal.pusat_riset_ids.includes(center.id)).map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
           </select></Field>
-          <Field label="Pagu Anggaran (Rp)" help={proposal && <>Sisa pagu proposal: {rupiah(allowance)}<br />Sisa setelah alokasi ini: {rupiah(allowance - Number(pagu))}</>}><input name="pagu" type="number" min="0" value={pagu} onChange={event => setPagu(event.target.value)} required /></Field>
+          <Field label="Pagu Anggaran (Rp)" help={proposal && <>Sisa pagu proposal: {rupiah(allowance)}<br />Sisa setelah alokasi ini: {rupiah(allowance - Number(pagu))}</>}><RupiahInput name="pagu" min={0} value={pagu} onValueChange={setPagu} required /></Field>
           <div className="form-actions">{selected && <button type="button" className="button" onClick={() => edit(null)}>Batal</button>}<button className="button primary" disabled={saving}><Save size={16} /> Simpan Periset</button></div>
         </form>
       </section>
@@ -781,7 +782,7 @@ function ProposalEditor({ proposal, centers, researchers, fiscalYears, defaultFi
         <Field label="Tahun Anggaran"><select name="fiscal_year" required defaultValue={proposal?.fiscal_year ?? defaultFiscalYear}>{fiscalYears.map(year => <option key={year} value={year}>{year}</option>)}</select></Field>
         <Field label="Sumber Anggaran"><select name="funding_source" defaultValue={proposal?.funding_source ?? 'BKU'}><option value="BKU">BKU</option><option value="RIIM">RIIM</option></select></Field>
         <Field label="ID Proyek Tim Program"><input name="program_project_id" maxLength={120} defaultValue={proposal?.program_project_id ?? ''} /></Field>
-        <Field label="Total Pagu RAB (Rp)" help="Dihitung otomatis dari seluruh pos RAB."><input name="total_fund" type="number" min="1" step="1" value={totalFund} readOnly /></Field>
+        <Field label="Total Pagu RAB (Rp)" help="Dihitung otomatis dari seluruh pos RAB."><RupiahInput name="total_fund" value={totalFund} readOnly /></Field>
         <Field label="Jenis"><select name="type" defaultValue={proposal?.type ?? 'UNCLASSIFIED'}>{Object.entries(types).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <Field label="Status Proposal"><select name="proposal_status" defaultValue={proposal?.proposal_status ?? 'ACTIVE'}>{Object.entries(proposalStatuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <Field label="Periode"><input name="period" maxLength={80} defaultValue={proposal?.period ?? ''} /></Field>
@@ -803,7 +804,7 @@ function ProposalEditor({ proposal, centers, researchers, fiscalYears, defaultFi
           const used = proposal && transactions.some(transaction => transaction.proposal_id === proposal.id && transaction.budget_item_id === item.id)
           return <div className="rab-item-fields" key={item.id}>
             <Field label="Nama Pos Anggaran"><input value={item.name} maxLength={120} required onChange={event => updateBudgetItem(item.id, 'name', event.target.value)} /></Field>
-            <Field label="Pagu Pos (Rp)"><input type="number" min="0" step="1" value={item.amount} required onChange={event => updateBudgetItem(item.id, 'amount', event.target.value)} /></Field>
+            <Field label="Pagu Pos (Rp)"><RupiahInput min={0} value={item.amount} required onValueChange={value => updateBudgetItem(item.id, 'amount', value)} /></Field>
             <button type="button" className="button danger-text" aria-label={'Hapus pos ' + (item.name || 'RAB')} title={used ? 'Pos ini sudah memiliki transaksi dan tidak dapat dihapus.' : undefined} disabled={used || budgetItems.length === 1} onClick={() => removeBudgetItem(item.id)}>Hapus</button>
           </div>
         })}
@@ -989,7 +990,7 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
         <Field label="Tanggal Transaksi"><input name="transaction_date" type="date" value={data.transaction_date} onChange={update} required /></Field>
         {!debit && <Field label="Pos Anggaran Proposal (RAB)" help={balance ? 'Sisa anggaran proposal setelah dikurangi pengajuan yang menunggu verifikasi: ' + rupiah(balance.remaining - balance.pending) : undefined}><select name="budget_item_id" value={data.budget_item_id ?? ''} onChange={update} required><option value="">Pilih Item Anggaran</option>{items.map(b => <option value={b.id} key={b.id}>{b.name} — Sisa {rupiah(available(b, state.transactions, trx?.id))}</option>)}</select></Field>}
         <Field label="Uraian Pengeluaran"><input name="description" value={data.description} onChange={update} placeholder="Contoh: Pembelian bahan kimia X untuk penelitian" required /></Field>
-        <Field label="Nominal (Rp)"><input name="amount" type="number" min="1" value={data.amount} onChange={update} placeholder="0" required /></Field>
+        <Field label="Nominal (Rp)"><RupiahInput name="amount" min={1} value={data.amount} onValueChange={amount => setData(current => ({ ...current, amount }))} required /></Field>
         <Field label="Link Bukti SPJ (Opsional)" help="URL ke Google Drive atau penyimpanan cloud lainnya."><input type="url" name="spj_link" value={data.spj_link} onChange={update} placeholder="https://" /></Field>
         <Field label="Nama Penerima Uang" help={debit ? 'Jika dikosongkan, akan menggunakan nama pengusul.' : 'Jika dikosongkan, akan menggunakan nama Ketua Riset.'}><input name="recipient_name" value={data.recipient_name} onChange={update} placeholder="Opsional" /></Field>
         {error && <p role="alert" className="error">{error}</p>}
