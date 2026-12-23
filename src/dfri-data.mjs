@@ -1,7 +1,8 @@
-import { approvedTotal, canManagePurchases, canManageResearchData, canManageRpdSignatures, canViewPurchases, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
+import { approvedTotal, canManagePurchases, canManageResearchData, canManageRpdSignatures, canViewPurchases, canViewSppd, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
 import { isDebit } from './transaction-ledger.mjs'
 import { createRpdId, normalizeNip, normalizeRpdItems } from './rpd.mjs'
 import { validatePurchaseDocument } from './purchase-rekap.mjs'
+import { normalizeSppdInput } from './sppd.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
 export const minPasswordLength = 6
@@ -93,6 +94,23 @@ async function loadRpdSignedDocuments(client) {
   }
 }
 
+async function loadSppdRequests(client) {
+  try {
+    return { rows: await allRows(client, 'sppd_requests', false), available: true }
+  } catch (error) {
+    if (!['PGRST205', '42P01'].includes(error.code) || !/\bsppd_requests\b/i.test(error.message)) throw error
+    return { rows: [], available: false }
+  }
+}
+
+const mapSppdRequest = row => ({
+  ...row, id: Number(row.id), researcher_id: Number(row.researcher_id), proposal_id: Number(row.proposal_id), version: Number(row.version),
+  travelers: Array.isArray(row.travelers) ? row.travelers : [],
+  departure_time: row.departure_time ? String(row.departure_time).slice(0, 5) : null,
+  return_time: row.return_time ? String(row.return_time).slice(0, 5) : null,
+  daily_allowance_rate: Number(row.daily_allowance_rate), transport_cost: Number(row.transport_cost), lodging_rate: Number(row.lodging_rate),
+})
+
 async function requireChanged(query, message = 'Data sudah berubah atau Anda tidak memiliki akses. Muat ulang lalu coba lagi.') {
   const row = await result(query.select('id').maybeSingle())
   if (!row) throw new Error(message)
@@ -125,6 +143,12 @@ export function createDfriData(client) {
       const channel = client.channel('dfri-rpd-requests:' + ++transactionSubscription)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'rpd_requests' }, () => onChange())
         .subscribe(status => { if (status === 'SUBSCRIBED') onChange() })
+      return () => { void client.removeChannel(channel) }
+    },
+    subscribeToSppdRequests(onChange) {
+      const channel = client.channel('dfri-sppd-requests:' + ++transactionSubscription)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'sppd_requests' }, () => onChange())
+        .subscribe()
       return () => { void client.removeChannel(channel) }
     },
     subscribeToRpdSignatureStatus(onChange) {
@@ -176,12 +200,13 @@ export function createDfriData(client) {
       const profiles = await result(client.from('profiles').select('id,role,display_name'))
       const profile = profiles.find(p => p.id === user.id)
       if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin'].includes(profile.role)) throw new Error('Profil akun DFRI belum tersedia.')
-      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments] = await Promise.all([
+      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd] = await Promise.all([
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
         allRows(client, 'researchers', true), allRows(client, 'rpd_requests', false),
         canViewPurchases(profile.role) ? loadPurchases(client) : { items: [], documents: [], available: false },
         canManageRpdSignatures(profile.role) ? loadRpdSignatureStatuses(client) : { rows: [], available: false },
         canManageRpdSignatures(profile.role) ? loadRpdSignedDocuments(client) : { rows: [], available: false },
+        canViewSppd(profile.role) ? loadSppdRequests(client) : { rows: [], available: false },
       ])
       const researchers = researcherRows.map(row => ({ ...row, id: Number(row.id), proposal_id: Number(row.proposal_id),
         pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) }))
@@ -200,6 +225,8 @@ export function createDfriData(client) {
           proposal_id: Number(row.proposal_id), items: Array.isArray(row.items) ? row.items : [] })),
         rpdSignatureAvailable: signatures.available,
         rpdSignatureStatuses: signatures.rows.map(row => ({ ...row, rpd_request_id: Number(row.rpd_request_id), version: Number(row.version) })),
+        sppdAvailable: sppd.available,
+        sppdRequests: sppd.rows.map(mapSppdRequest),
         rpdSignedDocumentsAvailable: signedDocuments.available,
         rpdSignedDocuments: signedDocuments.rows.map(row => ({ ...row, id: Number(row.id), rpd_request_id: Number(row.rpd_request_id), size_bytes: Number(row.size_bytes) })),
         purchaseAvailable: purchases.available,
@@ -289,6 +316,46 @@ export function createDfriData(client) {
       const reviewer_note = String(note ?? '').trim()
       if (status === 'REJECTED' && !reviewer_note) throw new Error('Isi catatan jika menolak ajuan.')
       await requireChanged(client.from('rpd_requests').update({ status, reviewer_note })
+        .eq('id', id).eq('status', 'PENDING').eq('version', request.version))
+    },
+    async saveSppdRequest(state, input, id) {
+      const staff = canManageResearchData(state.role)
+      if (!staff && state.role !== 'researcher') throw new Error('Peran ini tidak dapat membuat atau mengubah ajuan SPPD.')
+      const previous = id == null ? null : (state.sppdRequests ?? []).find(request => request.id === id)
+      if (id != null && !previous) throw new Error('Ajuan SPPD tidak ditemukan. Muat ulang lalu coba lagi.')
+      const researcher = previous
+        ? state.researchers.find(row => row.id === previous.researcher_id)
+        : staff
+          ? state.researchers.find(row => row.id === Number(input.researcher_id))
+          : state.researchers.find(row => row.profile_id === state.auth.user.id)
+      if (!researcher) throw new Error(staff ? 'Pilih periset yang valid.' : 'Akun belum ditautkan ke data periset.')
+      if (!staff && researcher.profile_id !== state.auth.user.id) throw new Error('Ajuan SPPD ini bukan milik akun Anda.')
+      if (!state.proposals.some(row => row.id === researcher.proposal_id)) throw new Error('Proposal untuk periset ini tidak tersedia.')
+      const status = previous && previous.status !== 'DRAFT' ? 'PENDING' : input.status
+      if (!['DRAFT', 'PENDING'].includes(status)) throw new Error('Status ajuan SPPD tidak valid.')
+      const fields = { ...normalizeSppdInput(input), status }
+      const table = client.from('sppd_requests')
+      if (previous) {
+        await requireChanged(table.update(fields).eq('id', previous.id).eq('status', previous.status).eq('version', previous.version))
+      } else {
+        await result(table.insert({ researcher_id: researcher.id, proposal_id: researcher.proposal_id, ...fields }))
+      }
+    },
+    async deleteSppdRequest(state, id) {
+      const request = (state.sppdRequests ?? []).find(row => row.id === id)
+      if (!request || request.status !== 'DRAFT' || request.created_by !== state.auth.user.id) {
+        throw new Error('Hanya draf SPPD yang Anda buat sendiri yang dapat dihapus.')
+      }
+      await requireChanged(client.from('sppd_requests').delete().eq('id', id).eq('status', 'DRAFT'))
+    },
+    async reviewSppdRequest(state, id, status, note) {
+      if (!canManageResearchData(state.role)) throw new Error('Hanya operator/admin yang dapat memverifikasi ajuan SPPD.')
+      const request = (state.sppdRequests ?? []).find(row => row.id === id)
+      if (!request || request.status !== 'PENDING') throw new Error('Ajuan SPPD sudah berubah. Muat ulang lalu coba lagi.')
+      if (!['APPROVED', 'REJECTED'].includes(status)) throw new Error('Keputusan verifikasi tidak valid.')
+      const reviewer_note = String(note ?? '').trim()
+      if (status === 'REJECTED' && !reviewer_note) throw new Error('Isi catatan jika mengembalikan ajuan.')
+      await requireChanged(client.from('sppd_requests').update({ status, reviewer_note })
         .eq('id', id).eq('status', 'PENDING').eq('version', request.version))
     },
     async updateRpdSignatureStatus(state, requestId, changes) {

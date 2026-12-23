@@ -34,6 +34,16 @@ Under **Transaksi & Keuangan → Pengajuan RPD**, operators, Tim Keuangan, and a
 
 On the same page, the **Dokumen TTD** column uploads the scanned or exported RPD after it has been signed (PDF, JPG, PNG, or WebP, up to 10 MB, several files per RPD). Files go to the private `rpd-signed-documents` bucket and open through short-lived signed links; only operators, Tim Keuangan, and admins can see them. The uploader or an admin can delete a document. Documents uploaded before the request's latest approval stay listed but are marked *Sebelum persetujuan terakhir* and do not count as uploaded in the filter and summary. Uploading does not tick the signature boxes: whoever uploads checks the document and marks the signatures it shows. Apply `supabase/migrations/202612230006_rpd_signed_documents.sql` to enable the column.
 
+**Manajemen Riset → Pengajuan SPPD** (Surat Perintah Perjalanan Dinas) lets a researcher, or an operator/admin on their behalf, file a business trip. A request lists:
+- who travels (the researcher and team members, with optional NIP; names from the same proposal are suggested);
+- the destination and an optional purpose;
+- departure and return dates;
+- the transport type (pesawat, kereta, kendaraan roda 4, or roda 2), with the flight, train, or vehicle details and the departure times;
+- the lodging;
+- the estimated cost.
+
+The estimate is computed from three rates: uang harian per person per day, penginapan per person per night, and transport as one total for everyone. Days are counted inclusively, and nights are days minus one. Requests follow the RPD lifecycle: save as a draft, submit for verification, then an operator/admin approves or returns them with a note. Editing a submitted or approved request sends it back for verification. Tim Keuangan sees submitted requests read-only. Apply `supabase/migrations/202612230007_sppd_requests.sql` before using the page; without it the page shows a notice.
+
 **Temporary:** until profile data from Tim Program is available, Tim Keuangan has every operator permission in addition to its own verification access. The switch is `FINANCE_ACTS_AS_OPERATOR` in `src/demo.mjs` plus `supabase/migrations/202612230005_finance_operator_access.sql`, which widens `dfri_private.has_role`. To restore the normal finance role, set the flag to `false` and run the original `has_role` definition quoted in that migration; finance then keeps the read-only RPD access and signature marking from `202612230004`.
 
 Printed and Excel RPD documents end with a signature block: **Menyetujui, Kepala <pusat riset>** (name, NIP and signing city set per center under **Kelola Pusat Riset**) and **Pengusul** (the team leader's name and NIP, editable by the researcher on the RPD page or by operators in Data Periset), dated when the request was submitted. The signature space is left empty for the official electronic-signature mark. Apply `supabase/migrations/202612230001_rpd_signatures.sql`.
