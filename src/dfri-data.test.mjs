@@ -618,6 +618,19 @@ test('deduplicates linked centers and protects proposals and centers in use', as
   assert.equal(writer.calls[0].delete, true)
 })
 
+test('explains which linked records keep a researcher from being deleted', async () => {
+  const researcher = { id: 2, name: 'Nama Periset', proposal_id: 3, pusat_riset_id: 5 }
+  const state = { role: 'operator', researchers: [researcher], proposals: [], transactions: [{ researcher_id: 2 }],
+    rpdRequests: [{ researcher_id: 2 }, { researcher_id: 2 }], sppdRequests: [], purchaseItems: [] }
+  const blocked = fakeClient({ researchers: [{ id: 2 }] })
+  await assert.rejects(createDfriData(blocked.client).deleteResearcher(state, 2),
+    { message: 'Periset Nama Periset tidak dapat dihapus karena masih memiliki 1 transaksi dan 2 ajuan RPD. Gunakan Edit jika hanya ingin memindahkan proposal atau pusat riset.' })
+  assert.equal(blocked.calls.length, 0)
+  const hidden = fakeClient({}, { error: { code: '23503' } })
+  await assert.rejects(createDfriData(hidden.client).deleteResearcher({ ...state, transactions: [], rpdRequests: [] }, 2),
+    /Nama Periset tidak dapat dihapus karena masih dirujuk oleh transaksi, ajuan RPD\/SPPD, rekap pembelian, atau proposal/)
+})
+
 test('proposal centers are authoritative; researcher centers only fill in when a proposal has none', async () => {
   const writer = fakeClient({ pusat_riset: { id: 5 } })
   const api = createDfriData(writer.client)
