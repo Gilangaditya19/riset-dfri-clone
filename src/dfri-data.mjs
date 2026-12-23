@@ -1,6 +1,7 @@
-import { approvedTotal, canManageResearchData, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
+import { approvedTotal, canManagePurchases, canManageResearchData, canViewPurchases, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
 import { isDebit } from './transaction-ledger.mjs'
-import { createRpdId, normalizeRpdItems } from './rpd.mjs'
+import { createRpdId, normalizeNip, normalizeRpdItems } from './rpd.mjs'
+import { validatePurchaseDocument } from './purchase-rekap.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
 export const minPasswordLength = 6
@@ -30,9 +31,13 @@ export function researcherBudget(researcher, transactions) {
 
 function mapProposal(row, linkedCenters) {
   const pusat_riset_id = row.pusat_riset_id == null ? null : Number(row.pusat_riset_id)
-  const centerIds = linkedCenters ?? (pusat_riset_id === null ? [] : [pusat_riset_id])
+  const pusat_riset_ids = Array.isArray(row.pusat_riset_ids) && row.pusat_riset_ids.length
+    ? [...new Set(row.pusat_riset_ids.map(Number))]
+    : pusat_riset_id === null ? [] : [pusat_riset_id]
+  // The centers chosen on the proposal are authoritative; researcher centers only fill in for proposals that have none.
+  const centerIds = pusat_riset_ids.length ? pusat_riset_ids : [...(linkedCenters ?? [])]
   return { ...row, id: Number(row.id), organization_id: organizations[0].id,
-    fiscal_year: Number(row.fiscal_year), pusat_riset_id, centerIds: [...centerIds], total_fund: String(row.total_fund),
+    fiscal_year: Number(row.fiscal_year), pusat_riset_id, pusat_riset_ids, centerIds: [...centerIds], total_fund: String(row.total_fund),
     budget_items: row.budget_items.map(item => ({ id: Number(item.id), proposal_id: Number(row.id), name: item.name, amount: String(item.amount) })) }
 }
 
@@ -58,6 +63,18 @@ async function allRows(client, table, ascending, columns = '*') {
   }
 }
 
+async function loadPurchases(client) {
+  try {
+    const [items, documents] = await Promise.all([
+      allRows(client, 'purchase_items', false), allRows(client, 'purchase_documents', false),
+    ])
+    return { items, documents, available: true }
+  } catch (error) {
+    if (!['PGRST205', '42P01'].includes(error.code) || !/\b(purchase_items|purchase_documents)\b/i.test(error.message)) throw error
+    return { items: [], documents: [], available: false }
+  }
+}
+
 async function requireChanged(query, message = 'Data sudah berubah atau Anda tidak memiliki akses. Muat ulang lalu coba lagi.') {
   const row = await result(query.select('id').maybeSingle())
   if (!row) throw new Error(message)
@@ -65,8 +82,8 @@ async function requireChanged(query, message = 'Data sudah berubah atau Anda tid
 
 function proposalPayload(state, input, id) {
   const { proposals } = saveProposal(state, input, id, state.role)
-  const { researcher_name, title, total_fund, budget_items, fiscal_year, program_project_id } = id ? proposals.find(p => p.id === id) : proposals.at(-1)
-  return { researcher_name, title, total_fund, fiscal_year, program_project_id, budget_items: budget_items.map(({ id, name, amount }) => ({ id, name, amount })) }
+  const { researcher_name, title, total_fund, budget_items, fiscal_year, funding_source, program_project_id } = id ? proposals.find(p => p.id === id) : proposals.at(-1)
+  return { researcher_name, title, total_fund, fiscal_year, funding_source, program_project_id, budget_items: budget_items.map(({ id, name, amount }) => ({ id, name, amount })) }
 }
 
 function requireOperator(state) {
@@ -89,6 +106,12 @@ export function createDfriData(client) {
     subscribeToRpdRequests(onChange) {
       const channel = client.channel('dfri-rpd-requests:' + ++transactionSubscription)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'rpd_requests' }, () => onChange())
+        .subscribe(status => { if (status === 'SUBSCRIBED') onChange() })
+      return () => { void client.removeChannel(channel) }
+    },
+    subscribeToPurchaseItems(onChange) {
+      const channel = client.channel('dfri-purchase-items:' + ++transactionSubscription)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'purchase_items' }, () => onChange())
         .subscribe(status => { if (status === 'SUBSCRIBED') onChange() })
       return () => { void client.removeChannel(channel) }
     },
@@ -128,9 +151,10 @@ export function createDfriData(client) {
       const profiles = await result(client.from('profiles').select('id,role,display_name'))
       const profile = profiles.find(p => p.id === user.id)
       if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin'].includes(profile.role)) throw new Error('Profil akun DFRI belum tersedia.')
-      const [proposals, transactions, centers, researcherRows, rpdRequests] = await Promise.all([
+      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases] = await Promise.all([
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
         allRows(client, 'researchers', true), allRows(client, 'rpd_requests', false),
+        canViewPurchases(profile.role) ? loadPurchases(client) : { items: [], documents: [], available: false },
       ])
       const researchers = researcherRows.map(row => ({ ...row, id: Number(row.id), proposal_id: Number(row.proposal_id),
         pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) }))
@@ -147,15 +171,21 @@ export function createDfriData(client) {
         transactions: transactions.map(row => ({ ...mapTransaction(row, profiles), researcherName: researcherNames.get(Number(row.researcher_id)) })),
         rpdRequests: rpdRequests.map(row => ({ ...row, id: Number(row.id), researcher_id: Number(row.researcher_id),
           proposal_id: Number(row.proposal_id), items: Array.isArray(row.items) ? row.items : [] })),
+        purchaseAvailable: purchases.available,
+        purchaseItems: purchases.items.map(row => ({ ...row, id: Number(row.id), rpd_request_id: Number(row.rpd_request_id),
+          researcher_id: Number(row.researcher_id), proposal_id: Number(row.proposal_id) })),
+        purchaseDocuments: purchases.documents.map(row => ({ ...row, id: Number(row.id), purchase_item_id: Number(row.purchase_item_id) })),
         centers: centers.map(row => ({ ...row, id: Number(row.id) })).sort((a, b) => a.name.localeCompare(b.name, 'id')) }
     },
     async updateRpdContact(state, input) {
       if (state.role !== 'researcher') throw new Error('Hanya periset yang dapat mengubah kontaknya.')
       const researcher = state.researchers.find(row => row.profile_id === state.auth.user.id)
       if (!researcher) throw new Error('Akun belum ditautkan ke data periset.')
-      const phone = String(input ?? '').trim()
+      const fields = input !== null && typeof input === 'object' ? input : { phone: input }
+      const phone = String(fields.phone ?? '').trim()
       if (phone.length < 3 || phone.length > 40) throw new Error('Isi nomor kontak 3–40 karakter.')
-      await requireChanged(client.from('researchers').update({ phone }).eq('id', researcher.id)
+      const update = { phone, ...(fields.nip !== undefined && { nip: normalizeNip(fields.nip) }) }
+      await requireChanged(client.from('researchers').update(update).eq('id', researcher.id)
         .eq('profile_id', state.auth.user.id), 'Kontak tidak tersimpan. Periksa tautan akun periset.')
     },
     async uploadRpdImage(state, file, researcherId) {
@@ -230,6 +260,62 @@ export function createDfriData(client) {
       await requireChanged(client.from('rpd_requests').update({ status, reviewer_note })
         .eq('id', id).eq('status', 'PENDING').eq('version', request.version))
     },
+    async syncPurchaseItemsFromRpdRequest(state, requestId) {
+      if (!canManagePurchases(state.role)) throw new Error('Hanya operator/admin yang dapat mengelola rekap pembelian.')
+      const id = Number(requestId)
+      if (!Number.isSafeInteger(id) || id <= 0 || !state.rpdRequests.some(row => row.id === id && row.status === 'APPROVED')) {
+        throw new Error('Pilih ajuan RPD yang sudah disetujui.')
+      }
+      const { data, error } = await client.rpc('sync_purchase_items_for_request', { p_request_id: id })
+      if (error) throw Object.assign(new Error(error.message), { code: error.code })
+      return Number(data ?? 0)
+    },
+    async updatePurchaseStatus(state, id, status) {
+      if (!canManagePurchases(state.role)) throw new Error('Hanya operator/admin yang dapat mengubah status pembelian.')
+      if (!['BELUM_DIBELI', 'SUDAH_DIBELI', 'DIBATALKAN', 'DIBATALKAN_PENJUAL'].includes(status)) throw new Error('Status pembelian tidak valid.')
+      const previous = state.purchaseItems.find(row => row.id === Number(id))
+      if (!previous) throw new Error('Barang pembelian tidak ditemukan.')
+      await requireChanged(client.from('purchase_items').update({ status })
+        .eq('id', previous.id).eq('status', previous.status).eq('version', previous.version))
+    },
+    async uploadPurchaseDocument(state, purchaseItemId, documentType, file) {
+      if (!canManagePurchases(state.role)) throw new Error('Hanya operator/admin yang dapat mengunggah dokumen pembelian.')
+      if (!['INVOICE', 'TANDA_TERIMA'].includes(documentType)) throw new Error('Pilih jenis dokumen yang valid.')
+      if (!state.purchaseItems.some(row => row.id === Number(purchaseItemId))) throw new Error('Barang pembelian tidak ditemukan.')
+      const extension = validatePurchaseDocument(file)
+      const path = state.auth.user.id + '/' + createRpdId() + '.' + extension
+      const { data, error } = await client.storage.from('purchase-documents').upload(path, file, {
+        cacheControl: '3600', upsert: false, contentType: file.type,
+      })
+      if (error) throw Object.assign(new Error(error.message), { code: error.code })
+      try {
+        await result(client.from('purchase_documents').insert({
+          purchase_item_id: Number(purchaseItemId),
+          document_type: documentType,
+          storage_path: data.path,
+          original_name: file.name,
+          mime_type: file.type,
+          size_bytes: file.size,
+        }))
+      } catch (insertError) {
+        await client.storage.from('purchase-documents').remove([data.path])
+        throw insertError
+      }
+      return data.path
+    },
+    async removePurchaseDocument(state, id) {
+      if (!canManagePurchases(state.role)) throw new Error('Hanya operator/admin yang dapat menghapus dokumen pembelian.')
+      const document = state.purchaseDocuments.find(row => row.id === Number(id))
+      if (!document) throw new Error('Dokumen pembelian tidak ditemukan.')
+      await requireChanged(client.from('purchase_documents').delete().eq('id', document.id))
+      const { error } = await client.storage.from('purchase-documents').remove([document.storage_path])
+      if (error) throw Object.assign(new Error(error.message), { code: error.code })
+    },
+    async getPurchaseDocumentUrl(path) {
+      const { data, error } = await client.storage.from('purchase-documents').createSignedUrl(path, 3600)
+      if (error) throw Object.assign(new Error(error.message), { code: error.code })
+      return data.signedUrl
+    },
     async saveResearcher(state, input, id) {
       requireOperator(state)
       const name = input.name.trim()
@@ -239,11 +325,12 @@ export function createDfriData(client) {
       const proposal_id = Number(input.proposal_id)
       const proposal = state.proposals.find(proposal => proposal.id === proposal_id)
       if (!proposal) throw new Error('Pilih proposal yang valid.')
+      if (proposal.pusat_riset_ids?.length && !proposal.pusat_riset_ids.includes(pusat_riset_id)) throw new Error('Pilih pusat riset yang didanai proposal ini.')
       const pagu = Number(input.pagu)
       if (!String(input.pagu ?? '').trim() || !Number.isSafeInteger(pagu) || pagu < 0) throw new Error('Isi pagu anggaran yang valid.')
       const allowance = researcherAllowance(proposal, state.researchers, id)
       if (pagu > allowance) throw new Error('Pagu anggaran melebihi sisa pagu proposal: ' + rupiah(allowance) + '.')
-      const row = { name, pusat_riset_id, proposal_id, pagu }
+      const row = { name, pusat_riset_id, proposal_id, pagu, ...(input.nip !== undefined && { nip: normalizeNip(input.nip) }) }
       const table = client.from('researchers')
       if (id) {
         const previous = state.researchers.find(researcher => researcher.id === id)
@@ -270,16 +357,18 @@ export function createDfriData(client) {
       const period = input.period.trim()
       const program_project_id = input.program_project_id?.trim() || null
       const { type, proposal_status } = input
-      const pusat_riset_id = input.pusat_riset_id === undefined ? undefined : Number(input.pusat_riset_id)
+      const centerInput = input.pusat_riset_ids ?? (input.pusat_riset_id === undefined ? undefined : [input.pusat_riset_id])
+      const pusat_riset_ids = centerInput === undefined ? undefined : [...new Set([centerInput].flat().filter(value => String(value ?? '').trim()).map(Number))]
       if (contract_number !== undefined && (!contract_number || contract_number.length > 120)) throw new Error('Isi nomor kontrak (maksimal 120 karakter).')
       if (scheme?.length > 120 || period.length > 80) throw new Error('Skema atau periode terlalu panjang.')
       if (program_project_id?.length > 120) throw new Error('ID proyek Tim Program maksimal 120 karakter.')
       if (!Object.hasOwn(types, type) || !Object.hasOwn(proposalStatuses, proposal_status)) throw new Error('Pilih jenis dan status proposal yang valid.')
-      if (pusat_riset_id !== undefined && !state.centers.some(center => center.id === pusat_riset_id)) throw new Error('Pilih pusat riset yang valid.')
+      if (pusat_riset_ids !== undefined && !pusat_riset_ids.length) throw new Error('Pilih minimal satu pusat riset.')
+      if (pusat_riset_ids?.some(centerId => !state.centers.some(center => center.id === centerId))) throw new Error('Pilih pusat riset yang valid.')
       const row = { ...proposalPayload(state, { ...input, program_project_id }, id), period: period || null, type, proposal_status,
         ...(contract_number !== undefined && { contract_number }),
         ...(scheme !== undefined && { scheme: scheme || null }),
-        ...(pusat_riset_id !== undefined && { pusat_riset_id }) }
+        ...(pusat_riset_ids !== undefined && { pusat_riset_ids, pusat_riset_id: pusat_riset_ids[0] }) }
       const table = client.from('periset')
       if (id) {
         const previous = state.proposals.find(p => p.id === id)
@@ -303,15 +392,25 @@ export function createDfriData(client) {
     },
     async saveCenter(state, input, id) {
       requireOperator(state)
-      const name = input.trim()
+      const fields = typeof input === 'string' ? { name: input } : input
+      const name = String(fields.name ?? '').trim()
       if (!name || name.length > 120) throw new Error('Isi nama pusat riset (maksimal 120 karakter).')
+      const row = { name }
+      // Signature details are optional; a plain name keeps the existing columns untouched.
+      if (typeof input !== 'string') {
+        const head_name = String(fields.head_name ?? '').trim() || null
+        const signature_city = String(fields.signature_city ?? '').trim() || null
+        if (head_name?.length > 150) throw new Error('Nama Kepala Pusat Riset maksimal 150 karakter.')
+        if (signature_city?.length > 80) throw new Error('Kota tanda tangan maksimal 80 karakter.')
+        Object.assign(row, { head_name, head_nip: normalizeNip(fields.head_nip), signature_city })
+      }
       try {
         if (id) {
-          await requireChanged(client.from('pusat_riset').update({ name }).eq('id', id))
+          await requireChanged(client.from('pusat_riset').update(row).eq('id', id))
           return id
         }
-        const row = await result(client.from('pusat_riset').insert({ name }).select('id').single())
-        return Number(row.id)
+        const inserted = await result(client.from('pusat_riset').insert(row).select('id').single())
+        return Number(inserted.id)
       } catch (error) {
         if (error.code === '23505') throw new Error('Nama pusat riset sudah digunakan.')
         throw error

@@ -1,4 +1,4 @@
-import { budgetSummary } from './demo.mjs'
+import { budgetSummary, proposalBudgetItems } from './demo.mjs'
 import { researcherBudget, researcherNamesById } from './dfri-data.mjs'
 import { isDebit } from './transaction-ledger.mjs'
 
@@ -30,6 +30,18 @@ export function stateForOrganization(state, organizationId) {
   }
 }
 
+// General cash has no funding classification and must not be attributed to either source.
+export function stateForResearchBudget(state, source) {
+  const proposals = state.proposals.filter(proposal => (proposal.funding_source ?? 'BKU') === source)
+  const proposalIds = new Set(proposals.map(proposal => proposal.id))
+  return {
+    ...state,
+    proposals,
+    researchers: state.researchers.filter(researcher => proposalIds.has(researcher.proposal_id)),
+    transactions: state.transactions.filter(transaction => proposalIds.has(transaction.proposal_id)),
+  }
+}
+
 const trendMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 
 export function budgetTrendData({ proposals, transactions }, fiscalYear, period = 'monthly') {
@@ -45,9 +57,11 @@ export function budgetTrendData({ proposals, transactions }, fiscalYear, period 
 
   const periods = period === 'quarterly'
     ? Array.from({ length: 4 }, (_, index) => ({ label: 'Triwulan ' + (index + 1), from: index * 3, to: index * 3 + 3 }))
-    : period === 'annual'
-      ? [{ label: 'TA ' + fiscalYear, from: 0, to: 12 }]
-      : trendMonths.map((label, index) => ({ label, from: index, to: index + 1 }))
+    : period === 'semester'
+      ? [{ label: 'Semester 1', from: 0, to: 6 }, { label: 'Semester 2', from: 6, to: 12 }]
+      : period === 'annual'
+        ? [{ label: 'TA ' + fiscalYear, from: 0, to: 12 }]
+        : trendMonths.map((label, index) => ({ label, from: index, to: index + 1 }))
 
   let cumulativeRealized = 0
   const points = periods.map(({ label, from, to }) => {
@@ -68,6 +82,82 @@ export function researcherBudgetRows({ proposals, researchers, transactions }) {
     const { pending, remaining } = researcherBudget(researcher, transactions)
     return [{ researcher, researcherLabel: researcherNames.get(researcher.id), proposal, ceiling, realized: ceiling - remaining, pending, remaining }]
   })
+}
+
+function researcherCenterKey(researcher, centers) {
+  const id = researcher.pusat_riset_id
+  return id == null || !centers.has(String(id)) ? 'unknown' : String(id)
+}
+
+// A center or researcher scope measures ceilings by researcher allocations, not by each proposal's full pagu,
+// and keeps only transactions charged to the researchers in scope.
+export function stateForResearchScope(state, centerKey, researcherId) {
+  if (!centerKey) return state
+  const centers = new Map(state.centers.map(center => [String(center.id), center.name]))
+  const proposalIds = new Set(state.proposals.map(proposal => proposal.id))
+  const researchers = state.researchers.filter(researcher => proposalIds.has(researcher.proposal_id)
+    && researcherCenterKey(researcher, centers) === centerKey
+    && (!researcherId || String(researcher.id) === String(researcherId)))
+  const researcherIds = new Set(researchers.map(researcher => researcher.id))
+  const allocated = new Map()
+  for (const researcher of researchers) allocated.set(researcher.proposal_id, (allocated.get(researcher.proposal_id) ?? 0) + Number(researcher.pagu))
+  const scopedProposals = state.proposals.filter(proposal => allocated.has(proposal.id))
+  // Full-proposal figures: every verified transaction of these proposals, not only the scoped researchers'.
+  const proposalBudget = { ceiling: 0, realized: 0, pending: 0, remaining: 0 }
+  for (const proposal of scopedProposals) {
+    const budget = budgetSummary(proposal, state.transactions)
+    for (const key of Object.keys(proposalBudget)) proposalBudget[key] += budget[key]
+  }
+  return {
+    ...state,
+    proposalBudget,
+    proposals: scopedProposals
+      .map(proposal => ({ ...proposal, total_fund: String(allocated.get(proposal.id)), proposal_total_fund: proposal.total_fund })),
+    researchers,
+    transactions: state.transactions.filter(transaction => researcherIds.has(transaction.researcher_id)),
+  }
+}
+
+// RAB items stay at proposal level; usage counts only the transactions in the given state (e.g. a center scope).
+export function proposalBudgetBreakdown({ proposals, transactions }) {
+  return proposals.map(proposal => {
+    const rows = transactions.filter(transaction => transaction.proposal_id === proposal.id && !isDebit(transaction))
+    const usage = itemId => {
+      const itemRows = rows.filter(transaction => (transaction.budget_item_id ?? null) === itemId)
+      const sum = status => itemRows.filter(transaction => transaction.status === status).reduce((total, transaction) => total + Number(transaction.amount), 0)
+      return { realized: sum('APPROVED'), pending: sum('PENDING') }
+    }
+    const items = proposalBudgetItems(proposal).map(item => ({ id: item.id, name: item.name, amount: Number(item.amount), ...usage(item.id) }))
+    const unassigned = usage(null)
+    return {
+      proposal,
+      proposalCeiling: Number(proposal.proposal_total_fund ?? proposal.total_fund),
+      researcherFunds: Number(proposal.total_fund),
+      items,
+      unassigned: unassigned.realized || unassigned.pending ? unassigned : null,
+    }
+  })
+}
+
+// Centers with at least one linked proposal; a proposal shared by several centers counts toward each of them.
+export function fundedCenters(proposals, centers) {
+  return centers.flatMap(center => {
+    const funded = proposals.filter(proposal => (proposal.centerIds ?? []).includes(center.id))
+    return funded.length ? [{ id: center.id, name: center.name, proposalCount: funded.length, totalFund: funded.reduce((sum, proposal) => sum + Number(proposal.total_fund), 0) }] : []
+  })
+}
+
+export function researchCenterBudgets(state) {
+  const centers = new Map(state.centers.map(center => [String(center.id), center.name]))
+  const groups = new Map()
+  for (const row of researcherBudgetRows(state)) {
+    const key = researcherCenterKey(row.researcher, centers)
+    if (!groups.has(key)) groups.set(key, { key, name: key === 'unknown' ? 'Pusat riset tidak diketahui' : centers.get(key), rows: [], ceiling: 0, realized: 0, pending: 0, remaining: 0 })
+    const group = groups.get(key)
+    group.rows.push(row)
+    for (const field of ['ceiling', 'realized', 'pending', 'remaining']) group[field] += row[field]
+  }
+  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'id'))
 }
 
 export function filterBudgetRows(rows, search, proposalId) {

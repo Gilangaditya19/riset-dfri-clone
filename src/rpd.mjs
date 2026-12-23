@@ -135,3 +135,26 @@ export function normalizeRpdItems(items, receivingLocation) {
   }
   return normalizedItems
 }
+
+export function normalizeNip(value) {
+  const nip = String(value ?? '').replace(/\s+/g, '')
+  if (!nip) return null
+  if (!/^[0-9]{8,30}$/.test(nip)) throw new Error('NIP harus berupa 8–30 digit angka.')
+  return nip
+}
+
+const signatureDate = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })
+
+// Signature block of an RPD document: the center head approves, the team leader proposes.
+export function rpdSignatures({ request, researcher, proposal, center }, today = new Date()) {
+  const submitted = request?.submitted_at ?? (request?.status && request.status !== 'DRAFT' ? request.updated_at : null)
+  const approver = { role: 'Menyetujui,', title: center ? 'Kepala ' + center.name : 'Kepala Pusat Riset', name: center?.head_name || '', nip: center?.head_nip || '' }
+  const proposer = { role: 'Pengusul,', name: researcher?.name || proposal?.researcher_name || '', nip: researcher?.nip || '' }
+  const missing = [
+    !approver.name && 'nama Kepala Pusat Riset',
+    !approver.nip && 'NIP Kepala Pusat Riset',
+    !center?.signature_city && 'kota tanda tangan',
+    !proposer.nip && 'NIP Ketua Tim Periset',
+  ].filter(Boolean)
+  return { place: center?.signature_city || '', date: signatureDate.format(submitted ? new Date(submitted) : today), approver, proposer, missing }
+}

@@ -410,3 +410,25 @@ test('converts embedded RPD photos without fetching their blob URL', async t => 
   assert.equal(createUrl.mock.callCount(), 1)
   assert.deepEqual(revokeUrl.mock.calls.map(call => call.arguments), [[objectUrl]])
 })
+
+test('RPD signature block uses the center head as approver and the team leader as proposer', async () => {
+  const { normalizeNip, rpdSignatures } = await import('./rpd.mjs')
+  const center = { id: 5, name: 'Pusat Riset Teknologi Penerbangan', head_name: 'Dr. Fadilah', head_nip: '197007231989111001', signature_city: 'Rumpin' }
+  const researcher = { name: 'Dr. Dony, S.T., M.T.', nip: '19820527200801007' }
+  const signatures = rpdSignatures({ request: { status: 'APPROVED', submitted_at: '2026-12-01T18:30:00Z', updated_at: '2026-12-20T03:00:00Z' }, researcher, center })
+  assert.equal(signatures.place, 'Rumpin')
+  // Submission date in Jakarta time, not the later review date.
+  assert.equal(signatures.date, '2 Desember 2026')
+  assert.deepEqual(signatures.approver, { role: 'Menyetujui,', title: 'Kepala Pusat Riset Teknologi Penerbangan', name: 'Dr. Fadilah', nip: '197007231989111001' })
+  assert.deepEqual(signatures.proposer, { role: 'Pengusul,', name: 'Dr. Dony, S.T., M.T.', nip: '19820527200801007' })
+  assert.deepEqual(signatures.missing, [])
+
+  const draft = rpdSignatures({ request: { status: 'DRAFT', updated_at: '2026-01-01T00:00:00Z' }, proposal: { researcher_name: 'Ketua' } }, new Date('2026-12-23T05:00:00Z'))
+  assert.equal(draft.date, '23 Desember 2026')
+  assert.equal(draft.proposer.name, 'Ketua')
+  assert.deepEqual(draft.missing, ['nama Kepala Pusat Riset', 'NIP Kepala Pusat Riset', 'kota tanda tangan', 'NIP Ketua Tim Periset'])
+
+  assert.equal(normalizeNip(' 1982 0527 2008 01007 '), '19820527200801007')
+  assert.equal(normalizeNip(''), null)
+  assert.throws(() => normalizeNip('NIP-123'), /NIP harus/)
+})

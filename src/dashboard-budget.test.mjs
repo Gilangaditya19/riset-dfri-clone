@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { budgetPercent, budgetProposalOptions, budgetTrendData, dashboardBudget, filterBudgetRows, researcherBudgetRows, stateForOrganization } from './dashboard-budget.mjs'
+import { budgetPercent, budgetProposalOptions, budgetTrendData, dashboardBudget, filterBudgetRows, fundedCenters, proposalBudgetBreakdown, researchCenterBudgets, researcherBudgetRows, stateForOrganization, stateForResearchBudget, stateForResearchScope } from './dashboard-budget.mjs'
 
 const proposals = [
   { id: 1, researcher_name: 'Ratna Sari', title: 'Propulsi Mikro', total_fund: '1000' },
@@ -24,6 +24,83 @@ test('dashboard distinguishes realized spending, available funds, and pending su
   assert.equal(rows[0].remaining, 700)
   assert.equal(budgetPercent(227, 1000), '22,7%')
   assert.equal(budgetPercent(0, 0), '0%')
+})
+
+test('research budget separates RIIM and classifies legacy proposals as BKU', () => {
+  const state = { proposals: [...proposals, { id: 3, total_fund: '700', funding_source: 'RIIM' }], researchers, transactions: [
+    { id: 1, proposal_id: 1, amount: '300', status: 'APPROVED' },
+    { id: 2, proposal_id: null, amount: '200', status: 'PENDING' },
+  ] }
+  const bku = stateForResearchBudget(state, 'BKU')
+  assert.deepEqual(dashboardBudget(bku).totals, { ceiling: 3000, realized: 300, remaining: 2700, pending: 0 })
+  assert.deepEqual(bku.transactions.map(row => row.id), [1])
+  const riim = stateForResearchBudget(state, 'RIIM')
+  assert.equal(dashboardBudget(riim).totals.ceiling, 700)
+  assert.deepEqual(riim.researchers, [])
+  assert.deepEqual(riim.transactions, [])
+})
+
+test('research center budgets group researcher allocations by center for drill-down', () => {
+  const state = {
+    proposals,
+    centers: [{ id: 1, name: 'Pusat Riset Roket' }, { id: 2, name: 'Pusat Riset Avionik' }],
+    researchers: [
+      { ...researchers[0], pusat_riset_id: 1 },
+      { ...researchers[1], pusat_riset_id: 2 },
+      { ...researchers[2], pusat_riset_id: 1 },
+      { id: 40, name: 'Tanpa Pusat', proposal_id: 2, pagu: '100', pusat_riset_id: null },
+    ],
+    transactions: [
+      { id: 1, proposal_id: 1, researcher_id: 10, amount: '200', status: 'APPROVED' },
+      { id: 2, proposal_id: 1, researcher_id: 30, amount: '50', status: 'PENDING' },
+      { id: 3, proposal_id: 2, researcher_id: 20, amount: '100', status: 'APPROVED' },
+    ],
+  }
+  const centers = researchCenterBudgets(state)
+  assert.deepEqual(centers.map(center => center.name), ['Pusat Riset Avionik', 'Pusat Riset Roket', 'Pusat riset tidak diketahui'])
+  const roket = centers.find(center => center.key === '1')
+  assert.deepEqual(roket.rows.map(row => row.researcher.id), [10, 30])
+  assert.deepEqual({ ceiling: roket.ceiling, realized: roket.realized, pending: roket.pending, remaining: roket.remaining }, { ceiling: 900, realized: 200, pending: 50, remaining: 700 })
+  assert.equal(centers.find(center => center.key === 'unknown').rows[0].researcher.id, 40)
+
+  const center = stateForResearchScope(state, '1')
+  assert.deepEqual(center.researchers.map(researcher => researcher.id), [10, 30])
+  assert.deepEqual(center.transactions.map(transaction => transaction.id), [1, 2])
+  assert.deepEqual(center.proposals.map(({ id, total_fund, proposal_total_fund }) => ({ id, total_fund, proposal_total_fund })), [{ id: 1, total_fund: '900', proposal_total_fund: '1000' }])
+  assert.deepEqual(dashboardBudget(center).totals, { ceiling: 900, realized: 200, remaining: 700, pending: 50 })
+  assert.equal(budgetTrendData(center, 2026, 'annual').ceiling, 900)
+  assert.deepEqual(center.proposalBudget, { ceiling: 1000, realized: 200, pending: 50, remaining: 800 })
+
+  const researcher = stateForResearchScope(state, '1', '30')
+  assert.deepEqual(dashboardBudget(researcher).totals, { ceiling: 400, realized: 0, remaining: 400, pending: 50 })
+  assert.deepEqual(researcherBudgetRows(researcher).map(row => row.researcher.id), [30])
+  // The proposal card still reflects every verified transaction of the researcher's proposal.
+  assert.deepEqual(researcher.proposalBudget, { ceiling: 1000, realized: 200, pending: 50, remaining: 800 })
+  const avionik = stateForResearchScope(state, '2')
+  assert.deepEqual(avionik.proposalBudget, { ceiling: 2000, realized: 100, pending: 0, remaining: 1900 })
+  assert.equal(stateForResearchScope(state, ''), state)
+})
+
+test('proposal RAB breakdown keeps proposal-level pos ceilings and counts only scoped usage per pos', () => {
+  const state = {
+    proposals: [{ id: 1, title: 'Propulsi Mikro', total_fund: '1000', budget_items: [{ id: 1, name: 'Bahan', amount: '600' }, { id: 2, name: 'Perjalanan', amount: '400' }] }],
+    centers: [{ id: 1, name: 'Pusat Riset Roket' }],
+    researchers: [{ id: 10, name: 'Ratna', proposal_id: 1, pagu: '500', pusat_riset_id: 1 }, { id: 30, name: 'Rani', proposal_id: 1, pagu: '400', pusat_riset_id: null }],
+    transactions: [
+      { id: 1, proposal_id: 1, researcher_id: 10, budget_item_id: 1, amount: '200', status: 'APPROVED' },
+      { id: 2, proposal_id: 1, researcher_id: 10, budget_item_id: 2, amount: '50', status: 'PENDING' },
+      { id: 3, proposal_id: 1, researcher_id: 10, budget_item_id: null, amount: '30', status: 'APPROVED' },
+      { id: 4, proposal_id: 1, researcher_id: 30, budget_item_id: 1, amount: '100', status: 'APPROVED' },
+    ],
+  }
+  const [row] = proposalBudgetBreakdown(stateForResearchScope(state, '1'))
+  assert.equal(row.proposalCeiling, 1000)
+  assert.equal(row.researcherFunds, 500)
+  assert.deepEqual(row.items, [
+    { id: 1, name: 'Bahan', amount: 600, realized: 200, pending: 0 },
+    { id: 2, name: 'Perjalanan', amount: 400, realized: 0, pending: 50 },
+  ])
+  assert.deepEqual(row.unassigned, { realized: 30, pending: 0 })
 })
 
 test('organization filter scopes proposal budgets while retaining general-cash transactions', () => {
@@ -77,6 +154,11 @@ test('budget trend aggregates approved Kredit cumulatively by month, quarter, an
     { label: 'Triwulan 2', realized: 350, remaining: 1150 },
     { label: 'Triwulan 3', realized: 350, remaining: 1150 },
     { label: 'Triwulan 4', realized: 350, remaining: 1150 },
+  ])
+  const semesterState = { ...state, transactions: [...state.transactions, { proposal_id: 1, transaction_date: '2026-07-01', status: 'APPROVED', amount: '70' }] }
+  assert.deepEqual(budgetTrendData(semesterState, 2026, 'semester').points, [
+    { label: 'Semester 1', realized: 350, remaining: 1150 },
+    { label: 'Semester 2', realized: 420, remaining: 1080 },
   ])
   assert.deepEqual(budgetTrendData(state, 2026, 'annual').points, [
     { label: 'TA 2026', realized: 350, remaining: 1150 },
@@ -154,5 +236,18 @@ test('proposal filter labels distinguish duplicate titles and include codes when
     { id: 2, label: 'Propulsi Mikro · Hendra Wijaya' },
     { id: 3, label: 'Propulsi Mikro · Ratna Sari · PR-03 (#3)' },
     { id: 4, label: 'Propulsi Mikro · Ratna Sari · PR-03 (#4)' },
+  ])
+})
+
+test('funded centers list only centers with linked proposals and total their funding', () => {
+  const centers = [{ id: 1, name: 'Pusat Riset Roket' }, { id: 2, name: 'Pusat Riset Avionik' }, { id: 3, name: 'Pusat Riset Satelit' }]
+  const list = fundedCenters([
+    { id: 1, total_fund: '1000', centerIds: [1] },
+    { id: 2, total_fund: '2000', centerIds: [1, 2] },
+    { id: 3, total_fund: '500', centerIds: [] },
+  ], centers)
+  assert.deepEqual(list, [
+    { id: 1, name: 'Pusat Riset Roket', proposalCount: 2, totalFund: 3000 },
+    { id: 2, name: 'Pusat Riset Avionik', proposalCount: 1, totalFund: 2000 },
   ])
 })

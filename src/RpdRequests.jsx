@@ -5,7 +5,7 @@ import { Download, FileSpreadsheet, Plus, Printer, Save, Send, Trash2, Upload } 
 import { rupiah } from './demo.mjs'
 import {
   createRpdId, normalizeRpdItems, rpdExportRows, rpdItemsTotal, rpdHpsItemAmounts, rpdHpsOrigin,
-  RPD_HPS_ORIGINS, RPD_RECEIVING_LOCATIONS,
+  rpdSignatures, RPD_HPS_ORIGINS, RPD_RECEIVING_LOCATIONS,
 } from './rpd.mjs'
 import { findRpdImportSheets, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
 import { excelImageToFile, rasterizeImage } from './rpd-image.mjs'
@@ -80,6 +80,27 @@ function RpdItemTable({ items, api }) {
   </table></div>
 }
 
+// The signature space stays empty: the official e-signature system places the TT Elektronik mark there.
+function RpdSignatureBlock({ signatures }) {
+  const { place, date, approver, proposer } = signatures
+  return <section className="rpd-print-signatures" aria-label="Tanda tangan">
+    <div>
+      <p className="rpd-signature-date" aria-hidden="true">&nbsp;</p>
+      <p>{approver.role}</p><p>{approver.title}</p>
+      <div className="rpd-signature-space" />
+      <p className="rpd-signature-name">{approver.name || '(....................................)'}</p>
+      <p>NIP. {approver.nip || '....................'}</p>
+    </div>
+    <div>
+      <p className="rpd-signature-date">{place || '..........'}, {date}</p>
+      <p>{proposer.role}</p><p aria-hidden="true">&nbsp;</p>
+      <div className="rpd-signature-space" />
+      <p className="rpd-signature-name">{proposer.name || '(....................................)'}</p>
+      <p>NIP. {proposer.nip || '....................'}</p>
+    </div>
+  </section>
+}
+
 function RpdRequestCard({ request, researcher, proposal, centerName, api, state, write, saving, researcherView, reviewerView, pdfSelected, onPdfSelectionChange, onEdit, onDelete }) {
   const [note, setNote] = useState('')
   const [pending, setPending] = useState(false)
@@ -145,6 +166,9 @@ export default function RpdRequests({ state, api, write, saving }) {
   const [items, setItems] = useState([createItem()])
   const [receivingLocation, setReceivingLocation] = useState('')
   const [contact, setContact] = useState(ownResearcher?.phone ?? '')
+  const [nip, setNip] = useState(ownResearcher?.nip ?? '')
+  const ownSignatures = rpdSignatures({ researcher: ownResearcher ? { ...ownResearcher, nip } : null, proposal,
+    center: ownResearcher && state.centers.find(row => row.id === ownResearcher.pusat_riset_id) })
   const [contactSaving, setContactSaving] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [exportingHps, setExportingHps] = useState(false)
@@ -169,8 +193,8 @@ export default function RpdRequests({ state, api, write, saving }) {
   const requestDetails = requests.map(request => {
     const researcher = state.researchers.find(row => row.id === request.researcher_id)
     const proposal = state.proposals.find(row => row.id === request.proposal_id)
-    const centerName = state.centers.find(row => row.id === researcher?.pusat_riset_id)?.name
-    return { request, researcher, proposal, centerName }
+    const center = state.centers.find(row => row.id === researcher?.pusat_riset_id)
+    return { request, researcher, proposal, center, centerName: center?.name }
   })
   const printRequestDetails = requestDetails.filter(({ request }) => selectedPdfRequestIds.includes(request.id))
   const allVisibleRequestsSelected = requests.length > 0 && requests.every(request => selectedPdfRequestIds.includes(request.id))
@@ -246,7 +270,7 @@ export default function RpdRequests({ state, api, write, saving }) {
       const columns = rpdExportColumns.map((column, index) =>
         isHps && index === 8 ? { ...column, header: 'Harga Perkiraan Sendiri [Rp]' } : column)
 
-      for (const { request, researcher, proposal, centerName } of requestsWithRows) {
+      for (const { request, researcher, proposal, center, centerName } of requestsWithRows) {
         const worksheet = workbook.addWorksheet((isHps ? 'HPS RPD ' : 'RPD ') + request.id, {
           views: [{ state: 'frozen', ySplit: 13 }],
         })
@@ -377,6 +401,30 @@ export default function RpdRequests({ state, api, write, saving }) {
         worksheet.getColumn(9).numFmt = '#,##0.00'
         worksheet.getColumn(10).numFmt = isHps ? '#,##0.00' : '#,##0'
         worksheet.autoFilter = { from: 'A13', to: 'L13' }
+        if (!isHps) {
+          // Same layout as the printed RPD: approver on the left (A–E), proposer on the right (H–L).
+          const { place, date, approver, proposer } = rpdSignatures({ request, researcher, proposal, center })
+          const lines = [
+            ['', (place || '..........') + ', ' + date],
+            [approver.role, proposer.role],
+            [approver.title, ''],
+            ['', ''], ['', ''], ['', ''],
+            [approver.name || '(....................................)', proposer.name || '(....................................)', 'name'],
+            ['NIP. ' + (approver.nip || '....................'), 'NIP. ' + (proposer.nip || '....................')],
+          ]
+          worksheet.addRow([])
+          for (const [left, right, kind] of lines) {
+            const row = worksheet.addRow([])
+            row.height = left || right ? 16 : 20
+            for (const [range, value] of [['A' + row.number + ':E' + row.number, left], ['H' + row.number + ':L' + row.number, right]]) {
+              worksheet.mergeCells(range)
+              const cell = worksheet.getCell(range.split(':')[0])
+              cell.value = value
+              cell.font = { name: 'Arial', size: 10, underline: kind === 'name' && Boolean(value) }
+              cell.alignment = { horizontal: 'center', vertical: 'middle' }
+            }
+          }
+        }
         worksheet.pageSetup.printArea = 'A1:L' + worksheet.lastRow.number
       }
 
@@ -524,8 +572,8 @@ export default function RpdRequests({ state, api, write, saving }) {
     if (contactSaving || saving) return
     setContactSaving(true)
     try {
-      await write(client => client.updateRpdContact(state, contact))
-      toast.success('Kontak periset disimpan.')
+      await write(client => client.updateRpdContact(state, { phone: contact, nip }))
+      toast.success('Kontak dan NIP periset disimpan.')
     } catch (err) {
       toast.error(err.message)
     } finally {
@@ -650,8 +698,10 @@ export default function RpdRequests({ state, api, write, saving }) {
         </dl></div>
         <form className="rpd-contact-form" onSubmit={updateContact}>
           <Field label="Kontak periset"><input value={contact} onChange={event => setContact(event.target.value)} minLength="3" maxLength="40" required /></Field>
-          <button className="button" type="submit" disabled={saving || contactSaving}>{contactSaving ? 'Menyimpan…' : 'Simpan Kontak'}</button>
+          <Field label="NIP Ketua Tim (untuk TTD Pengusul)"><input value={nip} onChange={event => setNip(event.target.value)} inputMode="numeric" pattern="[0-9 ]{8,40}" maxLength={40} /></Field>
+          <button className="button" type="submit" disabled={saving || contactSaving}>{contactSaving ? 'Menyimpan…' : 'Simpan Kontak & NIP'}</button>
         </form>
+        {ownSignatures.missing.length > 0 && <p className="purchase-warning" role="status">Blok tanda tangan RPD belum lengkap: {ownSignatures.missing.join(', ')}. NIP Ketua Tim bisa diisi di sini; data Kepala Pusat Riset dan kota diisi operator di Daftar Proposal → Kelola Pusat Riset.</p>}
       </section>}
     {editingId !== null && <section className="card rpd-editor">
         <h2>{editing ? 'Edit Ajuan RPD' : 'Buat Ajuan RPD'}</h2>
@@ -774,7 +824,7 @@ export default function RpdRequests({ state, api, write, saving }) {
         </form>
       </section>}
     <section className="rpd-print-area" aria-hidden="true">
-      {printRequestDetails.map(({ request, researcher, proposal, centerName }) => <article className="rpd-print-request" key={request.id}>
+      {printRequestDetails.map(({ request, researcher, proposal, center, centerName }) => <article className="rpd-print-request" key={request.id}>
         <header className="rpd-print-brand">
           <img src="/kwitanku/brin_logo_official.svg" alt="Logo BRIN" />
           <div>
@@ -810,6 +860,7 @@ export default function RpdRequests({ state, api, write, saving }) {
             <td colSpan={8}></td><th scope="row">Total</th><td>{rupiah(rpdItemsTotal(request.items))}</td><td colSpan={2}></td>
           </tr></tfoot>
         </table>
+        <RpdSignatureBlock signatures={rpdSignatures({ request, researcher, proposal, center })} />
       </article>)}
     </section>
     <section className="rpd-request-list">

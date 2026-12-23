@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { available, budgetItems, canAccessRoute, canManageResearchData, canManageTransactions, canReviewTransactions, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
+import { available, budgetItems, canAccessRoute, canManagePurchases, canManageResearchData, canManageTransactions, canReviewTransactions, canViewPurchases, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
 import { budgetSummary, deleteProposal as deleteResearcher, migrateState, proposalBudgetItems, saveProposal as saveResearcher } from './demo.mjs'
 import { cashBalance } from './transaction-ledger.mjs'
 
@@ -64,6 +64,11 @@ test('only allows each role its own routes and actions', () => {
   assert.equal(canAccessRoute('admin', '/periset'), true)
   assert.equal(canManageResearchData('admin'), true)
   assert.equal(canManageResearchData('program'), false)
+  assert.equal(canManagePurchases('operator'), true)
+  assert.equal(canManagePurchases('admin'), true)
+  assert.equal(canManagePurchases('finance'), false)
+  assert.equal(canViewPurchases('finance'), true)
+  assert.equal(canViewPurchases('researcher'), false)
   assert.equal(canManageTransactions('finance'), true)
   assert.equal(canManageTransactions('researcher'), false)
   assert.equal(canReviewTransactions('finance'), true)
