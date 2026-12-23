@@ -9,6 +9,7 @@ import {
 } from './rpd.mjs'
 import { findRpdImportSheets, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
 import { excelImageToFile, rasterizeImage } from './rpd-image.mjs'
+import RupiahInput from './RupiahInput.jsx'
 
 const statusLabels = { DRAFT: 'Draf', PENDING: 'Menunggu Verifikasi', APPROVED: 'Disetujui', REJECTED: 'Perlu Perbaikan' }
 const rpdExportColumns = [
@@ -806,7 +807,7 @@ export default function RpdRequests({ state, api, write, saving }) {
               <div className="rpd-form-inline">
                 <Field label="Jumlah"><input type="number" min="0.001" step="any" value={item.quantity} required onChange={event => updateItem(item.item_id, { quantity: event.target.value })} /></Field>
                 <Field label="Satuan"><input value={item.unit} maxLength="40" required onChange={event => updateItem(item.item_id, { unit: event.target.value })} /></Field>
-                <Field label="Perkiraan Harga Satuan (Rp)"><input type="number" min="1" step="1" value={item.estimated_unit_price} required onChange={event => updateItem(item.item_id, { estimated_unit_price: event.target.value })} /></Field>
+                <Field label="Perkiraan Harga Satuan (Rp)"><RupiahInput min={1} value={item.estimated_unit_price} required onValueChange={value => updateItem(item.item_id, { estimated_unit_price: value })} /></Field>
                 <Field label="Perkiraan Harga Total"><output>{rupiah(Math.round(Number(item.quantity) * Number(item.estimated_unit_price) || 0))}</output></Field>
               </div>
               <Field label="Link Referensi Barang (opsional)"><input type="url" maxLength="2000" value={item.reference_url} placeholder="https://" onChange={event => updateItem(item.item_id, { reference_url: event.target.value })} /></Field>

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { BedDouble, CalendarDays, MapPin, Plane, Plus, Save, Send, Trash2, Users } from 'lucide-react'
 import { canManageResearchData, rupiah } from './demo.mjs'
+import RupiahInput from './RupiahInput.jsx'
 import { MAX_SPPD_TRAVELERS, SPPD_STATUS_LABELS, SPPD_TRANSPORT_TYPES, filterSppdRequests, sppdCosts, sppdDuration } from './sppd.mjs'
 
 function Field({ label, children, wide }) {
@@ -268,9 +269,9 @@ export default function SppdRequests({ state, write, saving }) {
         <fieldset className="sppd-section">
           <legend>5. Estimasi biaya</legend>
           <div className="rpd-form-inline sppd-cost-inputs">
-            <Field label="Uang harian per orang per hari"><input type="number" min="0" step="1" inputMode="numeric" value={form.daily_allowance_rate} placeholder="0" onChange={event => update({ daily_allowance_rate: event.target.value })} /></Field>
-            <Field label="Transport (total pergi-pulang semua orang)"><input type="number" min="0" step="1" inputMode="numeric" value={form.transport_cost} placeholder="0" onChange={event => update({ transport_cost: event.target.value })} /></Field>
-            <Field label="Penginapan per orang per malam"><input type="number" min="0" step="1" inputMode="numeric" value={form.lodging_rate} placeholder="0" onChange={event => update({ lodging_rate: event.target.value })} /></Field>
+            <Field label="Uang harian per orang per hari"><RupiahInput value={form.daily_allowance_rate} onValueChange={value => update({ daily_allowance_rate: value })} /></Field>
+            <Field label="Transport (total pergi-pulang semua orang)"><RupiahInput value={form.transport_cost} onValueChange={value => update({ transport_cost: value })} /></Field>
+            <Field label="Penginapan per orang per malam"><RupiahInput value={form.lodging_rate} onValueChange={value => update({ lodging_rate: value })} /></Field>
           </div>
           <CostTable costs={formCosts} />
         </fieldset>
