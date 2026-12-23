@@ -30,6 +30,7 @@ const ChartsReport = lazy(() => import('./ChartsReport.jsx'))
 const BudgetTrendChart = lazy(() => import('./BudgetTrendChart.jsx'))
 const RpdRequests = lazy(() => import('./RpdRequests.jsx'))
 const SppdRequests = lazy(() => import('./SppdRequests.jsx'))
+const SppdRekap = lazy(() => import('./SppdRekap.jsx'))
 const Lightfall = lazy(() => import('./lightfall/Lightfall.jsx'))
 const ShapeWaves = lazy(() => import('./shapewaves/ShapeWaves.jsx'))
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -43,9 +44,10 @@ const portalName = 'Pendanaan Riset ' + organizationName
 
 const proposalLink = p => '/proposals/' + p.id
 const transactionLink = p => p ? proposalLink(p) + '/transactions' : '/transactions'
+const sppdRekapLink = trx => '/transactions/sppd?sppd=' + trx.sppd_request_id
 const titles = {
   '/dashboard': 'Dashboard Operator', '/proposals': 'Daftar Proposal Riset', '/transactions/approvals': 'Verifikasi Pembayaran',
-  '/rpd': 'Data RPD Periset', '/purchases': 'Rekap Pembelian', '/transactions/rpd': 'Pengajuan RPD', '/sppd': 'Pengajuan SPPD',
+  '/rpd': 'Data RPD Periset', '/purchases': 'Rekap Pembelian', '/transactions/rpd': 'Pengajuan RPD', '/sppd': 'Pengajuan SPPD', '/transactions/sppd': 'Rekap SPPD',
   '/reports/budget-card': 'Kartu Kendali Anggaran', [chartsReportPath]: 'Laporan Diagram', '/user-guide': 'Panduan Pengguna',
   '/settings/profile': 'Profile settings', '/settings/password': 'Password settings', '/settings/appearance': 'Appearance settings',
   '/kwitanku': 'Kwitanku',
@@ -148,6 +150,7 @@ function Workspace({ api, user }) {
     const unsubscribePurchaseItems = api.subscribeToPurchaseItems ? api.subscribeToPurchaseItems(() => { void refresh(() => active) }) : undefined
     const unsubscribeRpdSignatures = api.subscribeToRpdSignatureStatus ? api.subscribeToRpdSignatureStatus(() => { void refresh(() => active) }) : undefined
     const unsubscribeSppd = api.subscribeToSppdRequests ? api.subscribeToSppdRequests(() => { void refresh(() => active) }) : undefined
+    const unsubscribeSppdRekap = api.subscribeToSppdRekap ? api.subscribeToSppdRekap(() => { void refresh(() => active) }) : undefined
     const interval = setInterval(scheduleRefresh, 60_000)
     window.addEventListener('focus', scheduleRefresh)
     return () => {
@@ -157,6 +160,7 @@ function Workspace({ api, user }) {
       unsubscribePurchaseItems?.()
       unsubscribeRpdSignatures?.()
       unsubscribeSppd?.()
+      unsubscribeSppdRekap?.()
       clearInterval(interval)
       clearTimeout(timer)
       window.removeEventListener('focus', scheduleRefresh)
@@ -214,6 +218,7 @@ function Workspace({ api, user }) {
   else if (path === '/rpd') page = <Suspense fallback={<RocketLoader />}><RpdRequests state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/sppd') page = <Suspense fallback={<RocketLoader />}><SppdRequests state={state} write={write} saving={saving} /></Suspense>
   else if (path === '/transactions/rpd') page = <Suspense fallback={<RocketLoader />}><RpdSignatureStatus state={state} api={api} write={write} saving={saving} /></Suspense>
+  else if (path === '/transactions/sppd') page = <Suspense fallback={<RocketLoader />}><SppdRekap state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/purchases') page = <Suspense fallback={<RocketLoader />}><PurchaseRekap state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/transactions/create') page = <TransactionForm key={path} {...props} />
   else if (cashMatch && (!cashMatch[1] || cash)) {
@@ -337,7 +342,7 @@ function Login({ signin }) {
 }
 const navGroups = [
   ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals'], ['Data Periset', '/periset'], ['Data RPD', '/rpd'], ['Pengajuan SPPD', '/sppd']]],
-  ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Pengajuan RPD', '/transactions/rpd'], ['Rekap Pembelian', '/purchases'], ['Kwitanku', '/kwitanku']]],
+  ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Pengajuan RPD', '/transactions/rpd'], ['Rekap Pembelian', '/purchases'], ['Rekap SPPD', '/transactions/sppd'], ['Kwitanku', '/kwitanku']]],
   ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card'], ['Laporan Diagram', chartsReportPath]]],
 ]
 function navLink(label, href, path) {
@@ -396,7 +401,7 @@ function Shell({ path, heading, state, signout, role, notificationTransactions, 
   const researcherId = state.researchers.find(row => row.profile_id === user.id)?.id
   const groups = navGroups.flatMap(([label, Icon, entries]) => {
     const links = isKetua || isProgram
-      ? entries.filter(([, href]) => href === chartsReportPath)
+      ? entries.filter(([, href]) => href === chartsReportPath || (isKetua && href === '/transactions/sppd'))
       : isResearcher
         ? entries.filter(([, href]) => href === '/rpd' || href === '/sppd')
         : role === 'finance' && !FINANCE_ACTS_AS_OPERATOR
@@ -501,6 +506,11 @@ function ReviewDashboard({ state, role }) {
     <ResearchBudget state={state} fiscalYear="Semua Tahun" />
   </>
 }
+// Transactions created from Rekap SPPD are changed there; this points verifiers to its documents.
+function SppdOrigin({ trx }) {
+  if (trx.sppd_request_id == null) return null
+  return <p className="notice">Transaksi ini adalah realisasi SPPD #{trx.sppd_request_id}. Kwitansi dan dokumen pendukungnya ada di <Link className="text-link" to={sppdRekapLink(trx)}>Rekap SPPD</Link>; perubahan nominal dilakukan dari sana.</p>
+}
 function ReviewDetail({ proposal, trx, state, write, saving }) {
   const confirmAction = useActionConfirmation()
   const rejectionNote = useRef('')
@@ -526,6 +536,7 @@ function ReviewDetail({ proposal, trx, state, write, saving }) {
       <dl className="proposal-summary"><div><dt>Tanggal Transaksi</dt><dd>{dateLabel(trx.transaction_date)}</dd></div><div><dt>Nominal</dt><dd>{rupiah(trx.amount)}</dd></div><div><dt>Pos Anggaran</dt><dd>{proposal ? proposalBudgetItems(proposal).find(b => b.id === trx.budget_item_id)?.name ?? '—' : '—'}</dd></div><div><dt>Penerima</dt><dd>{trx.recipient_name}</dd></div><div><dt>Bukti SPJ</dt><dd>{proofUrl ? <a className="text-link" href={proofUrl} target="_blank" rel="noreferrer">Buka bukti SPJ</a> : 'Tidak ada tautan'}</dd></div></dl>
       <TransactionMetadata trx={trx} />
       <ReviewNote review={trx.review} />
+      <SppdOrigin trx={trx} />
       {!canReview && <p className="notice">Akun yang mengajukan transaksi tidak dapat memverifikasi pengajuannya sendiri.</p>}
       {canReview && canReviewTransaction(trx.status, 'REJECTED') && <div className="form-actions">
         <button type="button" className="button danger-text" disabled={saving} onClick={() => decide('REJECTED')}>Tolak Pengajuan</button>
@@ -958,7 +969,8 @@ function Transactions({ proposal, state, write, saving }) {
   const [status, setStatus] = useState('')
   const rows = state.transactions.filter(t => t.proposal_id === (proposal?.id ?? null) && (!status || t.status === status) && t.description.toLowerCase().includes(search.toLowerCase()))
   const manage = canManageTransactions(state.role)
-    ? t => t.created_by === state.auth.user.id && t.status !== 'APPROVED' && <div className="actions"><Link className="button" to={transactionLink(proposal) + '/' + t.id + '/edit'}>Edit</Link><button className="button danger-text" disabled={saving} onClick={async () => {
+    ? t => t.sppd_request_id != null ? <div className="actions"><Link className="button" to={sppdRekapLink(t)}>Rekap SPPD</Link></div>
+      : t.created_by === state.auth.user.id && t.status !== 'APPROVED' && <div className="actions"><Link className="button" to={transactionLink(proposal) + '/' + t.id + '/edit'}>Edit</Link><button className="button danger-text" disabled={saving} onClick={async () => {
       if (!await confirmAction({ title: 'Hapus transaksi ini?', detail: t.description, label: 'Hapus', destructive: true })) return
       try { await write(api => api.deleteTransaction(t.id)); toast.success('Transaksi dihapus.') }
       catch (err) { toast.error(err.message) }
@@ -971,7 +983,7 @@ function Transactions({ proposal, state, write, saving }) {
 }
 function TransactionDetail({ proposal, trx, state }) {
   return <><PageHeading title="Detail Transaksi" subtitle={proposal?.title ?? 'Kas Umum · Proposal: —'}><Link className="button" to={transactionLink(proposal)}>Kembali</Link></PageHeading>
-    <div className="card"><h2>{trx.description}</h2><p>{dateLabel(trx.transaction_date)}</p><p>{rupiah(trx.amount)}</p><p>{trx.recipient_name}</p><TransactionMetadata trx={trx} /><Status value={trx.status} /><ReviewNote review={trx.review} />{trx.status === 'REJECTED' && trx.created_by === state.auth.user.id && <div className="form-actions"><Link className="button primary" to={transactionLink(proposal) + '/' + trx.id + '/edit'}>Perbaiki Pengajuan</Link></div>}</div>
+    <div className="card"><h2>{trx.description}</h2><p>{dateLabel(trx.transaction_date)}</p><p>{rupiah(trx.amount)}</p><p>{trx.recipient_name}</p><TransactionMetadata trx={trx} /><Status value={trx.status} /><ReviewNote review={trx.review} /><SppdOrigin trx={trx} />{trx.sppd_request_id == null && trx.status === 'REJECTED' && trx.created_by === state.auth.user.id && <div className="form-actions"><Link className="button primary" to={transactionLink(proposal) + '/' + trx.id + '/edit'}>Perbaiki Pengajuan</Link></div>}</div>
   </>
 }
 function TransactionForm({ proposal: initialProposal, trx, state, write, saving }) {

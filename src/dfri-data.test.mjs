@@ -55,7 +55,7 @@ function fakeClient(rows, failure) {
         then(resolve) {
           if (failure) return resolve(failure)
           if (rows[table]?.error) return resolve(rows[table])
-          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [] }[table]
+          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [], sppd_realizations: [], sppd_documents: [] }[table]
           if (query.single && Array.isArray(data)) {
             const row = data.find(row => query.filters.every(([column, value, operator]) =>
               operator === 'is' ? row[column] === value : value !== null && row[column] === value))
@@ -893,4 +893,90 @@ test('deletes only own SPPD drafts and reviews only pending SPPD', async () => {
   assert.deepEqual(calls.at(-1).filters, [['id', 6], ['status', 'PENDING'], ['version', 3]])
   await assert.rejects(api.reviewSppdRequest(staff, 6, 'REJECTED', ' '), /catatan/)
   await assert.rejects(api.reviewSppdRequest(staff, 5, 'APPROVED'), /sudah berubah/)
+})
+
+test('loads Rekap SPPD for staff and Ketua Divisi, and keeps working without the tables', async () => {
+  const request = { id: '4', researcher_id: '2', proposal_id: '3', status: 'APPROVED', version: '1', travelers: [], daily_allowance_rate: '0', transport_cost: '0', lodging_rate: '0' }
+  const realization = { id: '1', sppd_request_id: '4', researcher_id: '2', proposal_id: '3', daily_allowance: '100', transport_cost: '200', lodging_cost: '0', other_cost: '0',
+    total: '300', budget_item_id: '1', transaction_id: null, version: '2', status: 'DRAFT' }
+  const document = { id: '9', sppd_request_id: '4', document_type: 'KWITANSI', size_bytes: '1000' }
+  const rows = { profiles, periset, transactions: [], sppd_requests: [request], sppd_realizations: [realization], sppd_documents: [document] }
+  for (const user of [operator, finance, ketua, { id: 'admin' }]) {
+    const state = await createDfriData(fakeClient(rows).client).load(user)
+    assert.equal(state.sppdRekapAvailable, true)
+    assert.equal(state.sppdRequests.length, 1)
+    assert.deepEqual(state.sppdRealizations, [{ ...realization, id: 1, sppd_request_id: 4, researcher_id: 2, proposal_id: 3, daily_allowance: 100, transport_cost: 200,
+      lodging_cost: 0, other_cost: 0, total: 300, budget_item_id: 1, transaction_id: null, version: 2 }])
+    assert.deepEqual(state.sppdDocuments, [{ ...document, id: 9, sppd_request_id: 4, size_bytes: 1000 }])
+  }
+  const researcher = await createDfriData(fakeClient(rows).client).load(researcherUser)
+  assert.equal(researcher.sppdRekapAvailable, false)
+  assert.deepEqual(researcher.sppdRealizations, [])
+  const missing = await createDfriData(fakeClient({ ...rows, sppd_realizations: { error: { code: 'PGRST205', message: 'Could not find public.sppd_realizations' } } }).client).load(ketua)
+  assert.equal(missing.sppdRekapAvailable, false)
+  assert.equal(missing.sppdRequests.length, 1)
+  await assert.rejects(createDfriData(fakeClient({ ...rows, sppd_documents: { error: { code: '42501', message: 'permission denied for sppd_documents' } } }).client).load(operator), { code: '42501' })
+})
+
+test('saves and submits an SPPD realization through the database function', async () => {
+  const calls = []
+  const api = createDfriData({ rpc(name, params) { calls.push([name, params]); return { data: '1', error: null } } })
+  const state = { role: 'operator', sppdRequests: [{ id: 4, status: 'APPROVED' }, { id: 5, status: 'PENDING' }], sppdRealizations: [] }
+  const values = { daily_allowance: '1.500.000', transport_cost: '', lodging_cost: '200000', other_cost: '', other_description: '', budget_item_id: '1', realization_date: '2026-12-04', note: ' ok ' }
+  await api.saveSppdRealization(state, 4, values)
+  assert.deepEqual(calls[0], ['save_sppd_realization', { p_sppd_request_id: 4, p_submit: false, p_version: null, p_values: {
+    daily_allowance: '1500000', transport_cost: '0', lodging_cost: '200000', other_cost: '0', other_description: '', note: 'ok', budget_item_id: '1', realization_date: '2026-12-04' } }])
+  await api.saveSppdRealization({ ...state, role: 'finance', sppdRealizations: [{ sppd_request_id: 4, status: 'REJECTED', version: 6 }] }, '4', values, true)
+  assert.equal(calls[1][1].p_submit, true)
+  assert.equal(calls[1][1].p_version, 6)
+
+  await assert.rejects(api.saveSppdRealization({ ...state, role: 'ketua' }, 4, values), /Hanya operator/)
+  await assert.rejects(api.saveSppdRealization({ ...state, role: 'researcher' }, 4, values), /Hanya operator/)
+  await assert.rejects(api.saveSppdRealization(state, 5, values), /sudah disetujui/)
+  await assert.rejects(api.saveSppdRealization({ ...state, sppdRealizations: [{ sppd_request_id: 4, status: 'PENDING', version: 1 }] }, 4, values), /sedang diverifikasi/)
+  await assert.rejects(api.saveSppdRealization(state, 4, { ...values, other_cost: '5000' }), /keterangan/)
+  assert.equal(calls.length, 2)
+
+  const failing = createDfriData({ rpc() { return { data: null, error: { code: 'P0001', message: 'Nominal melebihi sisa pagu periset.' } } } })
+  await assert.rejects(failing.saveSppdRealization(state, 4, values, true), /sisa pagu periset/)
+})
+
+test('withdraws only a pending SPPD realization', async () => {
+  const calls = []
+  const api = createDfriData({ rpc(name, params) { calls.push([name, params]); return { data: null, error: null } } })
+  const state = { role: 'operator', sppdRealizations: [{ sppd_request_id: 4, status: 'PENDING', version: 3 }, { sppd_request_id: 5, status: 'APPROVED', version: 1 }] }
+  await api.withdrawSppdRealization(state, 4)
+  assert.deepEqual(calls, [['withdraw_sppd_realization', { p_sppd_request_id: 4, p_version: 3 }]])
+  await assert.rejects(api.withdrawSppdRealization(state, 5), /menunggu verifikasi/)
+  await assert.rejects(api.withdrawSppdRealization({ ...state, role: 'ketua' }, 4), /Hanya operator/)
+})
+
+test('uploads SPPD documents per type and removes the row before the file', async () => {
+  const state = { role: 'operator', auth: { user: { id: operator.id } }, sppdRequests: [{ id: 4, status: 'APPROVED' }, { id: 5, status: 'PENDING' }] }
+  const file = { name: 'Kwitansi hotel.pdf', type: 'application/pdf', size: 2048 }
+  const { client, calls } = fakeClient({ sppd_documents: [] })
+  const api = createDfriData(client)
+  const path = await api.uploadSppdDocument(state, 4, 'KWITANSI', file)
+  assert.match(path, /^op\/[^/]+\.pdf$/)
+  assert.equal(calls[0].bucket, 'sppd-documents')
+  assert.deepEqual(calls[1].insert, { sppd_request_id: 4, document_type: 'KWITANSI', storage_path: path, original_name: 'Kwitansi hotel.pdf', mime_type: 'application/pdf', size_bytes: 2048 })
+  await assert.rejects(api.uploadSppdDocument(state, 5, 'KWITANSI', file), /sudah disetujui/)
+  await assert.rejects(api.uploadSppdDocument(state, 4, 'FOTO', file), /jenis dokumen/)
+  await assert.rejects(api.uploadSppdDocument(state, 4, 'TIKET', { ...file, type: 'text/plain' }), /PDF, JPG/)
+  await assert.rejects(api.uploadSppdDocument({ ...state, role: 'ketua' }, 4, 'TIKET', file), /Hanya operator/)
+
+  const rejected = fakeClient({ sppd_documents: { error: { code: '42501', message: 'new row violates row-level security policy' } } })
+  await assert.rejects(createDfriData(rejected.client).uploadSppdDocument(state, 4, 'TIKET', file), { code: '42501' })
+  assert.deepEqual(rejected.calls.at(-1), { bucket: 'sppd-documents', remove: [rejected.calls.find(call => call.upload).upload] })
+
+  const document = { id: 7, sppd_request_id: 4, storage_path: 'op/k.pdf' }
+  const removal = fakeClient({ sppd_documents: [{ id: 7 }] })
+  const remover = createDfriData(removal.client)
+  await remover.removeSppdDocument({ role: 'finance', sppdDocuments: [document] }, 7)
+  assert.equal(removal.calls[0].delete, true)
+  assert.deepEqual(removal.calls[1], { bucket: 'sppd-documents', remove: ['op/k.pdf'] })
+  assert.equal(await remover.getSppdDocumentUrl('op/k.pdf'), 'https://signed.example.test/op/k.pdf')
+  const locked = fakeClient({ sppd_documents: [] })
+  await assert.rejects(createDfriData(locked.client).removeSppdDocument({ role: 'operator', sppdDocuments: [document] }, 7), /sebelum realisasi diajukan/)
+  assert.equal(locked.calls.some(call => call.remove), false)
 })

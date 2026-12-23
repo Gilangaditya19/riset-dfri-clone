@@ -14,13 +14,16 @@ export function canAccessRoute(role, path) {
   if (role === 'finance') return FINANCE_ACTS_AS_OPERATOR || !path.startsWith('/periset')
   if (role === 'program') return ['/proposals', '/user-guide', chartsReportPath].includes(path) || proposalDetails
   if (role === 'researcher') return ['/proposals', '/user-guide', '/rpd', '/sppd', '/settings/profile'].includes(path) || proposalDetails
-  return role === 'ketua' && (['/dashboard', '/user-guide', '/proposals', chartsReportPath].includes(path) || /^\/(verifikasi|proposals)\/[1-9]\d*$/.test(path))
+  return role === 'ketua' && (['/dashboard', '/user-guide', '/proposals', '/transactions/sppd', chartsReportPath].includes(path) || /^\/(verifikasi|proposals)\/[1-9]\d*$/.test(path))
 }
 export const canManageResearchData = role => hasOperatorAccess(role) || role === 'admin'
 export const canManagePurchases = role => hasOperatorAccess(role) || role === 'admin'
 export const canViewPurchases = role => ['operator', 'finance', 'admin'].includes(role)
 export const canManageRpdSignatures = role => ['operator', 'finance', 'admin'].includes(role)
 export const canViewSppd = role => ['researcher', 'operator', 'finance', 'admin'].includes(role)
+// Rekap SPPD: Ketua Divisi reads it to verify the resulting transactions; operator, Tim Keuangan and admin fill it in.
+export const canViewSppdRekap = role => ['operator', 'ketua', 'finance', 'admin'].includes(role)
+export const canManageSppdRekap = role => ['operator', 'finance', 'admin'].includes(role)
 export const canManageTransactions = role => ['operator', 'finance', 'admin'].includes(role)
 export const canReviewTransactions = role => ['ketua', 'finance', 'admin'].includes(role)
 export const types = { PURWARUPA: 'Purwarupa', MODEL: 'Model', UNCLASSIFIED: 'Belum diklasifikasikan' }
