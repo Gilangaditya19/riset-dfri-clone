@@ -207,7 +207,7 @@ function Workspace({ api, user }) {
   } else if (path === '/dashboard') page = <Dashboard state={state} />
   else if (path === '/periset') page = <Researchers {...props} />
   else if (path === '/rpd') page = <Suspense fallback={<RocketLoader />}><RpdRequests state={state} api={api} write={write} saving={saving} /></Suspense>
-  else if (path === '/transactions/rpd') page = <Suspense fallback={<RocketLoader />}><RpdSignatureStatus state={state} write={write} saving={saving} /></Suspense>
+  else if (path === '/transactions/rpd') page = <Suspense fallback={<RocketLoader />}><RpdSignatureStatus state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/purchases') page = <Suspense fallback={<RocketLoader />}><PurchaseRekap state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/transactions/create') page = <TransactionForm key={path} {...props} />
   else if (cashMatch && (!cashMatch[1] || cash)) {
