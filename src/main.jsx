@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyn
 import { createRoot } from 'react-dom/client'
 import toast from 'react-hot-toast'
 import { ArrowLeft, Bell, BookOpen, Building2, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
-import { approvedTotal, available, budgetSummary, canAccessRoute, canManageResearchData, canManageTransactions, canReviewTransaction, canReviewTransactions, dateLabel, proposalBudgetItems, rupiah, types } from './demo.mjs'
+import { FINANCE_ACTS_AS_OPERATOR, approvedTotal, available, budgetSummary, canAccessRoute, canManageResearchData, canManageTransactions, canReviewTransaction, canReviewTransactions, dateLabel, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
 import { minPasswordLength, proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
@@ -23,6 +23,7 @@ import './style.css'
 
 const Kwitanku = lazy(() => import('./kwitanku/Workspace.jsx'))
 const PurchaseRekap = lazy(() => import('./PurchaseRekap.jsx'))
+const RpdSignatureStatus = lazy(() => import('./RpdSignatureStatus.jsx'))
 const ChartsReport = lazy(() => import('./ChartsReport.jsx'))
 const BudgetTrendChart = lazy(() => import('./BudgetTrendChart.jsx'))
 const RpdRequests = lazy(() => import('./RpdRequests.jsx'))
@@ -41,7 +42,7 @@ const proposalLink = p => '/proposals/' + p.id
 const transactionLink = p => p ? proposalLink(p) + '/transactions' : '/transactions'
 const titles = {
   '/dashboard': 'Dashboard Operator', '/proposals': 'Daftar Proposal Riset', '/transactions/approvals': 'Verifikasi Pembayaran',
-  '/rpd': 'Data RPD Periset', '/purchases': 'Rekap Pembelian',
+  '/rpd': 'Data RPD Periset', '/purchases': 'Rekap Pembelian', '/transactions/rpd': 'Pengajuan RPD',
   '/reports/budget-card': 'Kartu Kendali Anggaran', [chartsReportPath]: 'Laporan Diagram', '/user-guide': 'Panduan Pengguna',
   '/settings/profile': 'Profile settings', '/settings/password': 'Password settings', '/settings/appearance': 'Appearance settings',
   '/kwitanku': 'Kwitanku',
@@ -142,6 +143,7 @@ function Workspace({ api, user }) {
     const unsubscribeTransactions = api.subscribeToTransactions(scheduleRefresh)
     const unsubscribeRpdRequests = api.subscribeToRpdRequests(scheduleRefresh)
     const unsubscribePurchaseItems = api.subscribeToPurchaseItems ? api.subscribeToPurchaseItems(() => { void refresh(() => active) }) : undefined
+    const unsubscribeRpdSignatures = api.subscribeToRpdSignatureStatus ? api.subscribeToRpdSignatureStatus(() => { void refresh(() => active) }) : undefined
     const interval = setInterval(scheduleRefresh, 60_000)
     window.addEventListener('focus', scheduleRefresh)
     return () => {
@@ -149,6 +151,7 @@ function Workspace({ api, user }) {
       unsubscribeTransactions()
       unsubscribeRpdRequests()
       unsubscribePurchaseItems?.()
+      unsubscribeRpdSignatures?.()
       clearInterval(interval)
       clearTimeout(timer)
       window.removeEventListener('focus', scheduleRefresh)
@@ -191,7 +194,7 @@ function Workspace({ api, user }) {
   let page
   const props = { state, write, saving, theme, setTheme, signout, role }
   const reviewId = path.match(/^\/verifikasi\/(\d+)$/)?.[1]
-  if (path === '/dashboard' && ['ketua', 'finance'].includes(role)) {
+  if (path === '/dashboard' && (role === 'ketua' || (role === 'finance' && !FINANCE_ACTS_AS_OPERATOR))) {
     heading = role === 'finance' ? 'Dashboard Tim Keuangan' : 'Dashboard Ketua Divisi'
     page = <ReviewDashboard state={state} role={role} />
   } else if (reviewId) {
@@ -204,6 +207,7 @@ function Workspace({ api, user }) {
   } else if (path === '/dashboard') page = <Dashboard state={state} />
   else if (path === '/periset') page = <Researchers {...props} />
   else if (path === '/rpd') page = <Suspense fallback={<RocketLoader />}><RpdRequests state={state} api={api} write={write} saving={saving} /></Suspense>
+  else if (path === '/transactions/rpd') page = <Suspense fallback={<RocketLoader />}><RpdSignatureStatus state={state} write={write} saving={saving} /></Suspense>
   else if (path === '/purchases') page = <Suspense fallback={<RocketLoader />}><PurchaseRekap state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/transactions/create') page = <TransactionForm key={path} {...props} />
   else if (cashMatch && (!cashMatch[1] || cash)) {
@@ -327,7 +331,7 @@ function Login({ signin }) {
 }
 const navGroups = [
   ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals'], ['Data Periset', '/periset'], ['Data RPD', '/rpd']]],
-  ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Rekap Pembelian', '/purchases'], ['Kwitanku', '/kwitanku']]],
+  ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Pengajuan RPD', '/transactions/rpd'], ['Rekap Pembelian', '/purchases'], ['Kwitanku', '/kwitanku']]],
   ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card'], ['Laporan Diagram', chartsReportPath]]],
 ]
 function navLink(label, href, path) {
@@ -389,8 +393,8 @@ function Shell({ path, heading, state, signout, role, notificationTransactions, 
       ? entries.filter(([, href]) => href === chartsReportPath)
       : isResearcher
         ? entries.filter(([, href]) => href === '/rpd')
-        : role === 'finance'
-          ? entries.filter(([, href]) => href !== '/periset' && href !== '/rpd')
+        : role === 'finance' && !FINANCE_ACTS_AS_OPERATOR
+          ? entries.filter(([, href]) => href !== '/periset')
           : entries
     return links.length ? [{
       label: <>{label}<ChevronDown size={14} aria-hidden="true" /></>,

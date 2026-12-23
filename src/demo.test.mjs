@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { available, budgetItems, canAccessRoute, canManagePurchases, canManageResearchData, canManageTransactions, canReviewTransactions, canViewPurchases, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
+import { FINANCE_ACTS_AS_OPERATOR, available, budgetItems, canAccessRoute, canManagePurchases, canManageResearchData, canManageTransactions, canReviewTransactions, canViewPurchases, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
 import { budgetSummary, deleteProposal as deleteResearcher, migrateState, proposalBudgetItems, saveProposal as saveResearcher } from './demo.mjs'
 import { cashBalance } from './transaction-ledger.mjs'
 
@@ -54,19 +54,27 @@ test('only allows each role its own routes and actions', () => {
   assert.equal(canAccessRoute('ketua', '/reports/charts'), true)
   assert.equal(canAccessRoute('operator', '/reports/charts'), true)
   assert.equal(canAccessRoute('finance', '/transactions/approvals'), true)
-  assert.equal(canAccessRoute('finance', '/periset'), false)
+  assert.equal(canAccessRoute('finance', '/transactions/rpd'), true)
+  assert.equal(canAccessRoute('finance', '/rpd'), true)
+  assert.equal(canAccessRoute('finance', '/periset'), FINANCE_ACTS_AS_OPERATOR)
+  assert.equal(canAccessRoute('operator', '/transactions/rpd'), true)
+  assert.equal(canAccessRoute('researcher', '/transactions/rpd'), false)
+  assert.equal(canAccessRoute('finance', '/periset'), FINANCE_ACTS_AS_OPERATOR)
   assert.equal(canAccessRoute('program', '/proposals/1'), true)
   assert.equal(canAccessRoute('program', '/dashboard'), false)
   assert.equal(canAccessRoute('researcher', '/proposals/2'), true)
   assert.equal(canAccessRoute('researcher', '/proposals/2/transactions'), false)
   assert.equal(canAccessRoute('researcher', '/rpd'), true)
-  assert.equal(canAccessRoute('finance', '/rpd'), false)
+  assert.equal(canAccessRoute('finance', '/periset/1'), FINANCE_ACTS_AS_OPERATOR)
   assert.equal(canAccessRoute('admin', '/periset'), true)
   assert.equal(canManageResearchData('admin'), true)
   assert.equal(canManageResearchData('program'), false)
   assert.equal(canManagePurchases('operator'), true)
   assert.equal(canManagePurchases('admin'), true)
-  assert.equal(canManagePurchases('finance'), false)
+  assert.equal(canManagePurchases('finance'), FINANCE_ACTS_AS_OPERATOR)
+  assert.equal(canManageResearchData('finance'), FINANCE_ACTS_AS_OPERATOR)
+  assert.equal(canManagePurchases('program'), false)
+  assert.equal(canManageResearchData('ketua'), false)
   assert.equal(canViewPurchases('finance'), true)
   assert.equal(canViewPurchases('researcher'), false)
   assert.equal(canManageTransactions('finance'), true)

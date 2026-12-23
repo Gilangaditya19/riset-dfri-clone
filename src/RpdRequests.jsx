@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import ExcelJS from 'exceljs'
 import { Download, FileSpreadsheet, Plus, Printer, Save, Send, Trash2, Upload } from 'lucide-react'
-import { rupiah } from './demo.mjs'
+import { canManageResearchData, rupiah } from './demo.mjs'
 import {
   createRpdId, normalizeRpdItems, rpdExportRows, rpdItemsTotal, rpdHpsItemAmounts, rpdHpsOrigin,
   rpdSignatures, RPD_HPS_ORIGINS, RPD_RECEIVING_LOCATIONS,
@@ -142,7 +142,7 @@ function RpdRequestCard({ request, researcher, proposal, centerName, api, state,
       <div><dt>Kontak</dt><dd>{researcher?.phone || 'Belum diisi'}</dd></div>
     </dl>
     <RpdItemTable items={request.items} api={api} />
-    {!researcherView && request.status === 'PENDING' && <div className="rpd-review-controls">
+    {reviewerView && request.status === 'PENDING' && <div className="rpd-review-controls">
       <Field label="Catatan verifikasi (wajib jika dikembalikan)"><textarea value={note} onChange={event => setNote(event.target.value)} maxLength={2000} /></Field>
       <div className="actions">
         <button type="button" className="button danger-text" onClick={() => review('REJECTED')} disabled={saving || pending || !note.trim()}>Kembalikan untuk Perbaikan</button>
@@ -154,7 +154,9 @@ function RpdRequestCard({ request, researcher, proposal, centerName, api, state,
 
 export default function RpdRequests({ state, api, write, saving }) {
   const researcherView = state.role === 'researcher'
-  const reviewerView = ['operator', 'admin'].includes(state.role)
+  const reviewerView = canManageResearchData(state.role)
+  // Tim Keuangan browses and exports every researcher's RPD read-only, like operators but without editing or reviewing.
+  const browseView = reviewerView || state.role === 'finance'
   const ownResearcher = state.researchers.find(row => row.profile_id === state.auth.user.id)
   const proposal = ownResearcher && state.proposals.find(row => row.id === ownResearcher.proposal_id)
   const centerName = ownResearcher && state.centers.find(row => row.id === ownResearcher.pusat_riset_id)?.name
@@ -188,7 +190,7 @@ export default function RpdRequests({ state, api, write, saving }) {
   }).sort((a, b) => a.name.localeCompare(b.name, 'id'))
   const filteredResearcher = state.researchers.find(row => row.id === Number(filterResearcherId))
   const requests = state.rpdRequests
-    .filter(request => !reviewerView || (filterResearcherId && request.researcher_id === Number(filterResearcherId)))
+    .filter(request => !browseView || (filterResearcherId && request.researcher_id === Number(filterResearcherId)))
     .sort((a, b) => b.id - a.id)
   const requestDetails = requests.map(request => {
     const researcher = state.researchers.find(row => row.id === request.researcher_id)
@@ -653,7 +655,7 @@ export default function RpdRequests({ state, api, write, saving }) {
   </>
 
   return <div className="rpd-page">
-    <header className="page-heading"><div><h1>Data RPD Periset</h1><p>Rencana Penarikan Dana · Kelola daftar barang dan pantau verifikasi ajuan.</p></div>
+    <header className="page-heading"><div><h1>Data RPD Periset</h1><p>{reviewerView || researcherView ? 'Rencana Penarikan Dana · Kelola daftar barang dan pantau verifikasi ajuan.' : 'Rencana Penarikan Dana · Lihat dan ekspor ajuan RPD periset (hanya baca).'}</p></div>
       <div className="rpd-page-actions">
         <button type="button" className="button" onClick={() => window.print()} disabled={!printRequestDetails.length}>
           <Printer size={16} /> Ekspor PDF Terpilih ({printRequestDetails.length})
@@ -670,7 +672,7 @@ export default function RpdRequests({ state, api, write, saving }) {
           </button>}
       </div>
     </header>
-    {reviewerView && <section className="card rpd-researcher-filter">
+    {browseView && <section className="card rpd-researcher-filter">
       <Field label="Cari periset">
         <input type="search" value={researcherSearch} placeholder="Nama, nomor proposal, atau pusat riset"
           disabled={editingId !== null} onChange={event => setResearcherSearch(event.target.value)} />
@@ -865,20 +867,20 @@ export default function RpdRequests({ state, api, write, saving }) {
     </section>
     <section className="rpd-request-list">
       <div className="rpd-request-list-heading">
-        <h2>{reviewerView ? filteredResearcher ? 'Ajuan RPD — ' + filteredResearcher.name : 'Ajuan RPD Periset' : 'Riwayat Ajuan RPD'}</h2>
+        <h2>{browseView ? filteredResearcher ? 'Ajuan RPD — ' + filteredResearcher.name : 'Ajuan RPD Periset' : 'Riwayat Ajuan RPD'}</h2>
         {requestDetails.length > 0 && <label className="rpd-pdf-select">
           <input type="checkbox" checked={allVisibleRequestsSelected} onChange={event => selectAllVisiblePdfRequests(event.target.checked)} />
           Pilih semua yang tampil
         </label>}
       </div>
-      {reviewerView && !filterResearcherId
+      {browseView && !filterResearcherId
         ? <p className="card empty">Cari lalu pilih periset untuk melihat ajuan RPD-nya.</p>
         : requestDetails.length ? requestDetails.map(({ request, researcher, proposal, centerName }) =>
         <RpdRequestCard key={request.id} request={request} researcher={researcher} proposal={proposal}
           centerName={centerName} api={api} state={state} write={write} saving={saving} researcherView={researcherView}
           reviewerView={reviewerView} pdfSelected={selectedPdfRequestIds.includes(request.id)}
           onPdfSelectionChange={updatePdfRequestSelection} onEdit={startEdit} onDelete={deleteDraft} />)
-        : <p className="card empty">{reviewerView ? 'Periset ini belum memiliki ajuan RPD.' : 'Anda belum membuat ajuan RPD.'}</p>}
+        : <p className="card empty">{browseView ? 'Periset ini belum memiliki ajuan RPD.' : 'Anda belum membuat ajuan RPD.'}</p>}
     </section>
   </div>
 }

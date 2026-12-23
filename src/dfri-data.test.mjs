@@ -46,7 +46,7 @@ function fakeClient(rows, failure) {
         then(resolve) {
           if (failure) return resolve(failure)
           if (rows[table]?.error) return resolve(rows[table])
-          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [] }[table]
+          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], rpd_signature_status: [] }[table]
           if (query.single && Array.isArray(data)) {
             const row = data.find(row => query.filters.every(([column, value, operator]) =>
               operator === 'is' ? row[column] === value : value !== null && row[column] === value))
@@ -224,7 +224,7 @@ test('only operators/admins can review pending RPD and rejection requires a note
   await assert.rejects(api.reviewRpdRequest(state, 12, 'REJECTED', '  '), /Isi catatan/)
   await api.reviewRpdRequest(state, 12, 'APPROVED', '')
   assert.deepEqual(calls[0].update, { status: 'APPROVED', reviewer_note: '' })
-  await assert.rejects(api.reviewRpdRequest({ ...state, role: 'finance' }, 12, 'APPROVED', ''), /operator\/admin/)
+  await assert.rejects(api.reviewRpdRequest({ ...state, role: 'program' }, 12, 'APPROVED', ''), /operator\/admin/)
 })
 
 test('loads purchase recap rows and documents for finance and admin', async () => {
@@ -278,8 +278,10 @@ test('syncs the items of one approved RPD request through the atomic database fu
   await assert.rejects(api.syncPurchaseItemsFromRpdRequest(state, ''), /sudah disetujui/)
   await assert.rejects(api.syncPurchaseItemsFromRpdRequest(state, 8), /sudah disetujui/)
   await assert.rejects(api.syncPurchaseItemsFromRpdRequest(state, 9), /sudah disetujui/)
-  await assert.rejects(api.syncPurchaseItemsFromRpdRequest({ ...state, role: 'finance' }, 7), /operator\/admin/)
+  await assert.rejects(api.syncPurchaseItemsFromRpdRequest({ ...state, role: 'program' }, 7), /operator\/admin/)
   assert.equal(calls.length, 1)
+  // Sementara Tim Keuangan memiliki akses operator.
+  assert.equal(await api.syncPurchaseItemsFromRpdRequest({ ...state, role: 'finance' }, 7), 2)
 })
 
 test('updates purchase status with optimistic status and version checks', async () => {
@@ -295,8 +297,8 @@ test('updates purchase status with optimistic status and version checks', async 
   await api.updatePurchaseStatus({ role: 'operator', purchaseItems: [purchase] }, 20, 'DIBATALKAN_PENJUAL')
   assert.deepEqual(calls[2].update, { status: 'DIBATALKAN_PENJUAL' })
   assert.deepEqual(calls[2].filters, [['id', 20], ['status', 'BELUM_DIBELI'], ['version', 2]])
-  await assert.rejects(api.updatePurchaseStatus({ role: 'finance', purchaseItems: [purchase] }, 20, 'DIBATALKAN_PENJUAL'), /operator\/admin/)
-  await assert.rejects(api.updatePurchaseStatus({ role: 'finance', purchaseItems: [purchase] }, 20, 'SUDAH_DIBELI'), /operator\/admin/)
+  await assert.rejects(api.updatePurchaseStatus({ role: 'program', purchaseItems: [purchase] }, 20, 'DIBATALKAN_PENJUAL'), /operator\/admin/)
+  await assert.rejects(api.updatePurchaseStatus({ role: 'researcher', purchaseItems: [purchase] }, 20, 'SUDAH_DIBELI'), /operator\/admin/)
   await assert.rejects(api.updatePurchaseStatus({ role: 'operator', purchaseItems: [] }, 20, 'SUDAH_DIBELI'), /tidak ditemukan/)
 })
 
@@ -682,4 +684,52 @@ test('RPD signature details: center head, signing city and researcher NIP are sa
   const own = fakeClient({ researchers: [linked] })
   await createDfriData(own.client).updateRpdContact({ role: 'researcher', auth: { user: { id: researcherUser.id } }, researchers: [linked] }, { phone: '0812', nip: '' })
   assert.deepEqual(own.calls[0].update, { phone: '0812', nip: null })
+})
+
+test('loads RPD signature status for operators and keeps working without the table', async () => {
+  const status = { rpd_request_id: '12', head_signed: true, head_signed_at: '2026-12-20T03:00:00Z', leader_signed: false, leader_signed_at: null, version: '2' }
+  const { client, calls } = fakeClient({ profiles, periset, transactions: [], rpd_signature_status: [status] })
+  const state = await createDfriData(client).load(operator)
+  assert.equal(state.rpdSignatureAvailable, true)
+  assert.deepEqual(state.rpdSignatureStatuses, [{ ...status, rpd_request_id: 12, version: 2 }])
+  assert.deepEqual(calls.find(call => call.table === 'rpd_signature_status').order, { column: 'rpd_request_id', ascending: false })
+
+  const financeState = await createDfriData(fakeClient({ profiles, periset, transactions: [], rpd_signature_status: [status] }).client).load(finance)
+  assert.equal(financeState.rpdSignatureAvailable, true)
+  assert.deepEqual(financeState.rpdSignatureStatuses, [{ ...status, rpd_request_id: 12, version: 2 }])
+
+  const researcherState = await createDfriData(fakeClient({ profiles, periset, transactions: [], rpd_signature_status: [status] }).client).load(researcherUser)
+  assert.equal(researcherState.rpdSignatureAvailable, false)
+  assert.deepEqual(researcherState.rpdSignatureStatuses, [])
+
+  const missing = fakeClient({ profiles, periset, transactions: [],
+    rpd_signature_status: { error: { code: 'PGRST205', message: 'Could not find public.rpd_signature_status' } } })
+  const fallback = await createDfriData(missing.client).load(operator)
+  assert.equal(fallback.rpdSignatureAvailable, false)
+  assert.equal(fallback.proposals.length, 1)
+
+  const denied = fakeClient({ profiles, periset, transactions: [],
+    rpd_signature_status: { error: { code: '42501', message: 'permission denied for rpd_signature_status' } } })
+  await assert.rejects(createDfriData(denied.client).load(operator), { code: '42501' })
+})
+
+test('records RPD signatures only for approved requests with a version check', async () => {
+  const state = { role: 'operator', rpdRequests: [{ id: 12, status: 'APPROVED' }, { id: 13, status: 'PENDING' }],
+    rpdSignatureStatuses: [{ rpd_request_id: 12, head_signed: true, leader_signed: false, version: 2 }] }
+  const { client, calls } = fakeClient({ rpd_signature_status: [{ id: 'row', rpd_request_id: 12, version: 2 }] })
+  const api = createDfriData(client)
+  await api.updateRpdSignatureStatus(state, 12, { leader_signed: true })
+  assert.deepEqual(calls[0].update, { head_signed: true, leader_signed: true })
+  assert.deepEqual(calls[0].filters, [['rpd_request_id', 12], ['version', 2]])
+
+  await api.updateRpdSignatureStatus({ ...state, rpdSignatureStatuses: [] }, 12, { head_signed: true })
+  assert.deepEqual(calls[1].insert, { rpd_request_id: 12, head_signed: true, leader_signed: false })
+
+  await assert.rejects(api.updateRpdSignatureStatus(state, 13, { head_signed: true }), /sudah disetujui/)
+  await api.updateRpdSignatureStatus({ ...state, role: 'finance' }, 12, { head_signed: false })
+  assert.deepEqual(calls[2].update, { head_signed: false, leader_signed: false })
+  await assert.rejects(api.updateRpdSignatureStatus({ ...state, role: 'program' }, 12, { head_signed: true }), /Tim Keuangan/)
+  await assert.rejects(api.updateRpdSignatureStatus({ ...state, role: 'researcher' }, 12, { head_signed: true }), /Tim Keuangan/)
+  const stale = fakeClient({ rpd_signature_status: [] })
+  await assert.rejects(createDfriData(stale.client).updateRpdSignatureStatus(state, 12, { head_signed: false }), /sudah berubah/)
 })
