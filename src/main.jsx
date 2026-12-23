@@ -27,6 +27,7 @@ const RpdSignatureStatus = lazy(() => import('./RpdSignatureStatus.jsx'))
 const ChartsReport = lazy(() => import('./ChartsReport.jsx'))
 const BudgetTrendChart = lazy(() => import('./BudgetTrendChart.jsx'))
 const RpdRequests = lazy(() => import('./RpdRequests.jsx'))
+const SppdRequests = lazy(() => import('./SppdRequests.jsx'))
 const Lightfall = lazy(() => import('./lightfall/Lightfall.jsx'))
 const ShapeWaves = lazy(() => import('./shapewaves/ShapeWaves.jsx'))
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -42,7 +43,7 @@ const proposalLink = p => '/proposals/' + p.id
 const transactionLink = p => p ? proposalLink(p) + '/transactions' : '/transactions'
 const titles = {
   '/dashboard': 'Dashboard Operator', '/proposals': 'Daftar Proposal Riset', '/transactions/approvals': 'Verifikasi Pembayaran',
-  '/rpd': 'Data RPD Periset', '/purchases': 'Rekap Pembelian', '/transactions/rpd': 'Pengajuan RPD',
+  '/rpd': 'Data RPD Periset', '/purchases': 'Rekap Pembelian', '/transactions/rpd': 'Pengajuan RPD', '/sppd': 'Pengajuan SPPD',
   '/reports/budget-card': 'Kartu Kendali Anggaran', [chartsReportPath]: 'Laporan Diagram', '/user-guide': 'Panduan Pengguna',
   '/settings/profile': 'Profile settings', '/settings/password': 'Password settings', '/settings/appearance': 'Appearance settings',
   '/kwitanku': 'Kwitanku',
@@ -144,6 +145,7 @@ function Workspace({ api, user }) {
     const unsubscribeRpdRequests = api.subscribeToRpdRequests(scheduleRefresh)
     const unsubscribePurchaseItems = api.subscribeToPurchaseItems ? api.subscribeToPurchaseItems(() => { void refresh(() => active) }) : undefined
     const unsubscribeRpdSignatures = api.subscribeToRpdSignatureStatus ? api.subscribeToRpdSignatureStatus(() => { void refresh(() => active) }) : undefined
+    const unsubscribeSppd = api.subscribeToSppdRequests ? api.subscribeToSppdRequests(() => { void refresh(() => active) }) : undefined
     const interval = setInterval(scheduleRefresh, 60_000)
     window.addEventListener('focus', scheduleRefresh)
     return () => {
@@ -152,6 +154,7 @@ function Workspace({ api, user }) {
       unsubscribeRpdRequests()
       unsubscribePurchaseItems?.()
       unsubscribeRpdSignatures?.()
+      unsubscribeSppd?.()
       clearInterval(interval)
       clearTimeout(timer)
       window.removeEventListener('focus', scheduleRefresh)
@@ -207,6 +210,7 @@ function Workspace({ api, user }) {
   } else if (path === '/dashboard') page = <Dashboard state={state} />
   else if (path === '/periset') page = <Researchers {...props} />
   else if (path === '/rpd') page = <Suspense fallback={<RocketLoader />}><RpdRequests state={state} api={api} write={write} saving={saving} /></Suspense>
+  else if (path === '/sppd') page = <Suspense fallback={<RocketLoader />}><SppdRequests state={state} write={write} saving={saving} /></Suspense>
   else if (path === '/transactions/rpd') page = <Suspense fallback={<RocketLoader />}><RpdSignatureStatus state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/purchases') page = <Suspense fallback={<RocketLoader />}><PurchaseRekap state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/transactions/create') page = <TransactionForm key={path} {...props} />
@@ -330,7 +334,7 @@ function Login({ signin }) {
   </section></main></SiteFrame>
 }
 const navGroups = [
-  ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals'], ['Data Periset', '/periset'], ['Data RPD', '/rpd']]],
+  ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals'], ['Data Periset', '/periset'], ['Data RPD', '/rpd'], ['Pengajuan SPPD', '/sppd']]],
   ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Pengajuan RPD', '/transactions/rpd'], ['Rekap Pembelian', '/purchases'], ['Kwitanku', '/kwitanku']]],
   ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card'], ['Laporan Diagram', chartsReportPath]]],
 ]
@@ -392,7 +396,7 @@ function Shell({ path, heading, state, signout, role, notificationTransactions, 
     const links = isKetua || isProgram
       ? entries.filter(([, href]) => href === chartsReportPath)
       : isResearcher
-        ? entries.filter(([, href]) => href === '/rpd')
+        ? entries.filter(([, href]) => href === '/rpd' || href === '/sppd')
         : role === 'finance' && !FINANCE_ACTS_AS_OPERATOR
           ? entries.filter(([, href]) => href !== '/periset')
           : entries

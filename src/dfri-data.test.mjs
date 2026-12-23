@@ -55,7 +55,7 @@ function fakeClient(rows, failure) {
         then(resolve) {
           if (failure) return resolve(failure)
           if (rows[table]?.error) return resolve(rows[table])
-          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], rpd_signature_status: [], rpd_signed_documents: [] }[table]
+          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [] }[table]
           if (query.single && Array.isArray(data)) {
             const row = data.find(row => query.filters.every(([column, value, operator]) =>
               operator === 'is' ? row[column] === value : value !== null && row[column] === value))
@@ -801,4 +801,83 @@ test('removes a signed RPD document row before its file and signs links on deman
   const denied = fakeClient({ rpd_signed_documents: [] })
   await assert.rejects(createDfriData(denied.client).removeRpdSignedDocument(state, 5), /pengunggah atau admin/)
   assert.equal(denied.calls.some(call => call.remove), false)
+})
+
+const sppdInput = { travelers: [{ name: 'Nama Periset', nip: '198001012005011001' }, { name: 'Anggota', nip: '' }], destination: 'Surabaya', purpose: '',
+  departure_date: '2027-02-10', return_date: '2027-02-12', transport_type: 'KERETA', transport_detail: 'Argo Bromo Anggrek', departure_time: '08:00', return_time: '',
+  lodging: 'Hotel A', daily_allowance_rate: '410000', transport_cost: '1500000', lodging_rate: '600000' }
+
+test('loads SPPD requests for researchers and staff, and keeps working without the table', async () => {
+  const row = { id: '4', researcher_id: '2', proposal_id: '3', status: 'PENDING', version: '2', travelers: [{ name: 'A', nip: null }],
+    departure_time: '08:00:00', return_time: null, daily_allowance_rate: '410000', transport_cost: '0', lodging_rate: '600000' }
+  for (const user of [operator, finance, researcherUser]) {
+    const state = await createDfriData(fakeClient({ profiles, periset, transactions: [], sppd_requests: [row] }).client).load(user)
+    assert.equal(state.sppdAvailable, true)
+    assert.deepEqual(state.sppdRequests, [{ ...row, id: 4, researcher_id: 2, proposal_id: 3, version: 2, departure_time: '08:00',
+      return_time: null, daily_allowance_rate: 410000, transport_cost: 0, lodging_rate: 600000 }])
+  }
+  const program = await createDfriData(fakeClient({ profiles, periset, transactions: [], sppd_requests: [row] }).client).load({ id: 'program' })
+  assert.equal(program.sppdAvailable, false)
+  assert.deepEqual(program.sppdRequests, [])
+  const missing = await createDfriData(fakeClient({ profiles, periset, transactions: [],
+    sppd_requests: { error: { code: 'PGRST205', message: 'Could not find public.sppd_requests' } } }).client).load(operator)
+  assert.equal(missing.sppdAvailable, false)
+  await assert.rejects(createDfriData(fakeClient({ profiles, periset, transactions: [],
+    sppd_requests: { error: { code: '42501', message: 'permission denied for sppd_requests' } } }).client).load(operator), { code: '42501' })
+})
+
+test('researchers file SPPD for their own proposal; operators file for a selected researcher', async () => {
+  const linked = { ...researchers[0], id: 2, proposal_id: 3, profile_id: researcherUser.id }
+  const other = { id: 7, name: 'Lain', proposal_id: 3, profile_id: 'someone' }
+  const base = { auth: { user: { id: researcherUser.id } }, researchers: [linked, other], proposals: [{ id: 3 }], sppdRequests: [] }
+  const { client, calls } = fakeClient({ sppd_requests: [] })
+  const api = createDfriData(client)
+  await api.saveSppdRequest({ ...base, role: 'researcher' }, { ...sppdInput, status: 'DRAFT', researcher_id: 7 }, null)
+  const insert = calls.at(-1).insert
+  assert.equal(insert.researcher_id, 2)
+  assert.equal(insert.proposal_id, 3)
+  assert.equal(insert.status, 'DRAFT')
+  assert.deepEqual(insert.travelers, [{ name: 'Nama Periset', nip: '198001012005011001' }, { name: 'Anggota', nip: null }])
+  assert.equal(insert.transport_cost, 1500000)
+
+  await api.saveSppdRequest({ ...base, role: 'operator', auth: { user: { id: operator.id } } }, { ...sppdInput, status: 'PENDING', researcher_id: '7' }, null)
+  assert.equal(calls.at(-1).insert.researcher_id, 7)
+  await assert.rejects(api.saveSppdRequest({ ...base, role: 'operator' }, { ...sppdInput, status: 'PENDING', researcher_id: '' }, null), /Pilih periset/)
+  await assert.rejects(api.saveSppdRequest({ ...base, role: 'program' }, { ...sppdInput, status: 'PENDING' }, null), /tidak dapat/)
+  await assert.rejects(api.saveSppdRequest({ ...base, role: 'researcher' }, { ...sppdInput, destination: '', status: 'PENDING' }, null), /lokasi tujuan/)
+  await assert.rejects(api.saveSppdRequest({ ...base, role: 'researcher' }, { ...sppdInput, status: 'APPROVED' }, null), /Status/)
+})
+
+test('editing a submitted SPPD resubmits it with status and version checks', async () => {
+  const linked = { ...researchers[0], id: 2, proposal_id: 3, profile_id: researcherUser.id }
+  const approved = { id: 9, researcher_id: 2, proposal_id: 3, status: 'APPROVED', version: 4, created_by: researcherUser.id }
+  const state = { role: 'researcher', auth: { user: { id: researcherUser.id } }, researchers: [linked], proposals: [{ id: 3 }], sppdRequests: [approved] }
+  const { client, calls } = fakeClient({ sppd_requests: [{ id: 9, status: 'APPROVED', version: 4 }] })
+  await createDfriData(client).saveSppdRequest(state, { ...sppdInput, status: 'DRAFT' }, 9)
+  assert.equal(calls[0].update.status, 'PENDING')
+  assert.equal(calls[0].update.researcher_id, undefined)
+  assert.deepEqual(calls[0].filters, [['id', 9], ['status', 'APPROVED'], ['version', 4]])
+  const stale = fakeClient({ sppd_requests: [] })
+  await assert.rejects(createDfriData(stale.client).saveSppdRequest(state, { ...sppdInput, status: 'PENDING' }, 9), /sudah berubah/)
+  await assert.rejects(createDfriData(client).saveSppdRequest({ ...state, researchers: [{ ...linked, profile_id: 'other' }] }, { ...sppdInput, status: 'PENDING' }, 9), /bukan milik/)
+})
+
+test('deletes only own SPPD drafts and reviews only pending SPPD', async () => {
+  const draft = { id: 5, status: 'DRAFT', created_by: researcherUser.id, version: 1 }
+  const pendingRequest = { id: 6, status: 'PENDING', created_by: researcherUser.id, version: 3 }
+  const state = { role: 'researcher', auth: { user: { id: researcherUser.id } }, sppdRequests: [draft, pendingRequest] }
+  const { client, calls } = fakeClient({ sppd_requests: [{ id: 5, status: 'DRAFT' }, { id: 6, status: 'PENDING', version: 3 }] })
+  const api = createDfriData(client)
+  await api.deleteSppdRequest(state, 5)
+  assert.deepEqual(calls[0].filters, [['id', 5], ['status', 'DRAFT']])
+  await assert.rejects(api.deleteSppdRequest(state, 6), /draf SPPD/)
+  await assert.rejects(api.deleteSppdRequest({ ...state, auth: { user: { id: 'other' } } }, 5), /draf SPPD/)
+
+  await assert.rejects(api.reviewSppdRequest(state, 6, 'APPROVED'), /operator\/admin/)
+  const staff = { ...state, role: 'operator' }
+  await api.reviewSppdRequest(staff, 6, 'APPROVED', '')
+  assert.deepEqual(calls.at(-1).update, { status: 'APPROVED', reviewer_note: '' })
+  assert.deepEqual(calls.at(-1).filters, [['id', 6], ['status', 'PENDING'], ['version', 3]])
+  await assert.rejects(api.reviewSppdRequest(staff, 6, 'REJECTED', ' '), /catatan/)
+  await assert.rejects(api.reviewSppdRequest(staff, 5, 'APPROVED'), /sudah berubah/)
 })
