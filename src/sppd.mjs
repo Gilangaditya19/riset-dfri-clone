@@ -90,6 +90,32 @@ export function normalizeSppdInput(input) {
   return row
 }
 
+const folded = value => String(value ?? '').toLocaleLowerCase('id-ID').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+
+// Researchers from the database to suggest while typing a traveler's name: matches on name or NIP, team members of the
+// chosen proposal first, then names that start with the query. With an empty query only the team is suggested.
+export function travelerSuggestions(researchers, query, { proposalId = null, exclude = [], limit = 8 } = {}) {
+  const needle = folded(query).trim()
+  const taken = new Set(exclude.map(name => folded(name).trim()).filter(Boolean))
+  const team = researcher => proposalId != null && researcher.proposal_id === Number(proposalId)
+  return researchers
+    .filter(researcher => !taken.has(folded(researcher.name).trim()))
+    .filter(researcher => needle
+      ? folded(researcher.name).includes(needle) || String(researcher.nip ?? '').includes(needle.replace(/\s+/g, ''))
+      : team(researcher))
+    .map(researcher => ({ researcher, team: team(researcher), starts: folded(researcher.name).startsWith(needle) }))
+    .sort((a, b) => Number(b.team) - Number(a.team) || Number(b.starts) - Number(a.starts) || a.researcher.name.localeCompare(b.researcher.name, 'id'))
+    .slice(0, limit)
+}
+
+// The single researcher whose name equals the typed text (case and accents ignored), so a fully typed name still fills the NIP.
+export function exactResearcherMatch(researchers, name) {
+  const needle = folded(name).trim()
+  if (!needle) return null
+  const matches = researchers.filter(researcher => folded(researcher.name).trim() === needle)
+  return matches.length === 1 ? matches[0] : null
+}
+
 export function filterSppdRequests(rows, { status = '', query = '' } = {}) {
   const needle = query.trim().toLocaleLowerCase('id-ID')
   return rows.filter(({ request, researcher, proposal }) => {
