@@ -189,6 +189,10 @@ td.empty{text-align:center;color:var(--muted);padding:26px}
 .review-stats button[aria-pressed=true]{border-color:var(--button);box-shadow:inset 0 0 0 1px var(--button)}
 .review-queue{display:grid;gap:14px;min-width:0}
 .researchers-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);align-items:start;gap:18px}
+.researcher-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:12px;align-items:end}
+.researcher-filter-summary{margin:0;color:var(--muted);font-size:13px}
+.researcher-filter-summary strong{color:var(--fg)}
+@media(max-width:900px){.researcher-filters{grid-template-columns:1fr}}
 @media(max-width:760px){.researchers-layout{grid-template-columns:1fr}}
 .expense-card{min-width:0}
 .expense-card select{width:100%}

@@ -16,6 +16,7 @@ import { cashBalance, isDebit, procurementMethods, transactionKinds } from './tr
 import { markNotificationsRead, readNotificationIds, rpdNotifications, selectNotificationSnapshot, transactionNotifications } from './transaction-notifications.mjs'
 import { RocketLoader } from './rocket-loader.mjs'
 import RupiahInput from './RupiahInput.jsx'
+import { filterResearchers, researcherCenterOptions, researchersInCenter } from './researcher-filter.mjs'
 import { guideSectionId, normalizeGuidePath } from './user-guide.mjs'
 import '@fontsource-variable/roboto-condensed'
 import '@fontsource-variable/source-serif-4'
@@ -620,6 +621,8 @@ function Researchers({ state, write, saving }) {
   const selected = state.researchers.find(p => p.id === editing)
   const [proposalId, setProposalId] = useState('')
   const [pagu, setPagu] = useState('')
+  const [filterCenterId, setFilterCenterId] = useState('')
+  const [filterResearcherId, setFilterResearcherId] = useState('')
   const proposal = state.proposals.find(p => p.id === Number(proposalId))
   const allowance = proposal && researcherAllowance(proposal, state.researchers, editing)
   function edit(researcher) {
@@ -632,6 +635,15 @@ function Researchers({ state, write, saving }) {
   const proposalOptions = budgetProposalOptions(state.proposals.map(proposal => ({ proposal })))
   const proposals = new Map(proposalOptions.map(({ id, label }) => [id, label]))
   const researcherNames = researcherNamesById(state.researchers)
+  const centerOptions = researcherCenterOptions(state.researchers, state.centers)
+  const centerResearchers = researchersInCenter(state.researchers, filterCenterId)
+    .slice().sort((a, b) => researcherNames.get(a.id).localeCompare(researcherNames.get(b.id), 'id'))
+  const listedResearchers = filterResearchers(state.researchers, { centerId: filterCenterId, researcherId: filterResearcherId })
+  const listedTotals = listedResearchers.reduce((totals, researcher) => ({
+    pagu: totals.pagu + Number(researcher.pagu || 0),
+    remaining: totals.remaining + researcherBudget(researcher, state.transactions).remaining,
+  }), { pagu: 0, remaining: 0 })
+  const filtering = Boolean(filterCenterId || filterResearcherId)
   async function change(action, success, form = false) {
     setError('')
     try { await write(action); toast.success(success); return true }
@@ -669,10 +681,24 @@ function Researchers({ state, write, saving }) {
       </section>
       <section className="card review-queue">
         <h2>Daftar Periset</h2>
+        {state.researchers.length > 0 && <div className="researcher-filters">
+          <Field label="Pusat Riset"><select value={filterCenterId} onChange={event => { setFilterCenterId(event.target.value); setFilterResearcherId('') }}>
+            <option value="">Semua pusat riset ({state.researchers.length} periset)</option>
+            {centerOptions.map(option => <option key={option.key} value={option.key}>{option.name} ({option.count} periset)</option>)}
+          </select></Field>
+          <Field label="Periset"><select value={filterResearcherId} onChange={event => setFilterResearcherId(event.target.value)}>
+            <option value="">{filterCenterId ? 'Semua periset di pusat ini' : 'Semua periset'}</option>
+            {centerResearchers.map(researcher => <option key={researcher.id} value={researcher.id}>{researcherNames.get(researcher.id)}</option>)}
+          </select></Field>
+          {filtering && <button type="button" className="button" onClick={() => { setFilterCenterId(''); setFilterResearcherId('') }}>Reset Filter</button>}
+        </div>}
+        {state.researchers.length > 0 && <p className="researcher-filter-summary" role="status">
+          Menampilkan <strong>{listedResearchers.length}</strong> dari {state.researchers.length} periset · Total pagu <strong>{rupiah(listedTotals.pagu)}</strong> · Sisa pagu <strong>{rupiah(listedTotals.remaining)}</strong>
+        </p>}
         <Table headers={['Nama Periset', 'Proposal', 'Pusat Riset', 'Pagu Anggaran', 'Sisa Pagu', 'Aksi']}>
-          {state.researchers.length ? state.researchers.map(p => <tr key={p.id}><td><strong>{researcherNames.get(p.id)}</strong></td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.pagu)}</td><td>{rupiah(researcherBudget(p, state.transactions).remaining)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => edit(p)}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
+          {listedResearchers.length ? listedResearchers.map(p => <tr key={p.id}><td><strong>{researcherNames.get(p.id)}</strong></td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.pagu)}</td><td>{rupiah(researcherBudget(p, state.transactions).remaining)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => edit(p)}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
             if (await confirmAction({ title: 'Hapus data periset ini?', detail: p.name, label: 'Hapus', destructive: true }) && await change(api => api.deleteResearcher(state, p.id), 'Data periset dihapus.') && editing === p.id) edit(null)
-          }}>Hapus</button></div></td></tr>) : <tr><td colSpan="6" className="empty">Belum ada data periset.</td></tr>}
+          }}>Hapus</button></div></td></tr>) : <tr><td colSpan="6" className="empty">{state.researchers.length ? 'Tidak ada periset yang cocok dengan filter.' : 'Belum ada data periset.'}</td></tr>}
         </Table>
       </section>
     </div>
