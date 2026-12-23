@@ -1,8 +1,9 @@
-import { approvedTotal, canManagePurchases, canManageResearchData, canManageRpdSignatures, canViewPurchases, canViewSppd, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
+import { approvedTotal, canManagePurchases, canManageResearchData, canManageRpdSignatures, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
 import { isDebit } from './transaction-ledger.mjs'
 import { createRpdId, normalizeNip, normalizeRpdItems } from './rpd.mjs'
 import { validatePurchaseDocument } from './purchase-rekap.mjs'
 import { normalizeSppdInput } from './sppd.mjs'
+import { SPPD_DOCUMENT_TYPES, normalizeRealizationInput } from './sppd-rekap.mjs'
 import { researcherDeleteBlockers, researcherDeleteMessage } from './researcher-delete.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
@@ -104,6 +105,26 @@ async function loadSppdRequests(client) {
   }
 }
 
+async function loadSppdRekap(client) {
+  try {
+    const [realizations, documents] = await Promise.all([
+      allRows(client, 'sppd_realizations', false), allRows(client, 'sppd_documents', false),
+    ])
+    return { realizations, documents, available: true }
+  } catch (error) {
+    if (!['PGRST205', '42P01'].includes(error.code) || !/\b(sppd_realizations|sppd_documents)\b/i.test(error.message)) throw error
+    return { realizations: [], documents: [], available: false }
+  }
+}
+
+const nullableNumber = value => value == null ? null : Number(value)
+const mapSppdRealization = row => ({
+  ...row, id: Number(row.id), sppd_request_id: Number(row.sppd_request_id), researcher_id: Number(row.researcher_id), proposal_id: Number(row.proposal_id),
+  daily_allowance: Number(row.daily_allowance), transport_cost: Number(row.transport_cost), lodging_cost: Number(row.lodging_cost),
+  other_cost: Number(row.other_cost), total: Number(row.total), budget_item_id: nullableNumber(row.budget_item_id),
+  transaction_id: nullableNumber(row.transaction_id), version: Number(row.version),
+})
+
 const mapSppdRequest = row => ({
   ...row, id: Number(row.id), researcher_id: Number(row.researcher_id), proposal_id: Number(row.proposal_id), version: Number(row.version),
   travelers: Array.isArray(row.travelers) ? row.travelers : [],
@@ -149,6 +170,13 @@ export function createDfriData(client) {
     subscribeToSppdRequests(onChange) {
       const channel = client.channel('dfri-sppd-requests:' + ++transactionSubscription)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'sppd_requests' }, () => onChange())
+        .subscribe()
+      return () => { void client.removeChannel(channel) }
+    },
+    subscribeToSppdRekap(onChange) {
+      const channel = client.channel('dfri-sppd-rekap:' + ++transactionSubscription)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'sppd_realizations' }, () => onChange())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'sppd_documents' }, () => onChange())
         .subscribe()
       return () => { void client.removeChannel(channel) }
     },
@@ -201,13 +229,15 @@ export function createDfriData(client) {
       const profiles = await result(client.from('profiles').select('id,role,display_name'))
       const profile = profiles.find(p => p.id === user.id)
       if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin'].includes(profile.role)) throw new Error('Profil akun DFRI belum tersedia.')
-      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd] = await Promise.all([
+      const role = profile.role === 'ketua_divisi' ? 'ketua' : profile.role
+      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap] = await Promise.all([
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
         allRows(client, 'researchers', true), allRows(client, 'rpd_requests', false),
         canViewPurchases(profile.role) ? loadPurchases(client) : { items: [], documents: [], available: false },
         canManageRpdSignatures(profile.role) ? loadRpdSignatureStatuses(client) : { rows: [], available: false },
         canManageRpdSignatures(profile.role) ? loadRpdSignedDocuments(client) : { rows: [], available: false },
-        canViewSppd(profile.role) ? loadSppdRequests(client) : { rows: [], available: false },
+        canViewSppd(profile.role) || canViewSppdRekap(role) ? loadSppdRequests(client) : { rows: [], available: false },
+        canViewSppdRekap(role) ? loadSppdRekap(client) : { realizations: [], documents: [], available: false },
       ])
       const researchers = researcherRows.map(row => ({ ...row, id: Number(row.id), proposal_id: Number(row.proposal_id),
         pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) }))
@@ -218,7 +248,7 @@ export function createDfriData(client) {
         if (row.pusat_riset_id !== null) proposalCenters.get(row.proposal_id).add(row.pusat_riset_id)
       }
       const ownResearcher = researchers.find(row => row.profile_id === user.id)
-      return { role: profile.role === 'ketua_divisi' ? 'ketua' : profile.role,
+      return { role,
         auth: { user: { id: user.id, email: user.email, name: profile.display_name, phone: ownResearcher?.phone ?? '', organization: organizations[0] } },
         researchers, proposals: proposals.map(row => mapProposal(row, proposalCenters.get(Number(row.id)))),
         transactions: transactions.map(row => ({ ...mapTransaction(row, profiles), researcherName: researcherNames.get(Number(row.researcher_id)) })),
@@ -228,6 +258,9 @@ export function createDfriData(client) {
         rpdSignatureStatuses: signatures.rows.map(row => ({ ...row, rpd_request_id: Number(row.rpd_request_id), version: Number(row.version) })),
         sppdAvailable: sppd.available,
         sppdRequests: sppd.rows.map(mapSppdRequest),
+        sppdRekapAvailable: sppdRekap.available,
+        sppdRealizations: sppdRekap.realizations.map(mapSppdRealization),
+        sppdDocuments: sppdRekap.documents.map(row => ({ ...row, id: Number(row.id), sppd_request_id: Number(row.sppd_request_id), size_bytes: Number(row.size_bytes) })),
         rpdSignedDocumentsAvailable: signedDocuments.available,
         rpdSignedDocuments: signedDocuments.rows.map(row => ({ ...row, id: Number(row.id), rpd_request_id: Number(row.rpd_request_id), size_bytes: Number(row.size_bytes) })),
         purchaseAvailable: purchases.available,
@@ -409,6 +442,55 @@ export function createDfriData(client) {
     },
     async getRpdSignedDocumentUrl(path) {
       const { data, error } = await client.storage.from('rpd-signed-documents').createSignedUrl(path, 3600)
+      if (error) throw Object.assign(new Error(error.message), { code: error.code })
+      return data.signedUrl
+    },
+    async saveSppdRealization(state, requestId, values, submit = false) {
+      if (!canManageSppdRekap(state.role)) throw new Error('Hanya operator, Tim Keuangan, atau admin yang dapat mengisi realisasi SPPD.')
+      const id = Number(requestId)
+      if (!(state.sppdRequests ?? []).some(row => row.id === id && row.status === 'APPROVED')) throw new Error('Realisasi hanya dapat diisi untuk SPPD yang sudah disetujui.')
+      const realization = (state.sppdRealizations ?? []).find(row => row.sppd_request_id === id)
+      if (realization && ['PENDING', 'APPROVED'].includes(realization.status)) throw new Error('Realisasi SPPD ini sedang diverifikasi atau sudah disetujui dan tidak dapat diubah.')
+      const p_values = normalizeRealizationInput(values)
+      await result(client.rpc('save_sppd_realization', { p_sppd_request_id: id, p_values, p_submit: Boolean(submit), p_version: realization?.version ?? null }))
+    },
+    async withdrawSppdRealization(state, requestId) {
+      if (!canManageSppdRekap(state.role)) throw new Error('Hanya operator, Tim Keuangan, atau admin yang dapat menarik realisasi SPPD.')
+      const realization = (state.sppdRealizations ?? []).find(row => row.sppd_request_id === Number(requestId))
+      if (realization?.status !== 'PENDING') throw new Error('Hanya realisasi yang menunggu verifikasi yang dapat ditarik kembali.')
+      await result(client.rpc('withdraw_sppd_realization', { p_sppd_request_id: realization.sppd_request_id, p_version: realization.version }))
+    },
+    async uploadSppdDocument(state, requestId, type, file) {
+      if (!canManageSppdRekap(state.role)) throw new Error('Hanya operator, Tim Keuangan, atau admin yang dapat mengunggah dokumen SPPD.')
+      const id = Number(requestId)
+      if (!(state.sppdRequests ?? []).some(row => row.id === id && row.status === 'APPROVED')) throw new Error('Dokumen hanya dapat diunggah untuk SPPD yang sudah disetujui.')
+      if (!Object.hasOwn(SPPD_DOCUMENT_TYPES, type)) throw new Error('Pilih jenis dokumen SPPD.')
+      const extension = validatePurchaseDocument(file)
+      const path = state.auth.user.id + '/' + createRpdId() + '.' + extension
+      const bucket = client.storage.from('sppd-documents')
+      const { data, error } = await bucket.upload(path, file, { cacheControl: '3600', upsert: false, contentType: file.type })
+      if (error) throw Object.assign(new Error(error.message), { code: error.code })
+      try {
+        await result(client.from('sppd_documents').insert({
+          sppd_request_id: id, document_type: type, storage_path: data.path, original_name: file.name, mime_type: file.type, size_bytes: file.size,
+        }))
+      } catch (insertError) {
+        await bucket.remove([data.path])
+        throw insertError
+      }
+      return data.path
+    },
+    async removeSppdDocument(state, documentId) {
+      if (!canManageSppdRekap(state.role)) throw new Error('Hanya operator, Tim Keuangan, atau admin yang dapat menghapus dokumen SPPD.')
+      const document = (state.sppdDocuments ?? []).find(row => row.id === Number(documentId))
+      if (!document) throw new Error('Dokumen SPPD tidak ditemukan.')
+      await requireChanged(client.from('sppd_documents').delete().eq('id', document.id),
+        'Dokumen tidak dapat dihapus. Hanya pengunggah atau admin yang dapat menghapusnya, dan hanya sebelum realisasi diajukan.')
+      const { error } = await client.storage.from('sppd-documents').remove([document.storage_path])
+      if (error) throw Object.assign(new Error(error.message), { code: error.code })
+    },
+    async getSppdDocumentUrl(path) {
+      const { data, error } = await client.storage.from('sppd-documents').createSignedUrl(path, 3600)
       if (error) throw Object.assign(new Error(error.message), { code: error.code })
       return data.signedUrl
     },
