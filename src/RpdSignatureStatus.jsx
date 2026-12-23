@@ -4,10 +4,10 @@ import { AlertTriangle, CheckCircle2, ExternalLink, FileSignature, Printer, Tras
 import { canManageRpdSignatures, rupiah } from './demo.mjs'
 import { rpdSignatures } from './rpd.mjs'
 import { purchaseDocumentAccept } from './purchase-rekap.mjs'
+import { formatTimelineTime } from './request-timeline.mjs'
 import { DOCUMENT_FILTERS, SIGNATURE_FILTERS, filterRpdSignatureRows, rpdSignatureRows, rpdSignatureSummary } from './rpd-signature-status.mjs'
 
 const dateTime = value => value ? new Date(value).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : ''
-const shortDate = value => value ? new Date(value).toLocaleDateString('id-ID', { dateStyle: 'medium' }) : '—'
 
 function openRpdPage(event) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
@@ -171,7 +171,8 @@ export default function RpdSignatureStatus({ state, api, write, saving }) {
         const signatures = rpdSignatures(row)
         const busy = pendingId === row.request.id
         return <tr key={row.request.id}>
-          <td><strong>RPD #{row.request.id}</strong><small className="rpd-sign-meta">Disetujui {shortDate(row.request.reviewed_at)}</small></td>
+          <td><strong>RPD #{row.request.id}</strong><small className="rpd-sign-meta">Diajukan {formatTimelineTime(row.request.submitted_at) ?? '—'}</small>
+            <small className="rpd-sign-meta">Disetujui {formatTimelineTime(row.request.reviewed_at) ?? '—'}{row.request.reviewer_name ? ' oleh ' + row.request.reviewer_name : ''}</small></td>
           <td><strong>{row.researcher?.name ?? 'Periset #' + row.request.researcher_id}</strong>
             <small className="rpd-sign-meta">{row.proposal?.contract_number ? row.proposal.contract_number + ' · ' : ''}{row.proposal?.title ?? 'Proposal #' + row.request.proposal_id}</small>
             <small className="rpd-sign-meta">{row.center?.name ?? 'Belum ada pusat riset'}</small></td>

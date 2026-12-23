@@ -3,6 +3,7 @@ import toast from 'react-hot-toast'
 import { BedDouble, CalendarDays, MapPin, Plane, Plus, Save, Send, Trash2, Users } from 'lucide-react'
 import { canManageResearchData, rupiah } from './demo.mjs'
 import RupiahInput from './RupiahInput.jsx'
+import RequestTimeline from './RequestTimeline.jsx'
 import { MAX_SPPD_TRAVELERS, SPPD_STATUS_LABELS, SPPD_TRANSPORT_TYPES, exactResearcherMatch, filterSppdRequests, sppdCosts, sppdDuration, travelerSuggestions } from './sppd.mjs'
 
 function Field({ label, children, wide }) {
@@ -106,8 +107,8 @@ function SppdCard({ request, researcher, proposal, center, state, write, saving,
       <div>
         <h2>SPPD #{request.id} · {request.destination}</h2>
         <p><span className={'status ' + request.status.toLowerCase()}>{SPPD_STATUS_LABELS[request.status]}</span>
-          {' · '}{researcher?.name ?? 'Periset'} · {proposal?.contract_number ? proposal.contract_number + ' · ' : ''}{proposal?.title ?? 'Proposal'}
-          {' · Diperbarui '}{new Date(request.updated_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+          {' · '}{researcher?.name ?? 'Periset'} · {proposal?.contract_number ? proposal.contract_number + ' · ' : ''}{proposal?.title ?? 'Proposal'}</p>
+        <RequestTimeline request={request} />
         {request.reviewer_note && <p className="rpd-review-note">Catatan verifikasi: {request.reviewer_note}</p>}
       </div>
       {canEdit && <div className="actions">
