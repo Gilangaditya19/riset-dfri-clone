@@ -28,6 +28,15 @@ const rpdItems = [{ item_id: 'item-1', item_name: 'Kabel', image_path: null, tec
 function fakeClient(rows, failure) {
   const calls = []
   const client = {
+    storage: {
+      from(bucket) {
+        return {
+          upload(path, file, options) { calls.push({ bucket, upload: path, options }); return { data: { path } } },
+          remove(paths) { calls.push({ bucket, remove: paths }); return {} },
+          createSignedUrl(path, expires) { calls.push({ bucket, sign: path, expires }); return { data: { signedUrl: 'https://signed.example.test/' + path } } },
+        }
+      },
+    },
     from(table) {
       const query = { table, filters: [] }
       calls.push(query)
@@ -46,7 +55,7 @@ function fakeClient(rows, failure) {
         then(resolve) {
           if (failure) return resolve(failure)
           if (rows[table]?.error) return resolve(rows[table])
-          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], rpd_signature_status: [] }[table]
+          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], rpd_signature_status: [], rpd_signed_documents: [] }[table]
           if (query.single && Array.isArray(data)) {
             const row = data.find(row => query.filters.every(([column, value, operator]) =>
               operator === 'is' ? row[column] === value : value !== null && row[column] === value))
@@ -732,4 +741,64 @@ test('records RPD signatures only for approved requests with a version check', a
   await assert.rejects(api.updateRpdSignatureStatus({ ...state, role: 'researcher' }, 12, { head_signed: true }), /Tim Keuangan/)
   const stale = fakeClient({ rpd_signature_status: [] })
   await assert.rejects(createDfriData(stale.client).updateRpdSignatureStatus(state, 12, { head_signed: false }), /sudah berubah/)
+})
+
+test('loads signed RPD documents for staff and keeps working without the table', async () => {
+  const document = { id: '5', rpd_request_id: '12', storage_path: 'op/file.pdf', original_name: 'rpd-ttd.pdf', mime_type: 'application/pdf', size_bytes: '2048', created_by: operator.id, created_at: '2026-12-23T03:00:00Z' }
+  const state = await createDfriData(fakeClient({ profiles, periset, transactions: [], rpd_signed_documents: [document] }).client).load(finance)
+  assert.equal(state.rpdSignedDocumentsAvailable, true)
+  assert.deepEqual(state.rpdSignedDocuments, [{ ...document, id: 5, rpd_request_id: 12, size_bytes: 2048 }])
+
+  const researcherState = await createDfriData(fakeClient({ profiles, periset, transactions: [], rpd_signed_documents: [document] }).client).load(researcherUser)
+  assert.equal(researcherState.rpdSignedDocumentsAvailable, false)
+  assert.deepEqual(researcherState.rpdSignedDocuments, [])
+
+  const missing = await createDfriData(fakeClient({ profiles, periset, transactions: [],
+    rpd_signed_documents: { error: { code: 'PGRST205', message: 'Could not find public.rpd_signed_documents' } } }).client).load(operator)
+  assert.equal(missing.rpdSignedDocumentsAvailable, false)
+  assert.equal(missing.rpdSignatureAvailable, true)
+  await assert.rejects(createDfriData(fakeClient({ profiles, periset, transactions: [],
+    rpd_signed_documents: { error: { code: '42501', message: 'permission denied for rpd_signed_documents' } } }).client).load(operator), { code: '42501' })
+})
+
+test('uploads a signed RPD document to its own folder and removes the file if the row is rejected', async () => {
+  const state = { role: 'operator', auth: { user: { id: operator.id } }, rpdRequests: [{ id: 12, status: 'APPROVED' }, { id: 13, status: 'PENDING' }] }
+  const file = { name: 'RPD 12 TTD.pdf', type: 'application/pdf', size: 4096 }
+  const { client, calls } = fakeClient({ rpd_signed_documents: [] })
+  const api = createDfriData(client)
+  const path = await api.uploadRpdSignedDocument(state, 12, file)
+  assert.match(path, /^op\/[^/]+\.pdf$/)
+  assert.equal(calls[0].bucket, 'rpd-signed-documents')
+  assert.deepEqual(calls[1].insert, { rpd_request_id: 12, storage_path: path, original_name: 'RPD 12 TTD.pdf', mime_type: 'application/pdf', size_bytes: 4096 })
+
+  await assert.rejects(api.uploadRpdSignedDocument(state, 13, file), /sudah disetujui/)
+  await assert.rejects(api.uploadRpdSignedDocument(state, 12, { ...file, type: 'text/plain' }), /PDF, JPG/)
+  await assert.rejects(api.uploadRpdSignedDocument(state, 12, { ...file, size: 11 * 1024 * 1024 }), /maksimal 10 MB/)
+  await assert.rejects(api.uploadRpdSignedDocument({ ...state, role: 'program' }, 12, file), /Tim Keuangan/)
+  await assert.rejects(api.uploadRpdSignedDocument({ ...state, role: 'researcher' }, 12, file), /Tim Keuangan/)
+  await api.uploadRpdSignedDocument({ ...state, role: 'finance' }, 12, file)
+
+  const rejected = fakeClient({ rpd_signed_documents: { error: { code: '42501', message: 'new row violates row-level security policy' } } })
+  await assert.rejects(createDfriData(rejected.client).uploadRpdSignedDocument(state, 12, file), { code: '42501' })
+  const uploaded = rejected.calls.find(call => call.upload).upload
+  assert.deepEqual(rejected.calls.at(-1), { bucket: 'rpd-signed-documents', remove: [uploaded] })
+})
+
+test('removes a signed RPD document row before its file and signs links on demand', async () => {
+  const document = { id: 5, rpd_request_id: 12, storage_path: 'op/file.pdf', created_by: operator.id }
+  const state = { role: 'operator', rpdSignedDocuments: [document] }
+  const { client, calls } = fakeClient({ rpd_signed_documents: [{ id: 5 }] })
+  const api = createDfriData(client)
+  await api.removeRpdSignedDocument(state, 5)
+  assert.equal(calls[0].delete, true)
+  assert.deepEqual(calls[0].filters, [['id', 5]])
+  assert.deepEqual(calls[1], { bucket: 'rpd-signed-documents', remove: ['op/file.pdf'] })
+  assert.equal(await api.getRpdSignedDocumentUrl('op/file.pdf'), 'https://signed.example.test/op/file.pdf')
+  assert.equal(calls[2].expires, 3600)
+
+  await assert.rejects(api.removeRpdSignedDocument(state, 6), /tidak ditemukan/)
+  await assert.rejects(api.removeRpdSignedDocument({ ...state, role: 'researcher' }, 5), /Tim Keuangan/)
+  const denied = fakeClient({ rpd_signed_documents: [] })
+  await assert.rejects(createDfriData(denied.client).removeRpdSignedDocument(state, 5), /pengunggah atau admin/)
+  assert.equal(denied.calls.some(call => call.remove), false)
 })
