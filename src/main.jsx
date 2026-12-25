@@ -12,6 +12,7 @@ import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows
 import { BudgetReportResults } from './budget-report.mjs'
 import { fiscalYearOptions, stateForFiscalYear } from './fiscal-year.mjs'
 import { chartsReportPath } from './report-charts.mjs'
+import { realizationRecapPath } from './realization-recap.mjs'
 import { cashBalance, isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 import { markNotificationsRead, readNotificationIds, rpdNotifications, selectNotificationSnapshot, transactionNotifications } from './transaction-notifications.mjs'
 import { RocketLoader } from './rocket-loader.mjs'
@@ -31,6 +32,7 @@ const BudgetTrendChart = lazy(() => import('./BudgetTrendChart.jsx'))
 const RpdRequests = lazy(() => import('./RpdRequests.jsx'))
 const SppdRequests = lazy(() => import('./SppdRequests.jsx'))
 const SppdRekap = lazy(() => import('./SppdRekap.jsx'))
+const RealizationRecap = lazy(() => import('./RealizationRecap.jsx'))
 const Lightfall = lazy(() => import('./lightfall/Lightfall.jsx'))
 const ShapeWaves = lazy(() => import('./shapewaves/ShapeWaves.jsx'))
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -48,7 +50,7 @@ const sppdRekapLink = trx => '/transactions/sppd?sppd=' + trx.sppd_request_id
 const titles = {
   '/dashboard': 'Dashboard Operator', '/proposals': 'Daftar Proposal Riset', '/transactions/approvals': 'Verifikasi Pembayaran',
   '/rpd': 'Data RPD Periset', '/purchases': 'Rekap Pembelian', '/transactions/rpd': 'Pengajuan RPD', '/sppd': 'Pengajuan SPPD', '/transactions/sppd': 'Rekap SPPD',
-  '/reports/budget-card': 'Kartu Kendali Anggaran', [chartsReportPath]: 'Laporan Diagram', '/user-guide': 'Panduan Pengguna',
+  '/reports/budget-card': 'Kartu Kendali Anggaran', [chartsReportPath]: 'Laporan Diagram', [realizationRecapPath]: 'Rekap Realisasi', '/user-guide': 'Panduan Pengguna',
   '/settings/profile': 'Profile settings', '/settings/password': 'Password settings', '/settings/appearance': 'Appearance settings',
   '/kwitanku': 'Kwitanku',
   '/periset': 'Data Periset', '/transactions/create': 'Tambah Transaksi',
@@ -228,6 +230,7 @@ function Workspace({ api, user }) {
   }
   else if (path === '/proposals') page = <ProposalList {...props} />
   else if (path === '/reports/budget-card') page = <BudgetReport state={state} />
+  else if (path === realizationRecapPath) page = <Suspense fallback={<RocketLoader />}><RealizationRecap state={state} /></Suspense>
   else if (path === chartsReportPath) page = <Suspense fallback={<RocketLoader />}><ChartsReport state={state} /></Suspense>
   else if (path === '/transactions/approvals') page = <Approvals state={state} role={role} />
   else if (path === '/user-guide') page = <Guide />
@@ -343,7 +346,7 @@ function Login({ signin }) {
 const navGroups = [
   ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals'], ['Data Periset', '/periset'], ['Data RPD', '/rpd'], ['Pengajuan SPPD', '/sppd']]],
   ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Pengajuan RPD', '/transactions/rpd'], ['Rekap Pembelian', '/purchases'], ['Rekap SPPD', '/transactions/sppd'], ['Kwitanku', '/kwitanku']]],
-  ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card'], ['Laporan Diagram', chartsReportPath]]],
+  ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card'], ['Laporan Diagram', chartsReportPath], ['Rekap Realisasi', realizationRecapPath]]],
 ]
 function navLink(label, href, path) {
   return { label, href, current: path === href, onClick: navigateLink(href) }
@@ -401,7 +404,7 @@ function Shell({ path, heading, state, signout, role, notificationTransactions, 
   const researcherId = state.researchers.find(row => row.profile_id === user.id)?.id
   const groups = navGroups.flatMap(([label, Icon, entries]) => {
     const links = isKetua || isProgram
-      ? entries.filter(([, href]) => href === chartsReportPath || (isKetua && href === '/transactions/sppd'))
+      ? entries.filter(([, href]) => href === chartsReportPath || (isKetua && (href === '/transactions/sppd' || href === realizationRecapPath)))
       : isResearcher
         ? entries.filter(([, href]) => href === '/rpd' || href === '/sppd')
         : role === 'finance' && !FINANCE_ACTS_AS_OPERATOR
