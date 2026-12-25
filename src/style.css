@@ -296,6 +296,7 @@ td.empty{text-align:center;color:var(--muted);padding:26px}
 .purchase-page{display:grid;gap:20px;min-width:0}
 .purchase-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
 .purchase-filters{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(190px,.5fr);gap:14px;align-items:end}
+.purchase-pickers{grid-template-columns:minmax(200px,.8fr) minmax(0,1.6fr)}
 .purchase-list{display:grid;gap:16px}
 .purchase-groups{display:grid;gap:14px}
 .purchase-groups p{margin-top:4px;color:var(--muted)}
