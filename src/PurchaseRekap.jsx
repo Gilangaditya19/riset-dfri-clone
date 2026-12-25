@@ -6,6 +6,7 @@ import {
   PURCHASE_DOCUMENT_TYPES, PURCHASE_STATUSES, isCancelledPurchase, purchaseDocumentAccept,
   purchaseReferenceUrl, purchaseRows, purchaseSummary, rpdPurchaseGroups,
 } from './purchase-rekap.mjs'
+import { researcherCenterOptions, researchersInCenter } from './researcher-filter.mjs'
 
 const dateTime = value => value ? new Date(value).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '—'
 
@@ -152,9 +153,12 @@ export default function PurchaseRekap({ state, api, write, saving }) {
   const canManage = canManagePurchases(state.role)
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  const [centerId, setCenterId] = useState('')
   const [researcherId, setResearcherId] = useState('')
   const [requestId, setRequestId] = useState('')
   const [syncing, setSyncing] = useState(false)
+  const centerOptions = researcherCenterOptions(state.researchers, state.centers ?? [])
+  const centerResearchers = researchersInCenter(state.researchers, centerId)
   const selectedResearcher = state.researchers.find(row => String(row.id) === researcherId)
   const groups = useMemo(() => researcherId ? rpdPurchaseGroups(state.rpdRequests, state.purchaseItems, researcherId) : [],
     [state.rpdRequests, state.purchaseItems, researcherId])
@@ -197,10 +201,18 @@ export default function PurchaseRekap({ state, api, write, saving }) {
         {syncing ? <RefreshCcw size={16} /> : <Plus size={16} />} {selectedGroup ? 'Ambil Barang RPD #' + selectedGroup.request.id : 'Ambil Barang RPD'} {missing ? `(${missing})` : ''}
       </button>}
     </header>
-    <section className="card purchase-filters">
+    <section className="card purchase-filters purchase-pickers">
+      <label className="field"><span>Pusat riset</span><select value={centerId} disabled={syncing || saving} onChange={event => {
+        const next = event.target.value
+        setCenterId(next)
+        if (selectedResearcher && !researchersInCenter([selectedResearcher], next).length) { setResearcherId(''); setRequestId('') }
+      }}>
+        <option value="">Semua pusat riset ({state.researchers.length} periset)</option>
+        {centerOptions.map(option => <option key={option.key} value={option.key}>{option.name} ({option.count} periset)</option>)}
+      </select></label>
       <label className="field"><span>Pilih periset</span><select value={researcherId} disabled={syncing || saving} onChange={event => { setResearcherId(event.target.value); setRequestId('') }}>
-        <option value="">Pilih periset untuk melihat rekap pembelian</option>
-        {[...state.researchers].sort((a, b) => a.name.localeCompare(b.name, 'id')).map(researcher => {
+        <option value="">{centerResearchers.length ? 'Pilih periset untuk melihat rekap pembelian' : 'Tidak ada periset di pusat riset ini'}</option>
+        {[...centerResearchers].sort((a, b) => a.name.localeCompare(b.name, 'id')).map(researcher => {
           const proposal = state.proposals.find(row => row.id === researcher.proposal_id)
           return <option key={researcher.id} value={researcher.id}>{researcher.name} — {proposal?.contract_number || proposal?.title || 'Proposal #' + researcher.proposal_id} (#{researcher.id})</option>
         })}
@@ -243,7 +255,7 @@ export default function PurchaseRekap({ state, api, write, saving }) {
         : <p className="card empty"><CheckCircle2 size={17} aria-hidden="true" /> {rows.length ? 'Tidak ada barang yang cocok dengan filter.' : 'Belum ada barang pembelian untuk RPD ini.'}</p>}
     </section>
     </>}
-    {!selectedResearcher && <p className="card empty">Pilih periset untuk melihat barang dan rekap pembeliannya.</p>}
+    {!selectedResearcher && <p className="card empty">Pilih pusat riset (opsional) lalu periset untuk melihat barang dan rekap pembeliannya.</p>}
     {selectedResearcher && groups.length > 0 && !selectedGroup && <p className="card empty">Pilih salah satu kelompok RPD di atas untuk menyiapkan belanja.</p>}
   </div>
 }
