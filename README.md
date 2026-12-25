@@ -60,9 +60,10 @@ While a realization is waiting or approved, the SPPD, its documents, and the tra
 - per procurement method (E-Commerce, Penyedia, Swakelola);
 - per funding source, with pagu and sisa;
 - per research center × month, with pagu (sum of researcher pagu) and sisa;
+- per researcher, with pagu, sisa, and pending amounts (researchers without realisasi are listed too);
 - per proposal (code = Tim Program project ID or contract number).
 
-It also shows the organization's monthly cash balance: approved Debet minus Kredit, with the opening balance carried from earlier years. A cross-check confirms every table adds up to the same total. **Unduh Excel** exports all tables to one worksheet laid out like the BKU spreadsheet. Ketua Divisi, Tim Keuangan, admins, and operators can open it, but operators only see the transactions they created themselves. Expenditure accounts (akun 521211, 524111, …), RO, and pengembalian dana are not tracked yet.
+It also shows the organization's monthly cash balance: approved Debet minus Kredit, with the opening balance carried from earlier years. A cross-check confirms every table adds up to the same total. **Unduh Excel** exports all tables to one worksheet laid out like the BKU spreadsheet. Ketua Divisi, Tim Keuangan, admins, and operators can open it. Operators read every transaction and profile, like Tim Keuangan, once `supabase/migrations/202612260001_operator_read_transactions.sql` is applied; verifying transactions stays with Ketua Divisi, Tim Keuangan, and admins. Expenditure accounts (akun 521211, 524111, …), RO, and pengembalian dana are not tracked yet.
 
 **Temporary:** until profile data from Tim Program is available, Tim Keuangan has every operator permission in addition to its own verification access. The switch is `FINANCE_ACTS_AS_OPERATOR` in `src/demo.mjs` plus `supabase/migrations/202612230005_finance_operator_access.sql`, which widens `dfri_private.has_role`. To restore the normal finance role, set the flag to `false` and run the original `has_role` definition quoted in that migration; finance then keeps the read-only RPD access and signature marking from `202612230004`.
 

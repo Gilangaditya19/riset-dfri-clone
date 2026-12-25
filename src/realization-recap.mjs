@@ -1,7 +1,7 @@
 import { isDebit } from './transaction-ledger.mjs'
 
 // Rekap Realisasi: approved Kredit transactions of one fiscal year, summed by month, procurement method,
-// funding source, research center and proposal, plus the cash balance. Every table adds up to the same
+// funding source, research center, researcher and proposal, plus the cash balance. Every table adds up to the same
 // realisasi total; crossCheck reports any table that does not.
 
 export const realizationRecapPath = '/reports/realization'
@@ -88,10 +88,10 @@ export function realizationRecap(state, options) {
   // Pusat riset × bulan, with ceiling and remaining.
   const centerNames = new Map((state.centers ?? []).map(center => [String(center.id), center.name]))
   const centerRows = new Map()
+  const centerName = key => key === NO_CENTER ? 'Tanpa pusat riset' : key === UNALLOCATED ? 'Belum dialokasikan ke periset' : key === NO_RESEARCHER ? 'Tanpa periset (data lama)' : centerNames.get(key) ?? 'Pusat riset #' + key
   const centerRow = key => {
     if (!centerRows.has(key)) {
-      const name = key === NO_CENTER ? 'Tanpa pusat riset' : key === UNALLOCATED ? 'Belum dialokasikan ke periset' : key === NO_RESEARCHER ? 'Tanpa periset (data lama)' : centerNames.get(key) ?? 'Pusat riset #' + key
-      centerRows.set(key, { key, name, months: emptyMonths(), outsideYear: 0, realized: 0, ceiling: 0 })
+      centerRows.set(key, { key, name: centerName(key), months: emptyMonths(), outsideYear: 0, realized: 0, ceiling: 0 })
     }
     return centerRows.get(key)
   }
@@ -107,6 +107,36 @@ export function realizationRecap(state, options) {
   const centers = [...centerRows.values()]
     .map(row => ({ ...row, remaining: row.ceiling - row.realized }))
     .sort((a, b) => (a.key === UNALLOCATED) - (b.key === UNALLOCATED) || (a.key === NO_RESEARCHER) - (b.key === NO_RESEARCHER) || (a.key === NO_CENTER) - (b.key === NO_CENTER) || a.name.localeCompare(b.name, 'id'))
+
+  // Per periset: every researcher in scope (also those without realisasi yet), plus legacy transactions
+  // that have no researcher.
+  const researcherRows = new Map()
+  const researcherRow = (key, researcher) => {
+    if (!researcherRows.has(key)) {
+      const proposal = researcher ? proposalById.get(researcher.proposal_id) : null
+      researcherRows.set(key, {
+        key, id: researcher?.id ?? null, name: researcher?.name ?? 'Tanpa periset (data lama)',
+        center: researcher ? centerName(centerKey(researcher)) : '—',
+        proposal: proposal ? proposal.program_project_id || proposal.contract_number || proposal.title : '—',
+        ceiling: researcher ? Number(researcher.pagu) || 0 : 0, realized: 0, pending: 0, count: 0,
+      })
+    }
+    return researcherRows.get(key)
+  }
+  for (const researcher of researchers) researcherRow(String(researcher.id), researcher)
+  for (const transaction of approved) {
+    const researcher = researcherById.get(transaction.researcher_id)
+    const row = researcherRow(researcher ? String(researcher.id) : NO_RESEARCHER, researcher)
+    row.realized += amountOf(transaction)
+    row.count++
+  }
+  for (const transaction of pendingRows) {
+    const researcher = researcherById.get(transaction.researcher_id)
+    researcherRow(researcher ? String(researcher.id) : NO_RESEARCHER, researcher).pending += amountOf(transaction)
+  }
+  const researcherList = [...researcherRows.values()]
+    .map(row => ({ ...row, remaining: row.ceiling - row.realized }))
+    .sort((a, b) => (a.key === NO_RESEARCHER) - (b.key === NO_RESEARCHER) || a.center.localeCompare(b.center, 'id') || a.name.localeCompare(b.name, 'id'))
 
   // Per proposal (kegiatan).
   const proposalRows = proposals.map(proposal => {
@@ -124,7 +154,7 @@ export function realizationRecap(state, options) {
 
   return {
     year, ceiling, realized, pending, remaining: ceiling - realized, outsideYear,
-    count: approved.length, months, methods, sources, centers, proposals: proposalRows,
+    count: approved.length, months, methods, sources, centers, researchers: researcherList, proposals: proposalRows,
     researcherCount: researchers.length, researcherById,
   }
 }
@@ -158,6 +188,7 @@ export function crossCheck(recap) {
     ['Per metode pengadaan', sum(recap.methods.map(row => row.realized))],
     ['Per sumber dana', sum(recap.sources.map(row => row.realized))],
     ['Per pusat riset', sum(recap.centers.map(row => row.realized))],
+    ['Per periset', sum(recap.researchers.map(row => row.realized))],
     ['Per proposal', sum(recap.proposals.map(row => row.realized))],
   ]
   return checks.map(([label, total]) => ({ label, total, difference: total - recap.realized }))
