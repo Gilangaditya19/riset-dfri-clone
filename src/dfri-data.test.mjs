@@ -980,3 +980,28 @@ test('uploads SPPD documents per type and removes the row before the file', asyn
   await assert.rejects(createDfriData(locked.client).removeSppdDocument({ role: 'operator', sppdDocuments: [document] }, 7), /sebelum realisasi diajukan/)
   assert.equal(locked.calls.some(call => call.remove), false)
 })
+
+test('compresses photos before validating and uploading them', async () => {
+  const MB = 1024 * 1024
+  const shrink = file => file.type.startsWith('image/') ? { name: file.name.replace(/\.\w+$/, '.jpg'), type: 'image/jpeg', size: 300 * 1024 } : file
+  const prepared = []
+  const prepareImage = async file => { prepared.push(file.name); return shrink(file) }
+  const photo = { name: 'Kwitansi.png', type: 'image/png', size: 12 * MB }
+  const sppdState = { role: 'operator', auth: { user: { id: operator.id } }, sppdRequests: [{ id: 4, status: 'APPROVED' }] }
+  const { client, calls } = fakeClient({ sppd_documents: [] })
+  const api = createDfriData(client, { prepareImage })
+  const path = await api.uploadSppdDocument(sppdState, 4, 'KWITANSI', photo)
+  assert.match(path, /^op\/[^/]+\.jpg$/)
+  assert.deepEqual(calls[1].insert, { sppd_request_id: 4, document_type: 'KWITANSI', storage_path: path, original_name: 'Kwitansi.jpg', mime_type: 'image/jpeg', size_bytes: 300 * 1024 })
+  assert.equal(calls[0].options.contentType, 'image/jpeg')
+
+  const pdf = { name: 'invoice.pdf', type: 'application/pdf', size: 12 * MB }
+  await assert.rejects(api.uploadSppdDocument(sppdState, 4, 'INVOICE', pdf), /maksimal 10 MB/)
+
+  const rpdState = { role: 'researcher', auth: { user: { id: researcherUser.id } }, researchers: [{ id: 2, profile_id: researcherUser.id }] }
+  const imagePath = await api.uploadRpdImage(rpdState, { name: 'barang.webp', type: 'image/webp', size: 9 * MB })
+  assert.match(imagePath, /^researcher\/[^/]+\.jpg$/)
+  await assert.rejects(createDfriData(client, { prepareImage: async file => file }).uploadRpdImage(rpdState, { name: 'besar.jpg', type: 'image/jpeg', size: 9 * MB }), /maksimal 5 MB/)
+  await assert.rejects(api.uploadRpdImage(rpdState, { name: 'animasi.gif', type: 'image/gif', size: MB }), /JPG, PNG, atau WebP/)
+  assert.deepEqual(prepared, ['Kwitansi.png', 'invoice.pdf', 'barang.webp'])
+})
