@@ -5,6 +5,7 @@ import { validatePurchaseDocument } from './purchase-rekap.mjs'
 import { normalizeSppdInput } from './sppd.mjs'
 import { SPPD_DOCUMENT_TYPES, normalizeRealizationInput } from './sppd-rekap.mjs'
 import { researcherDeleteBlockers, researcherDeleteMessage } from './researcher-delete.mjs'
+import { compressImage } from './image-compress.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
 export const minPasswordLength = 6
@@ -148,7 +149,8 @@ function requireOperator(state) {
   if (!canManageResearchData(state.role)) throw new Error('Peran ini tidak dapat mengubah data periset, proposal, dan pusat riset.')
 }
 
-export function createDfriData(client) {
+// prepareImage shrinks photos before upload; tests pass their own.
+export function createDfriData(client, { prepareImage = compressImage } = {}) {
   let transactionSubscription = 0
   return {
     subscribe(onSession) {
@@ -287,6 +289,7 @@ export function createDfriData(client) {
         : state.role === 'researcher' ? state.researchers.find(row => row.profile_id === state.auth.user.id) : null
       if (!researcher) throw new Error('Pilih periset yang valid sebelum mengunggah gambar RPD.')
       const extensions = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
+      if (Object.hasOwn(extensions, file.type)) file = await prepareImage(file)
       if (!Object.hasOwn(extensions, file.type) || file.size > 5 * 1024 * 1024) {
         throw new Error('Gambar harus JPG, PNG, atau WebP dan maksimal 5 MB.')
       }
@@ -416,6 +419,7 @@ export function createDfriData(client) {
       if (!Number.isSafeInteger(id) || id <= 0 || !state.rpdRequests.some(row => row.id === id && row.status === 'APPROVED')) {
         throw new Error('Dokumen bertanda tangan hanya dapat diunggah untuk RPD yang sudah disetujui.')
       }
+      file = await prepareImage(file)
       const extension = validatePurchaseDocument(file)
       const path = state.auth.user.id + '/' + createRpdId() + '.' + extension
       const bucket = client.storage.from('rpd-signed-documents')
@@ -465,6 +469,7 @@ export function createDfriData(client) {
       const id = Number(requestId)
       if (!(state.sppdRequests ?? []).some(row => row.id === id && row.status === 'APPROVED')) throw new Error('Dokumen hanya dapat diunggah untuk SPPD yang sudah disetujui.')
       if (!Object.hasOwn(SPPD_DOCUMENT_TYPES, type)) throw new Error('Pilih jenis dokumen SPPD.')
+      file = await prepareImage(file)
       const extension = validatePurchaseDocument(file)
       const path = state.auth.user.id + '/' + createRpdId() + '.' + extension
       const bucket = client.storage.from('sppd-documents')
@@ -516,6 +521,7 @@ export function createDfriData(client) {
       if (!canManagePurchases(state.role)) throw new Error('Hanya operator/admin yang dapat mengunggah dokumen pembelian.')
       if (!['INVOICE', 'TANDA_TERIMA'].includes(documentType)) throw new Error('Pilih jenis dokumen yang valid.')
       if (!state.purchaseItems.some(row => row.id === Number(purchaseItemId))) throw new Error('Barang pembelian tidak ditemukan.')
+      file = await prepareImage(file)
       const extension = validatePurchaseDocument(file)
       const path = state.auth.user.id + '/' + createRpdId() + '.' + extension
       const { data, error } = await client.storage.from('purchase-documents').upload(path, file, {

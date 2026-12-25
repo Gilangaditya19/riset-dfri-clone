@@ -10,6 +10,7 @@ import {
 import { findRpdImportSheets, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
 import { excelImageToFile, rasterizeImage } from './rpd-image.mjs'
 import RupiahInput from './RupiahInput.jsx'
+import { MAX_IMAGE_INPUT_BYTES } from './image-compress.mjs'
 import RequestTimeline from './RequestTimeline.jsx'
 
 const statusLabels = { DRAFT: 'Draf', PENDING: 'Menunggu Verifikasi', APPROVED: 'Disetujui', REJECTED: 'Perlu Perbaikan' }
@@ -462,7 +463,7 @@ export default function RpdRequests({ state, api, write, saving }) {
         ['Asal Barang otomatis Dalam negeri / e-commerce jika kosong. Pilih Luar negeri bila sesuai untuk perhitungan HPS.'],
         ['Gambar bersifat opsional. Sisipkan gambar ke kolom Gambar Barang pada baris barang yang sesuai.'],
         ['Lokasi penerimaan dipilih satu kali pada form aplikasi sebelum impor, bukan di file Excel.'],
-        ['Gambar akan diproses menjadi PNG; ukuran hasil setiap gambar harus maksimal 5 MB.'],
+        ['Gambar diperkecil otomatis saat disimpan; ukuran hasil setiap gambar harus maksimal 5 MB.'],
       ])
       guide.getRow(1).font = { bold: true, size: 14 }
       guide.getColumn(1).alignment = { wrapText: true, vertical: 'middle' }
@@ -786,11 +787,11 @@ export default function RpdRequests({ state, api, write, saving }) {
                 </select>
                 <small>Dipakai hanya pada ekspor HPS; harga pada RPD tidak berubah.</small>
               </Field>
-              <Field label="Gambar Barang (JPG/PNG/WebP, maks. 5 MB)">
+              <Field label="Gambar Barang (JPG/PNG/WebP, diperkecil otomatis)">
                 <input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving || importing} onChange={event => {
                   const file = event.target.files?.[0]
-                  if (file && (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024)) {
-                    toast.error('Gambar harus JPG, PNG, atau WebP dan maksimal 5 MB.')
+                  if (file && (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > MAX_IMAGE_INPUT_BYTES)) {
+                    toast.error('Gambar harus JPG, PNG, atau WebP dan maksimal 30 MB. Foto besar diperkecil otomatis sebelum diunggah.')
                     event.target.value = ''
                     return
                   }

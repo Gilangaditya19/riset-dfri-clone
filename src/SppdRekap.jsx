@@ -140,6 +140,7 @@ function RealizationPanel({ request, realization, documents, researcher, proposa
 
     <div className="sppd-rekap-section">
       <h3>Dokumen pendukung</h3>
+      <small className="sppd-muted">PDF, JPG, PNG, atau WebP, maksimal 10 MB. Foto diperkecil otomatis sebelum diunggah.</small>
       <div className="sppd-rekap-docs">
         {Object.keys(SPPD_DOCUMENT_TYPES).map(type => <DocumentGroup key={type} type={type} documents={documents} api={api} canManage={editable} busy={busy}
           currentUserId={userId} isAdmin={isAdmin} onUpload={upload} onRemove={remove} />)}
