@@ -9,10 +9,10 @@ const proposals = [
   { id: 12, title: 'Lama', researcher_name: 'X', total_fund: '900', fiscal_year: 2025 },
 ]
 const researchers = [
-  { id: 1, proposal_id: 10, pusat_riset_id: 1, pagu: '600' },
-  { id: 2, proposal_id: 10, pusat_riset_id: 2, pagu: '300' },
-  { id: 3, proposal_id: 11, pusat_riset_id: 2, pagu: '500' },
-  { id: 4, proposal_id: 12, pusat_riset_id: 1, pagu: '900' },
+  { id: 1, name: 'Dony', proposal_id: 10, pusat_riset_id: 1, pagu: '600' },
+  { id: 2, name: 'Ayu', proposal_id: 10, pusat_riset_id: 2, pagu: '300' },
+  { id: 3, name: 'Kirana', proposal_id: 11, pusat_riset_id: 2, pagu: '500' },
+  { id: 4, name: 'Lama', proposal_id: 12, pusat_riset_id: 1, pagu: '900' },
 ]
 const tx = (id, proposal_id, researcher_id, amount, date, extra = {}) => ({ id, proposal_id, researcher_id, amount: String(amount), transaction_date: date, status: 'APPROVED', transaction_kind: 'KREDIT', procurement_method: 'SWAKELOLA', ...extra })
 const transactions = [
@@ -53,6 +53,12 @@ test('realizationRecap sums approved Kredit by month, method, source, center and
   assert.equal(recap.centers[0].outsideYear, 70)
   assert.deepEqual(recap.centers[1].months.slice(0, 3), [0, 0, 250])
   assert.deepEqual(recap.proposals.map(row => [row.code, row.ceiling, row.realized, row.pending, row.remaining]), [['CFC.1.2', 1000, 250, 40, 750], ['K/01', 500, 200, 0, 300]])
+  assert.deepEqual(recap.researchers.map(row => [row.name, row.center, row.proposal, row.ceiling, row.realized, row.count, row.pending, row.remaining]), [
+    ['Dony', 'PR Roket', 'CFC.1.2', 600, 170, 2, 40, 430],
+    ['Ayu', 'PR Satelit', 'CFC.1.2', 300, 50, 1, 0, 250],
+    ['Kirana', 'PR Satelit', 'K/01', 500, 200, 1, 0, 300],
+    ['Tanpa periset (data lama)', '—', '—', 0, 30, 1, 0, -30],
+  ])
   assert.ok(crossCheck(recap).every(check => check.difference === 0))
 })
 
@@ -61,6 +67,7 @@ test('a center filter measures the ceiling by researcher pagu in that center', (
   assert.equal(recap.ceiling, 800)
   assert.equal(recap.realized, 250)
   assert.deepEqual(recap.centers.map(row => row.name), ['PR Satelit'])
+  assert.deepEqual(recap.researchers.map(row => [row.name, row.realized]), [['Ayu', 50], ['Kirana', 200]])
   assert.deepEqual(recap.proposals.map(row => [row.id, row.ceiling, row.realized]), [[10, 300, 50], [11, 500, 200]])
   assert.deepEqual(recap.sources.map(row => [row.key, row.ceiling]), [['BKU', 300], ['RIIM', 500]])
   assert.ok(crossCheck(recap).every(check => check.difference === 0))

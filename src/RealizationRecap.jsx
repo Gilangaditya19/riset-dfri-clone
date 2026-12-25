@@ -14,7 +14,7 @@ const money = value => <span className={value < 0 ? 'recap-negative' : undefined
 
 const SECTIONS = [
   ['rekap-bulan', 'Per Bulan'], ['rekap-metode', 'Metode Pengadaan'], ['rekap-sumber', 'Sumber Dana'],
-  ['rekap-pusat', 'Pusat Riset'], ['rekap-proposal', 'Proposal'], ['rekap-kas', 'Saldo Kas'],
+  ['rekap-pusat', 'Pusat Riset'], ['rekap-periset', 'Periset'], ['rekap-proposal', 'Proposal'], ['rekap-kas', 'Saldo Kas'],
 ]
 
 function Section({ id, title, description, children }) {
@@ -46,6 +46,7 @@ export default function RealizationRecap({ state }) {
   const filters = ['TA ' + year, fundingSource ? 'Sumber dana ' + FUNDING_LABELS[fundingSource] : 'Semua sumber dana', centerName ?? 'Semua pusat riset']
   const outside = recap.outsideYear > 0
   const scoped = Boolean(fundingSource || centerId)
+  const researcherTotals = recap.researchers.reduce((total, row) => ({ ceiling: total.ceiling + row.ceiling, realized: total.realized + row.realized, remaining: total.remaining + row.remaining, pending: total.pending + row.pending, count: total.count + row.count }), { ceiling: 0, realized: 0, remaining: 0, pending: 0, count: 0 })
 
   async function exportExcel() {
     if (exporting) return
@@ -87,8 +88,6 @@ export default function RealizationRecap({ state }) {
         {centerOptions.map(option => <option key={option.key} value={option.key}>{option.name} ({option.count} periset)</option>)}
       </select></label>
     </section>
-
-    {state.role === 'operator' && <p className="notice">Akun operator hanya dapat melihat transaksi yang dibuatnya sendiri, jadi angka di sini bisa lebih kecil dari realisasi sebenarnya. Gunakan akun Tim Keuangan, Ketua Divisi, atau admin untuk rekap lengkap.</p>}
 
     <section className="dashboard-stats recap-stats" aria-label="Ringkasan realisasi">
       <div className="card stat-card"><span>Pagu Anggaran</span><strong>{rupiah(recap.ceiling)}</strong><small>{recap.proposals.length} proposal · {recap.researcherCount} periset</small></div>
@@ -139,6 +138,17 @@ export default function RealizationRecap({ state }) {
         <thead><tr><th scope="col">Pusat Riset</th>{MONTH_LABELS.map(label => <th scope="col" key={label}>{label.slice(0, 3)}</th>)}{outside && <th scope="col">Di luar TA</th>}<th scope="col">Total</th><th scope="col">Pagu Anggaran</th><th scope="col">Sisa Anggaran</th><th scope="col">% Serapan</th></tr></thead>
         <tbody>{recap.centers.map(center => <tr key={center.key}><th scope="row">{center.name}</th>{center.months.map((value, index) => <td key={index}>{money(value)}</td>)}{outside && <td>{money(center.outsideYear)}</td>}<td>{money(center.realized)}</td><td>{money(center.ceiling)}</td><td>{money(center.remaining)}</td><td>{percent(center.realized, center.ceiling)}</td></tr>)}</tbody>
         <tfoot><tr><th scope="row">Total</th>{recap.months.map(month => <td key={month.index}>{money(month.realized)}</td>)}{outside && <td>{money(recap.outsideYear)}</td>}<td>{money(recap.realized)}</td><td>{money(recap.ceiling)}</td><td>{money(recap.remaining)}</td><td>{percent(recap.realized, recap.ceiling)}</td></tr></tfoot>
+      </table>
+    </Section>
+
+    <Section id="rekap-periset" title="Realisasi per Periset" description="Pagu adalah pagu periset; sisa = pagu dikurangi realisasi. Periset yang belum punya realisasi tetap ditampilkan.">
+      <table className="recap-table">
+        <thead><tr><th scope="col">Periset</th><th scope="col">Pusat Riset</th><th scope="col">Proposal</th><th scope="col">Pagu</th><th scope="col">Realisasi</th><th scope="col">Transaksi</th><th scope="col">Sisa</th><th scope="col">% Serapan</th><th scope="col">Menunggu</th></tr></thead>
+        <tbody>{recap.researchers.length ? recap.researchers.map(researcher => <tr key={researcher.key}>
+          <th scope="row">{researcher.name}</th><td className="recap-text">{researcher.center}</td><td className="recap-text">{researcher.proposal}</td>
+          <td>{money(researcher.ceiling)}</td><td>{money(researcher.realized)}</td><td>{researcher.count}</td><td>{money(researcher.remaining)}</td><td>{researcher.ceiling ? percent(researcher.realized, researcher.ceiling) : '—'}</td><td>{money(researcher.pending)}</td>
+        </tr>) : <tr><td colSpan={9} className="recap-text">Belum ada periset pada TA {year}.</td></tr>}</tbody>
+        <tfoot><tr><th scope="row" colSpan={3}>Total</th><td>{money(researcherTotals.ceiling)}</td><td>{money(researcherTotals.realized)}</td><td>{researcherTotals.count}</td><td>{money(researcherTotals.remaining)}</td><td>{percent(researcherTotals.realized, researcherTotals.ceiling)}</td><td>{money(researcherTotals.pending)}</td></tr></tfoot>
       </table>
     </Section>
 

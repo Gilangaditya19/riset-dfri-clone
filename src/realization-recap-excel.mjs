@@ -91,6 +91,12 @@ export function buildRecapWorkbook(ExcelJS, recap, flow, { title, filters = [] }
     ['text', ...MONTH_LABELS.map(() => 'money'), ...outside ? ['money'] : [], 'money', 'money', 'money'],
     ['Total', ...recap.months.map(month => month.realized), ...outside ? [recap.outsideYear] : [], recap.realized, recap.ceiling, recap.remaining])
 
+  const researcherTotal = key => recap.researchers.reduce((total, researcher) => total + researcher[key], 0)
+  table('REALISASI PER PERISET', ['Periset', 'Pusat Riset', 'Proposal', 'Pagu', 'Realisasi', 'Jumlah Transaksi', 'Sisa', '% Serapan', 'Menunggu Verifikasi'],
+    recap.researchers.map(researcher => [researcher.name, researcher.center, researcher.proposal, researcher.ceiling, researcher.realized, researcher.count, researcher.remaining, researcher.ceiling ? absorption(researcher.realized, researcher.ceiling) : null, researcher.pending]),
+    ['text', 'text', 'text', 'money', 'money', 'count', 'money', 'percent', 'money'],
+    ['Total', null, null, researcherTotal('ceiling'), researcherTotal('realized'), researcherTotal('count'), researcherTotal('remaining'), absorption(researcherTotal('realized'), researcherTotal('ceiling')), researcherTotal('pending')])
+
   table('REALISASI PER PROPOSAL / KEGIATAN', ['Kode', 'Judul', 'Periset', 'Sumber', 'Pagu', 'Realisasi', 'Sisa', '% Serapan'],
     recap.proposals.map(proposal => [proposal.code || '—', proposal.title, proposal.researcher, proposal.source, proposal.ceiling, proposal.realized, proposal.remaining, absorption(proposal.realized, proposal.ceiling)]),
     ['text', 'text', 'text', 'text', 'money', 'money', 'money', 'percent'],
