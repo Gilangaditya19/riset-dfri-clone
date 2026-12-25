@@ -74,6 +74,8 @@ test('only allows each role its own routes and actions', () => {
     assert.equal(canAccessRoute(role, '/transactions/sppd'), true)
     assert.equal(canViewSppdRekap(role), true)
   }
+  for (const role of ['operator', 'ketua', 'finance', 'admin']) assert.equal(canAccessRoute(role, '/reports/realization'), true)
+  for (const role of ['researcher', 'program']) assert.equal(canAccessRoute(role, '/reports/realization'), false)
   for (const role of ['researcher', 'program']) {
     assert.equal(canAccessRoute(role, '/transactions/sppd'), false)
     assert.equal(canViewSppdRekap(role), false)

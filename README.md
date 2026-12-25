@@ -55,6 +55,15 @@ Submitting creates a pending Kredit transaction for the researcher. It is checke
 
 While a realization is waiting or approved, the SPPD, its documents, and the transaction are locked. To change a pending realization, the submitter withdraws it. A rejected realization can be corrected and submitted again, which creates a new transaction; the rejected one stays as history. Ketua Divisi can open the page to check the documents and verify, without editing anything. Apply `supabase/migrations/202612230010_sppd_realizations.sql` to enable it.
 
+**Laporan & Monitoring → Rekap Realisasi** summarizes realisasi for one fiscal year. Realisasi means approved Kredit transactions, including SPPD realizations. Filter by funding source (BKU/RIIM) and research center. The page shows realisasi:
+- per month, with cumulative absorption and pending amounts;
+- per procurement method (E-Commerce, Penyedia, Swakelola);
+- per funding source, with pagu and sisa;
+- per research center × month, with pagu (sum of researcher pagu) and sisa;
+- per proposal (code = Tim Program project ID or contract number).
+
+It also shows the organization's monthly cash balance: approved Debet minus Kredit, with the opening balance carried from earlier years. A cross-check confirms every table adds up to the same total. **Unduh Excel** exports all tables to one worksheet laid out like the BKU spreadsheet. Ketua Divisi, Tim Keuangan, admins, and operators can open it, but operators only see the transactions they created themselves. Expenditure accounts (akun 521211, 524111, …), RO, and pengembalian dana are not tracked yet.
+
 **Temporary:** until profile data from Tim Program is available, Tim Keuangan has every operator permission in addition to its own verification access. The switch is `FINANCE_ACTS_AS_OPERATOR` in `src/demo.mjs` plus `supabase/migrations/202612230005_finance_operator_access.sql`, which widens `dfri_private.has_role`. To restore the normal finance role, set the flag to `false` and run the original `has_role` definition quoted in that migration; finance then keeps the read-only RPD access and signature marking from `202612230004`.
 
 Printed and Excel RPD documents end with a signature block: **Menyetujui, Kepala <pusat riset>** (name, NIP and signing city set per center under **Kelola Pusat Riset**) and **Pengusul** (the team leader's name and NIP, editable by the researcher on the RPD page or by operators in Data Periset), dated when the request was submitted. The signature space is left empty for the official electronic-signature mark. Apply `supabase/migrations/202612230001_rpd_signatures.sql`.

@@ -1,4 +1,5 @@
 import { chartsReportPath } from './report-charts.mjs'
+import { realizationRecapPath } from './realization-recap.mjs'
 import { isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 
 // SEMENTARA: Tim Keuangan mendapat semua akses operator (di samping akses verifikasinya sendiri)
@@ -14,7 +15,7 @@ export function canAccessRoute(role, path) {
   if (role === 'finance') return FINANCE_ACTS_AS_OPERATOR || !path.startsWith('/periset')
   if (role === 'program') return ['/proposals', '/user-guide', chartsReportPath].includes(path) || proposalDetails
   if (role === 'researcher') return ['/proposals', '/user-guide', '/rpd', '/sppd', '/settings/profile'].includes(path) || proposalDetails
-  return role === 'ketua' && (['/dashboard', '/user-guide', '/proposals', '/transactions/sppd', chartsReportPath].includes(path) || /^\/(verifikasi|proposals)\/[1-9]\d*$/.test(path))
+  return role === 'ketua' && (['/dashboard', '/user-guide', '/proposals', '/transactions/sppd', chartsReportPath, realizationRecapPath].includes(path) || /^\/(verifikasi|proposals)\/[1-9]\d*$/.test(path))
 }
 export const canManageResearchData = role => hasOperatorAccess(role) || role === 'admin'
 export const canManagePurchases = role => hasOperatorAccess(role) || role === 'admin'

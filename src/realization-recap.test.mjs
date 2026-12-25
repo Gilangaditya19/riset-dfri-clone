@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { cashFlow, crossCheck, realizationRecap, recapPercent, recapScope, recapYearOptions } from './realization-recap.mjs'
+
+const centers = [{ id: 1, name: 'PR Roket' }, { id: 2, name: 'PR Satelit' }]
+const proposals = [
+  { id: 10, title: 'Roket A', researcher_name: 'Dony', total_fund: '1000', fiscal_year: 2026, funding_source: 'BKU', program_project_id: 'CFC.1.2' },
+  { id: 11, title: 'Satelit B', researcher_name: 'Kirana', total_fund: '500', fiscal_year: 2026, funding_source: 'RIIM', contract_number: 'K/01' },
+  { id: 12, title: 'Lama', researcher_name: 'X', total_fund: '900', fiscal_year: 2025 },
+]
+const researchers = [
+  { id: 1, proposal_id: 10, pusat_riset_id: 1, pagu: '600' },
+  { id: 2, proposal_id: 10, pusat_riset_id: 2, pagu: '300' },
+  { id: 3, proposal_id: 11, pusat_riset_id: 2, pagu: '500' },
+  { id: 4, proposal_id: 12, pusat_riset_id: 1, pagu: '900' },
+]
+const tx = (id, proposal_id, researcher_id, amount, date, extra = {}) => ({ id, proposal_id, researcher_id, amount: String(amount), transaction_date: date, status: 'APPROVED', transaction_kind: 'KREDIT', procurement_method: 'SWAKELOLA', ...extra })
+const transactions = [
+  tx(1, 10, 1, 100, '2026-01-15', { procurement_method: 'E-COM' }),
+  tx(2, 10, 2, 50, '2026-03-02', { procurement_method: 'PENYEDIA' }),
+  tx(3, 11, 3, 200, '2026-03-20'),
+  tx(4, 10, null, 30, '2026-04-01', { procurement_method: null }),
+  tx(5, 10, 1, 70, '2027-01-05'),
+  tx(6, 10, 1, 40, '2026-05-01', { status: 'PENDING' }),
+  tx(7, 10, 1, 999, '2026-05-01', { status: 'REJECTED' }),
+  tx(8, 12, 4, 400, '2025-06-01'),
+  { id: 9, proposal_id: null, researcher_id: null, amount: '5000', transaction_date: '2026-01-01', status: 'APPROVED', transaction_kind: 'DEBET' },
+]
+const state = { proposals, researchers, transactions, centers }
+
+test('recapScope keeps proposals of the fiscal year, funding source and center', () => {
+  assert.deepEqual(recapScope(state, { fiscalYear: 2026 }).proposals.map(row => row.id), [10, 11])
+  assert.deepEqual(recapScope(state, { fiscalYear: 2026, fundingSource: 'RIIM' }).proposals.map(row => row.id), [11])
+  const scoped = recapScope(state, { fiscalYear: 2026, centerId: '2' })
+  assert.deepEqual(scoped.researchers.map(row => row.id), [2, 3])
+  assert.deepEqual(scoped.transactions.map(row => row.id), [2, 3])
+})
+
+test('realizationRecap sums approved Kredit by month, method, source, center and proposal', () => {
+  const recap = realizationRecap(state, { fiscalYear: 2026 })
+  assert.equal(recap.ceiling, 1500)
+  assert.equal(recap.realized, 450)
+  assert.equal(recap.pending, 40)
+  assert.equal(recap.remaining, 1050)
+  assert.equal(recap.outsideYear, 70)
+  assert.equal(recap.count, 5)
+  assert.deepEqual(recap.months.slice(0, 5).map(month => [month.realized, month.cumulative, month.pending]), [[100, 100, 0], [0, 100, 0], [250, 350, 0], [30, 380, 0], [0, 380, 40]])
+  assert.deepEqual(recap.methods.map(row => [row.key, row.realized, row.count]), [['E-COM', 100, 1], ['PENYEDIA', 50, 1], ['SWAKELOLA', 270, 2], ['NONE', 30, 1]])
+  assert.deepEqual(recap.sources.map(row => [row.key, row.ceiling, row.realized, row.pending, row.remaining]), [['BKU', 1000, 250, 40, 750], ['RIIM', 500, 200, 0, 300]])
+  assert.deepEqual(recap.centers.map(row => [row.name, row.ceiling, row.realized, row.remaining]), [
+    ['PR Roket', 600, 170, 430], ['PR Satelit', 800, 250, 550], ['Tanpa periset (data lama)', 0, 30, -30], ['Belum dialokasikan ke periset', 100, 0, 100],
+  ])
+  assert.equal(recap.centers[0].outsideYear, 70)
+  assert.deepEqual(recap.centers[1].months.slice(0, 3), [0, 0, 250])
+  assert.deepEqual(recap.proposals.map(row => [row.code, row.ceiling, row.realized, row.pending, row.remaining]), [['CFC.1.2', 1000, 250, 40, 750], ['K/01', 500, 200, 0, 300]])
+  assert.ok(crossCheck(recap).every(check => check.difference === 0))
+})
+
+test('a center filter measures the ceiling by researcher pagu in that center', () => {
+  const recap = realizationRecap(state, { fiscalYear: 2026, centerId: '2' })
+  assert.equal(recap.ceiling, 800)
+  assert.equal(recap.realized, 250)
+  assert.deepEqual(recap.centers.map(row => row.name), ['PR Satelit'])
+  assert.deepEqual(recap.proposals.map(row => [row.id, row.ceiling, row.realized]), [[10, 300, 50], [11, 500, 200]])
+  assert.deepEqual(recap.sources.map(row => [row.key, row.ceiling]), [['BKU', 300], ['RIIM', 500]])
+  assert.ok(crossCheck(recap).every(check => check.difference === 0))
+})
+
+test('crossCheck reports a table that does not add up', () => {
+  const recap = realizationRecap(state, { fiscalYear: 2026 })
+  recap.methods[0].realized += 5
+  assert.deepEqual(crossCheck(recap).filter(check => check.difference).map(check => [check.label, check.difference]), [['Per metode pengadaan', 5]])
+})
+
+test('cashFlow carries the opening balance and nets Debet against Kredit per month', () => {
+  const flow = cashFlow(transactions, 2026)
+  assert.equal(flow.opening, -400)
+  assert.deepEqual(flow.months.slice(0, 4).map(month => [month.debit, month.credit, month.balance]), [[5000, 100, 4500], [0, 0, 4500], [0, 250, 4250], [0, 30, 4220]])
+  assert.equal(flow.closing, 4220)
+  assert.equal(flow.debit, 5000)
+  assert.equal(flow.credit, 380)
+})
+
+test('recapYearOptions lists proposal years and the current year, newest first', () => {
+  assert.deepEqual(recapYearOptions(state, 2027), [2027, 2026, 2025])
+  assert.equal(recapPercent(50, 200), 0.25)
+  assert.equal(recapPercent(50, 0), 0)
+})
