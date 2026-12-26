@@ -13,7 +13,7 @@ import { BudgetReportResults } from './budget-report.mjs'
 import { fiscalYearOptions, stateForFiscalYear } from './fiscal-year.mjs'
 import { chartsReportPath } from './report-charts.mjs'
 import { realizationRecapPath } from './realization-recap.mjs'
-import { cashBalance, isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
+import { cashBalance, isDebit, largeDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 import { markNotificationsRead, readNotificationIds, rpdNotifications, selectNotificationSnapshot, transactionNotifications } from './transaction-notifications.mjs'
 import { RocketLoader } from './rocket-loader.mjs'
 import RupiahInput from './RupiahInput.jsx'
@@ -514,6 +514,11 @@ function SppdOrigin({ trx }) {
   if (trx.sppd_request_id == null) return null
   return <p className="notice">Transaksi ini adalah realisasi SPPD #{trx.sppd_request_id}. Kwitansi dan dokumen pendukungnya ada di <Link className="text-link" to={sppdRekapLink(trx)}>Rekap SPPD</Link>; perubahan nominal dilakukan dari sana.</p>
 }
+// Debet has no pagu limit; a very large one is usually a typo (extra zeros).
+function largeDebitMessage(large) {
+  if (!large) return ''
+  return 'Nominal Debet ' + rupiah(large.amount) + (large.overPagu ? ' lebih besar dari total pagu semua proposal (' + rupiah(large.totalPagu) + ').' : ' sangat besar.') + ' Debet langsung menambah Saldo Kas setelah disetujui; pastikan jumlah nolnya benar.'
+}
 function ReviewDetail({ proposal, trx, state, write, saving }) {
   const confirmAction = useActionConfirmation()
   const rejectionNote = useRef('')
@@ -521,7 +526,7 @@ function ReviewDetail({ proposal, trx, state, write, saving }) {
     const rejecting = status === 'REJECTED'
     const confirmed = await confirmAction(rejecting
       ? { title: 'Tolak pengajuan ini?', detail: 'Catatan ini akan ditampilkan kepada operator agar pengajuan dapat diperbaiki.', label: 'Tolak Pengajuan', destructive: true, noteLabel: 'Catatan penolakan', initialNote: rejectionNote.current }
-      : { title: 'Setujui pengajuan ini?', detail: trx.description, label: 'Setujui Pengajuan' })
+      : { title: 'Setujui pengajuan ini?', detail: [trx.description, largeDebitMessage(largeDebit(trx, state.proposals))].filter(Boolean).join(' — '), label: 'Setujui Pengajuan' })
     if (!confirmed) return
     if (rejecting) rejectionNote.current = confirmed.note
     try {
@@ -992,6 +997,7 @@ function TransactionDetail({ proposal, trx, state }) {
 function TransactionForm({ proposal: initialProposal, trx, state, write, saving }) {
   const [data, setData] = useState(() => ({ researcher_id: '', transaction_date: new Date().toLocaleDateString('en-CA'), budget_item_id: '', description: '', amount: '', recipient_name: '', spj_link: '', transaction_number: '', transaction_kind: 'KREDIT', proposed_by: '', ...trx, procurement_method: trx?.procurement_method ?? '' }))
   const [error, setError] = useState('')
+  const confirmAction = useActionConfirmation()
   const researcherOptions = trx?.proposal_id != null ? state.researchers.filter(p => p.proposal_id === trx.proposal_id) : state.researchers
   const researcherNames = researcherNamesById(researcherOptions)
   const researcher = researcherOptions.find(p => p.id === Number(data.researcher_id))
@@ -1002,12 +1008,14 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
   const items = proposal ? proposalBudgetItems(proposal) : []
   const balance = !debit && proposal && budgetSummary(proposal, state.transactions, trx?.id)
   const bku = trx && trx.transaction_date.slice(0, 7) === data.transaction_date.slice(0, 7) ? trx.bku_number : null
+  const large = largeDebit(data, state.proposals)
   const back = trx || initialProposal ? transactionLink(initialProposal) : '/dashboard'
   const update = e => setData({ ...data, [e.target.name]: e.target.value })
   const submit = async e => {
     e.preventDefault()
     const status = e.nativeEvent.submitter?.value || (trx?.status === 'REJECTED' ? 'PENDING' : trx?.status || 'DRAFT')
     setError('')
+    if (large && !await confirmAction({ title: 'Nominal Debet sangat besar', detail: largeDebitMessage(large), label: 'Nominal Sudah Benar' })) return
     try {
       await write(api => api.saveTransaction(state, data, trx?.id, status))
       toast.success(status === 'PENDING' ? 'Transaksi diajukan.' : 'Draf transaksi disimpan.')
@@ -1031,7 +1039,7 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
         <Field label="Tanggal Transaksi"><input name="transaction_date" type="date" value={data.transaction_date} onChange={update} required /></Field>
         {!debit && <Field label="Pos Anggaran Proposal (RAB)" help={balance ? 'Sisa anggaran proposal setelah dikurangi pengajuan yang menunggu verifikasi: ' + rupiah(balance.remaining - balance.pending) : undefined}><select name="budget_item_id" value={data.budget_item_id ?? ''} onChange={update} required><option value="">Pilih Item Anggaran</option>{items.map(b => <option value={b.id} key={b.id}>{b.name} — Sisa {rupiah(available(b, state.transactions, trx?.id))}</option>)}</select></Field>}
         <Field label="Uraian Pengeluaran"><input name="description" value={data.description} onChange={update} placeholder="Contoh: Pembelian bahan kimia X untuk penelitian" required /></Field>
-        <Field label="Nominal (Rp)"><RupiahInput name="amount" min={1} value={data.amount} onValueChange={amount => setData(current => ({ ...current, amount }))} required /></Field>
+        <Field label="Nominal (Rp)" help={large && <span className="debit-warning" role="status">{largeDebitMessage(large)}</span>}><RupiahInput name="amount" min={1} value={data.amount} onValueChange={amount => setData(current => ({ ...current, amount }))} required /></Field>
         <Field label="Link Bukti SPJ (Opsional)" help="URL ke Google Drive atau penyimpanan cloud lainnya."><input type="url" name="spj_link" value={data.spj_link} onChange={update} placeholder="https://" /></Field>
         <Field label="Nama Penerima Uang" help={debit ? 'Jika dikosongkan, akan menggunakan nama pengusul.' : 'Jika dikosongkan, akan menggunakan nama Ketua Riset.'}><input name="recipient_name" value={data.recipient_name} onChange={update} placeholder="Opsional" /></Field>
         {error && <p role="alert" className="error">{error}</p>}
