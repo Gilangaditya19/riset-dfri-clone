@@ -997,6 +997,7 @@ function TransactionDetail({ proposal, trx, state }) {
 function TransactionForm({ proposal: initialProposal, trx, state, write, saving }) {
   const [data, setData] = useState(() => ({ researcher_id: '', transaction_date: new Date().toLocaleDateString('en-CA'), budget_item_id: '', description: '', amount: '', recipient_name: '', spj_link: '', transaction_number: '', transaction_kind: 'KREDIT', proposed_by: '', ...trx, procurement_method: trx?.procurement_method ?? '' }))
   const [error, setError] = useState('')
+  const [rabName, setRabName] = useState('')
   const confirmAction = useActionConfirmation()
   const researcherOptions = trx?.proposal_id != null ? state.researchers.filter(p => p.proposal_id === trx.proposal_id) : state.researchers
   const researcherNames = researcherNamesById(researcherOptions)
@@ -1006,6 +1007,19 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
   const proposalLabels = new Map(budgetProposalOptions(state.proposals.map(proposal => ({ proposal }))).map(({ id, label }) => [id, label]))
   const pagu = researcher && researcherBudget(researcher, state.transactions)
   const items = proposal ? proposalBudgetItems(proposal) : []
+  // Before a researcher is chosen, list the RAB item names of their proposals; the chosen name is matched
+  // to the item of the researcher's proposal once a researcher is picked.
+  const rabNames = [...new Set(state.proposals.filter(p => researcherOptions.some(r => r.proposal_id === p.id))
+    .flatMap(p => proposalBudgetItems(p).map(item => String(item.name ?? '').trim())).filter(Boolean))]
+  const selectedRabName = items.find(item => String(item.id) === String(data.budget_item_id))?.name?.trim() ?? rabName
+  function chooseResearcher(researcherId) {
+    if (trx?.proposal_id != null) return setData({ ...data, researcher_id: researcherId })
+    const next = state.researchers.find(row => row.id === Number(researcherId))
+    const nextProposal = next && state.proposals.find(p => p.id === next.proposal_id)
+    const match = nextProposal && proposalBudgetItems(nextProposal).find(item => String(item.name ?? '').trim() === selectedRabName)
+    setRabName(selectedRabName)
+    setData({ ...data, researcher_id: researcherId, budget_item_id: match ? String(match.id) : '' })
+  }
   const balance = !debit && proposal && budgetSummary(proposal, state.transactions, trx?.id)
   const bku = trx && trx.transaction_date.slice(0, 7) === data.transaction_date.slice(0, 7) ? trx.bku_number : null
   const large = largeDebit(data, state.proposals)
@@ -1031,13 +1045,15 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
         <Field label="Jenis Transaksi"><select name="transaction_kind" value={data.transaction_kind} onChange={e => setData({ ...data, transaction_kind: e.target.value, ...(e.target.value === 'DEBET' && { researcher_id: '', budget_item_id: '' }) })}>{Object.entries(transactionKinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <Field label="Pengusul"><input name="proposed_by" value={data.proposed_by} onChange={update} required /></Field>
         {!debit && <Field label="Metode Pengadaan"><select name="procurement_method" value={data.procurement_method} onChange={update} required><option value="">Pilih metode pengadaan</option>{procurementMethods.map(method => <option key={method}>{method}</option>)}</select></Field>}
-        {!debit && <Field label="Untuk Periset" help={pagu && <>Pagu Periset: {rupiah(researcher.pagu)}<br />Sisa Pagu: {rupiah(pagu.remaining)}<br />Menunggu Verifikasi: {rupiah(pagu.pending)}</>}><select name="researcher_id" value={data.researcher_id ?? ''} required={!trx || isDebit(trx) || trx.researcher_id !== null} onChange={e => setData({ ...data, researcher_id: e.target.value, budget_item_id: trx?.proposal_id != null ? data.budget_item_id : '' })}>
+        {!debit && <Field label="Untuk Periset" help={pagu && <>Pagu Periset: {rupiah(researcher.pagu)}<br />Sisa Pagu: {rupiah(pagu.remaining)}<br />Menunggu Verifikasi: {rupiah(pagu.pending)}</>}><select name="researcher_id" value={data.researcher_id ?? ''} required={!trx || isDebit(trx) || trx.researcher_id !== null} onChange={e => chooseResearcher(e.target.value)}>
           <option value="">{trx?.researcher_id === null ? '—' : 'Pilih periset dan proposal'}</option>
           {researcherOptions.map(p => <option key={p.id} value={p.id}>{researcherNames.get(p.id)} · {proposalLabels.get(p.proposal_id)}</option>)}
         </select></Field>}
         {!debit && !researcherOptions.length && <p>Belum ada periset. <Link className="text-link" to="/periset">Buka Data Periset</Link></p>}
         <Field label="Tanggal Transaksi"><input name="transaction_date" type="date" value={data.transaction_date} onChange={update} required /></Field>
-        {!debit && <Field label="Pos Anggaran Proposal (RAB)" help={balance ? 'Sisa anggaran proposal setelah dikurangi pengajuan yang menunggu verifikasi: ' + rupiah(balance.remaining - balance.pending) : undefined}><select name="budget_item_id" value={data.budget_item_id ?? ''} onChange={update} required><option value="">Pilih Item Anggaran</option>{items.map(b => <option value={b.id} key={b.id}>{b.name} — Sisa {rupiah(available(b, state.transactions, trx?.id))}</option>)}</select></Field>}
+        {!debit && <Field label="Pos Anggaran Proposal (RAB)" help={balance ? 'Sisa anggaran proposal setelah dikurangi pengajuan yang menunggu verifikasi: ' + rupiah(balance.remaining - balance.pending) : !proposal && rabNames.length ? 'Sisa tiap pos tampil setelah periset dipilih.' : undefined}>{proposal
+          ? <select name="budget_item_id" value={data.budget_item_id ?? ''} onChange={e => { update(e); setRabName(items.find(item => String(item.id) === e.target.value)?.name?.trim() ?? '') }} required><option value="">Pilih Item Anggaran</option>{items.map(b => <option value={b.id} key={b.id}>{b.name} (Sisa: {rupiah(available(b, state.transactions, trx?.id))})</option>)}</select>
+          : <select name="budget_item_name" value={rabName} onChange={e => setRabName(e.target.value)} required><option value="">Pilih Item Anggaran</option>{rabNames.map(name => <option value={name} key={name}>{name}</option>)}</select>}</Field>}
         <Field label="Uraian Pengeluaran"><input name="description" value={data.description} onChange={update} placeholder="Contoh: Pembelian bahan kimia X untuk penelitian" required /></Field>
         <Field label="Nominal (Rp)" help={large && <span className="debit-warning" role="status">{largeDebitMessage(large)}</span>}><RupiahInput name="amount" min={1} value={data.amount} onValueChange={amount => setData(current => ({ ...current, amount }))} required /></Field>
         <Field label="Link Bukti SPJ (Opsional)" help="URL ke Google Drive atau penyimpanan cloud lainnya."><input type="url" name="spj_link" value={data.spj_link} onChange={update} placeholder="https://" /></Field>
