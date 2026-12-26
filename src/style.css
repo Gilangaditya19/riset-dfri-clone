@@ -318,6 +318,14 @@ td.empty{text-align:center;color:var(--muted);padding:26px}
 .recap-table .recap-text small{display:block;color:var(--muted)}
 .recap-table tfoot th,.recap-table tfoot td{font-weight:750;background:#dcfce7;color:#14532d;border-bottom:0}
 .recap-wide{min-width:1500px}
+.recap-table th[scope=rowgroup]{text-align:left;vertical-align:top;font-weight:600;white-space:normal;min-width:160px}
+.recap-table th[scope=rowgroup] small{display:block;font-weight:400;color:var(--muted)}
+.recap-table tr.recap-group-start>*{border-top:2px solid var(--border)}
+.recap-table .recap-muted{color:var(--muted);font-style:italic}
+.allocation-editor{display:grid;gap:10px;margin:0;padding:12px;border:1px solid var(--border);border-radius:10px}
+.allocation-editor legend{padding:0 6px;font-weight:650}
+.allocation-summary{display:grid;gap:1px;margin-top:2px;font-size:11px;color:var(--muted)}
+.allocation-summary.muted{font-style:italic}
 .recap-negative{color:#b91c1c}
 :root[data-theme=dark] .recap-table thead th{background:#3f3a12;color:#fef08a}
 :root[data-theme=dark] .recap-table tfoot th,:root[data-theme=dark] .recap-table tfoot td{background:#14361f;color:#bbf7d0}

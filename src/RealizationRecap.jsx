@@ -13,8 +13,8 @@ const number = value => value ? new Intl.NumberFormat('id-ID').format(value) : '
 const money = value => <span className={value < 0 ? 'recap-negative' : undefined}>{number(value)}</span>
 
 const SECTIONS = [
-  ['rekap-bulan', 'Per Bulan'], ['rekap-metode', 'Metode Pengadaan'], ['rekap-sumber', 'Sumber Dana'],
-  ['rekap-pusat', 'Pusat Riset'], ['rekap-periset', 'Periset'], ['rekap-proposal', 'Proposal'], ['rekap-kas', 'Saldo Kas'],
+  ['rekap-bulan', 'Per Bulan'], ['rekap-metode', 'Metode Pengadaan'], ['rekap-jenis', 'Jenis Belanja'], ['rekap-sumber', 'Sumber Dana'],
+  ['rekap-pusat', 'Pusat Riset'], ['rekap-periset', 'Periset'], ['rekap-periset-jenis', 'Periset × Jenis'], ['rekap-proposal', 'Proposal'], ['rekap-kas', 'Saldo Kas'],
 ]
 
 function Section({ id, title, description, children }) {
@@ -125,6 +125,14 @@ export default function RealizationRecap({ state }) {
       </table>
     </Section>
 
+    <Section id="rekap-jenis" title="Serapan per Jenis Belanja" description={centerId ? 'Pagu adalah jumlah alokasi periset di pusat ini per jenis belanja.' : 'Pagu adalah jumlah pos RAB proposal per jenis belanja.'}>
+      <table className="recap-table">
+        <thead><tr><th scope="col">Jenis Belanja</th><th scope="col">Pagu</th><th scope="col">Realisasi</th><th scope="col">Transaksi</th><th scope="col">Sisa</th><th scope="col">% Serapan</th><th scope="col">Menunggu Verifikasi</th></tr></thead>
+        <tbody>{recap.jenis.map(row => <tr key={row.name}><th scope="row">{row.name}</th><td>{money(row.ceiling)}</td><td>{money(row.realized)}</td><td>{row.count}</td><td>{money(row.remaining)}</td><td>{row.ceiling ? percent(row.realized, row.ceiling) : '—'}</td><td>{money(row.pending)}</td></tr>)}</tbody>
+        <tfoot><tr><th scope="row">Total</th><td>{money(recap.ceiling)}</td><td>{money(recap.realized)}</td><td>{recap.count}</td><td>{money(recap.remaining)}</td><td>{percent(recap.realized, recap.ceiling)}</td><td>{money(recap.pending)}</td></tr></tfoot>
+      </table>
+    </Section>
+
     <Section id="rekap-sumber" title="Realisasi per Sumber Dana">
       <table className="recap-table">
         <thead><tr><th scope="col">Sumber Dana</th><th scope="col">Pagu</th><th scope="col">Realisasi</th><th scope="col">Sisa</th><th scope="col">% Serapan</th><th scope="col">Menunggu Verifikasi</th></tr></thead>
@@ -149,6 +157,16 @@ export default function RealizationRecap({ state }) {
           <td>{money(researcher.ceiling)}</td><td>{money(researcher.realized)}</td><td>{researcher.count}</td><td>{money(researcher.remaining)}</td><td>{researcher.ceiling ? percent(researcher.realized, researcher.ceiling) : '—'}</td><td>{money(researcher.pending)}</td>
         </tr>) : <tr><td colSpan={9} className="recap-text">Belum ada periset pada TA {year}.</td></tr>}</tbody>
         <tfoot><tr><th scope="row" colSpan={3}>Total</th><td>{money(researcherTotals.ceiling)}</td><td>{money(researcherTotals.realized)}</td><td>{researcherTotals.count}</td><td>{money(researcherTotals.remaining)}</td><td>{percent(researcherTotals.realized, researcherTotals.ceiling)}</td><td>{money(researcherTotals.pending)}</td></tr></tfoot>
+      </table>
+    </Section>
+
+    <Section id="rekap-periset-jenis" title="Serapan Periset per Jenis Belanja" description="Alokasi pagu tiap periset per jenis belanja dibandingkan realisasinya. Periset yang pagunya belum dibagi tampil satu baris.">
+      <table className="recap-table">
+        <thead><tr><th scope="col">Periset</th><th scope="col">Jenis Belanja</th><th scope="col">Alokasi</th><th scope="col">Realisasi</th><th scope="col">Sisa</th><th scope="col">% Serapan</th><th scope="col">Menunggu</th></tr></thead>
+        <tbody>{recap.researcherJenis.length ? recap.researcherJenis.flatMap(researcher => researcher.lines.map((line, index) => <tr key={researcher.key + '-' + line.name} className={index === 0 ? 'recap-group-start' : undefined}>
+          {index === 0 && <th scope="rowgroup" rowSpan={researcher.lines.length}>{researcher.name}<small>{researcher.center}</small></th>}
+          <td className={'recap-text' + (researcher.divided ? '' : ' recap-muted')}>{line.name}</td><td>{money(line.ceiling)}</td><td>{money(line.realized)}</td><td>{money(line.remaining)}</td><td>{line.ceiling ? percent(line.realized, line.ceiling) : '—'}</td><td>{money(line.pending)}</td>
+        </tr>)) : <tr><td colSpan={7} className="recap-text">Belum ada periset pada TA {year}.</td></tr>}</tbody>
       </table>
     </Section>
 

@@ -93,3 +93,32 @@ test('recapYearOptions lists proposal years and the current year, newest first',
   assert.equal(recapPercent(50, 200), 0.25)
   assert.equal(recapPercent(50, 0), 0)
 })
+
+test('realisasi per jenis belanja and per periset × jenis follow the RAB and the allocations', () => {
+  const items = [{ id: 1, name: 'Belanja Bahan Riset', amount: '700' }, { id: 2, name: 'Jasa Profesi', amount: '300' }]
+  const rabState = {
+    centers,
+    proposals: [{ ...proposals[0], budget_items: items }],
+    researchers: [
+      { id: 1, name: 'Dony', proposal_id: 10, pusat_riset_id: 1, pagu: '600', budget_allocations: [{ budget_item_id: 1, amount: 400 }, { budget_item_id: 2, amount: 200 }] },
+      { id: 2, name: 'Ayu', proposal_id: 10, pusat_riset_id: 2, pagu: '300' },
+    ],
+    transactions: [
+      tx(1, 10, 1, 100, '2026-01-15', { budget_item_id: 1 }),
+      tx(2, 10, 1, 50, '2026-02-15', { budget_item_id: 2 }),
+      tx(3, 10, 2, 30, '2026-02-20', { budget_item_id: 1 }),
+      tx(4, 10, 1, 20, '2026-03-01', { budget_item_id: 2, status: 'PENDING' }),
+    ],
+  }
+  const recap = realizationRecap(rabState, { fiscalYear: 2026 })
+  assert.deepEqual(recap.jenis.map(row => [row.name, row.ceiling, row.realized, row.pending, row.remaining]), [
+    ['Belanja Bahan Riset', 700, 130, 0, 570], ['Belanja Jasa Lainnya', 0, 0, 0, 0], ['Jasa Profesi', 300, 50, 20, 250], ['Perjalanan Dinas Biasa/ Dalam Kota', 0, 0, 0, 0],
+  ])
+  assert.deepEqual(recap.researcherJenis.map(row => [row.name, row.divided, row.lines.map(line => [line.name, line.ceiling, line.realized, line.pending, line.remaining])]), [
+    ['Dony', true, [['Belanja Bahan Riset', 400, 100, 0, 300], ['Jasa Profesi', 200, 50, 20, 150]]],
+    ['Ayu', false, [['Belum dibagi per jenis belanja', 300, 30, 0, 270]]],
+  ])
+  assert.ok(crossCheck(recap).every(check => check.difference === 0))
+  const scoped = realizationRecap(rabState, { fiscalYear: 2026, centerId: '1' })
+  assert.deepEqual(scoped.jenis.filter(row => row.ceiling).map(row => [row.name, row.ceiling]), [['Belanja Bahan Riset', 400], ['Jasa Profesi', 200]])
+})
