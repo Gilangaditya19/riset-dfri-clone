@@ -94,13 +94,13 @@ test('recapYearOptions lists proposal years and the current year, newest first',
   assert.equal(recapPercent(50, 0), 0)
 })
 
-test('realisasi per jenis belanja and per periset × jenis follow the RAB and the allocations', () => {
-  const items = [{ id: 1, name: 'Belanja Bahan Riset', amount: '700' }, { id: 2, name: 'Jasa Profesi', amount: '300' }]
+test('realisasi per jenis belanja and per periset × jenis follow the pos RAB of each transaction', () => {
+  const items = [{ id: 1, name: 'Belanja Bahan Riset', amount: '700' }, { id: 2, name: ' jasa profesi ', amount: '300' }]
   const rabState = {
     centers,
     proposals: [{ ...proposals[0], budget_items: items }],
     researchers: [
-      { id: 1, name: 'Dony', proposal_id: 10, pusat_riset_id: 1, pagu: '600', budget_allocations: [{ budget_item_id: 1, amount: 400 }, { budget_item_id: 2, amount: 200 }] },
+      { id: 1, name: 'Dony', proposal_id: 10, pusat_riset_id: 1, pagu: '600' },
       { id: 2, name: 'Ayu', proposal_id: 10, pusat_riset_id: 2, pagu: '300' },
     ],
     transactions: [
@@ -111,14 +111,15 @@ test('realisasi per jenis belanja and per periset × jenis follow the RAB and th
     ],
   }
   const recap = realizationRecap(rabState, { fiscalYear: 2026 })
-  assert.deepEqual(recap.jenis.map(row => [row.name, row.ceiling, row.realized, row.pending, row.remaining]), [
-    ['Belanja Bahan Riset', 700, 130, 0, 570], ['Belanja Jasa Lainnya', 0, 0, 0, 0], ['Jasa Profesi', 300, 50, 20, 250], ['Perjalanan Dinas Biasa/ Dalam Kota', 0, 0, 0, 0],
+  assert.deepEqual(recap.jenis.map(row => [row.name, row.ceiling, row.realized, row.count, row.pending, row.remaining]), [
+    ['Belanja Bahan Riset', 700, 130, 2, 0, 570], ['Belanja Jasa Lainnya', 0, 0, 0, 0, 0], ['Jasa Profesi', 300, 50, 1, 20, 250], ['Perjalanan Dinas Biasa/ Dalam Kota', 0, 0, 0, 0, 0],
   ])
-  assert.deepEqual(recap.researcherJenis.map(row => [row.name, row.divided, row.lines.map(line => [line.name, line.ceiling, line.realized, line.pending, line.remaining])]), [
-    ['Dony', true, [['Belanja Bahan Riset', 400, 100, 0, 300], ['Jasa Profesi', 200, 50, 20, 150]]],
-    ['Ayu', false, [['Belum dibagi per jenis belanja', 300, 30, 0, 270]]],
+  assert.deepEqual(recap.researcherJenis.map(row => [row.name, row.ceiling, row.remaining, row.lines.filter(line => line.realized || line.pending).map(line => [line.name, line.realized, line.pending])]), [
+    ['Dony', 600, 450, [['Belanja Bahan Riset', 100, 0], ['Jasa Profesi', 50, 20]]],
+    ['Ayu', 300, 270, [['Belanja Bahan Riset', 30, 0]]],
   ])
+  assert.equal(recap.researcherJenis[0].lines.length, 4)
   assert.ok(crossCheck(recap).every(check => check.difference === 0))
   const scoped = realizationRecap(rabState, { fiscalYear: 2026, centerId: '1' })
-  assert.deepEqual(scoped.jenis.filter(row => row.ceiling).map(row => [row.name, row.ceiling]), [['Belanja Bahan Riset', 400], ['Jasa Profesi', 200]])
+  assert.deepEqual(scoped.jenis.map(row => [row.name, row.ceiling, row.realized]).slice(0, 3), [['Belanja Bahan Riset', null, 100], ['Belanja Jasa Lainnya', null, 0], ['Jasa Profesi', null, 50]])
 })
