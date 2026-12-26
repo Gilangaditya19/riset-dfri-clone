@@ -566,14 +566,11 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       const proposal = state.proposals.find(proposal => proposal.id === proposal_id)
       if (!proposal) throw new Error('Pilih proposal yang valid.')
       if (proposal.pusat_riset_ids?.length && !proposal.pusat_riset_ids.includes(pusat_riset_id)) throw new Error('Pilih pusat riset yang didanai proposal ini.')
-      const previousRow = id ? state.researchers.find(researcher => researcher.id === id) : null
       const pagu = Number(input.pagu)
       if (!String(input.pagu ?? '').trim() || !Number.isSafeInteger(pagu) || pagu < 0) throw new Error('Isi pagu anggaran yang valid.')
       const allowance = researcherAllowance(proposal, state.researchers, id)
       if (pagu > allowance) throw new Error('Pagu anggaran melebihi sisa pagu proposal: ' + rupiah(allowance) + '.')
-      // The pagu is not divided per jenis belanja; a division saved earlier is cleared so the database
-      // no longer limits that researcher per pos.
-      const row = { name, pusat_riset_id, proposal_id, pagu, ...(previousRow?.budget_allocations?.length && { budget_allocations: [] }), ...(input.nip !== undefined && { nip: normalizeNip(input.nip) }) }
+      const row = { name, pusat_riset_id, proposal_id, pagu, ...(input.nip !== undefined && { nip: normalizeNip(input.nip) }) }
       const table = client.from('researchers')
       if (id) {
         const previous = state.researchers.find(researcher => researcher.id === id)
