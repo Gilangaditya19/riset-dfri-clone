@@ -29,3 +29,16 @@ export function rabNameOptions(items, current) {
 }
 
 export const nextStandardRabName = items => STANDARD_RAB_ITEMS.find(name => !items.some(item => sameName(item.name, name))) ?? null
+
+// A standard jenis belanja, or null for any other name.
+export const standardJenis = name => {
+  const index = standardRabIndex(name)
+  return index < STANDARD_RAB_ITEMS.length ? STANDARD_RAB_ITEMS[index] : null
+}
+
+// The proposal pos a transaction of this jenis belanja is booked on: the pos with the same name, or the
+// only pos when the proposal's RAB is not itemized per jenis. Null means the user has to pick the pos.
+export function budgetItemForJenis(items, jenis) {
+  if (!jenis) return null
+  return items.find(item => sameName(item.name, jenis)) ?? (items.length === 1 ? items[0] : null)
+}

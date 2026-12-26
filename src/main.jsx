@@ -5,7 +5,7 @@ import { ArrowLeft, Bell, BookOpen, Building2, ChartNoAxesCombined, CheckCircle2
 import { FINANCE_ACTS_AS_OPERATOR, approvedTotal, available, budgetSummary, canAccessRoute, canManageResearchData, canManageTransactions, canReviewTransaction, canReviewTransactions, dateLabel, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
 import { minPasswordLength, proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
-import { defaultRabItems, nextStandardRabName, rabNameOptions, standardRabIndex } from './rab-items.mjs'
+import { STANDARD_RAB_ITEMS, budgetItemForJenis, defaultRabItems, nextStandardRabName, rabNameOptions, standardJenis, standardRabIndex } from './rab-items.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
@@ -464,7 +464,7 @@ function TransactionNumbers({ trx }) {
   return <><small>No Transaksi: <code>{trx.transaction_number ?? '—'}</code></small><small>No BKU: <code>{trx.bku_number ?? '—'}</code></small><small>Untuk Periset: {trx.researcherName ?? '—'}</small></>
 }
 function TransactionMetadata({ trx }) {
-  return <div><TransactionNumbers trx={trx} /><small>Jenis: {transactionKinds[trx.transaction_kind] ?? 'Kredit'}</small><small>Metode Pengadaan: {trx.procurement_method ?? '—'}</small><small>Pengusul: {trx.proposed_by ?? '—'}</small></div>
+  return <div><TransactionNumbers trx={trx} /><small>Jenis: {transactionKinds[trx.transaction_kind] ?? 'Kredit'}</small><small>Metode Pengadaan: {trx.procurement_method ?? '—'}</small>{!isDebit(trx) && <small>Jenis Belanja: {trx.jenis_belanja ?? '—'}</small>}<small>Pengusul: {trx.proposed_by ?? '—'}</small></div>
 }
 function TransactionRows({ rows, proposal, manage, readOnly }) {
   return <Table headers={['Tanggal', 'No. Dokumen', 'Keterangan', 'Jumlah', 'Status', ...(manage ? ['Aksi'] : [])]}>
@@ -996,7 +996,8 @@ function TransactionDetail({ proposal, trx, state }) {
   </>
 }
 function TransactionForm({ proposal: initialProposal, trx, state, write, saving }) {
-  const [data, setData] = useState(() => ({ researcher_id: '', transaction_date: new Date().toLocaleDateString('en-CA'), budget_item_id: '', description: '', amount: '', recipient_name: '', spj_link: '', transaction_number: '', transaction_kind: 'KREDIT', proposed_by: '', ...trx, procurement_method: trx?.procurement_method ?? '' }))
+  const [data, setData] = useState(() => ({ researcher_id: '', transaction_date: new Date().toLocaleDateString('en-CA'), budget_item_id: '', description: '', amount: '', recipient_name: '', spj_link: '', transaction_number: '', transaction_kind: 'KREDIT', proposed_by: '', ...trx, procurement_method: trx?.procurement_method ?? '',
+    jenis_belanja: trx?.jenis_belanja ?? standardJenis(proposalBudgetItems(state.proposals.find(p => p.id === trx?.proposal_id) ?? { budget_items: [] }).find(item => item.id === trx?.budget_item_id)?.name) ?? '' }))
   const [error, setError] = useState('')
   const confirmAction = useActionConfirmation()
   const researcherOptions = trx?.proposal_id != null ? state.researchers.filter(p => p.proposal_id === trx.proposal_id) : state.researchers
@@ -1008,6 +1009,12 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
   const pagu = researcher && researcherBudget(researcher, state.transactions)
   const items = proposal ? proposalBudgetItems(proposal) : []
   const sortedItems = items.slice().sort((a, b) => standardRabIndex(a.name) - standardRabIndex(b.name))
+  // The jenis belanja is always one of the four; the proposal pos it is booked on follows from it (the pos
+  // with that name, or the proposal's only pos). The money always comes from the researcher's pagu.
+  const autoItem = proposal ? budgetItemForJenis(items, data.jenis_belanja) : null
+  const effective = debit ? data : { ...data, budget_item_id: autoItem ? String(autoItem.id) : data.budget_item_id }
+  const namedItem = name => items.find(item => standardJenis(item.name) === name)
+  const bookedItem = autoItem ?? items.find(item => String(item.id) === String(data.budget_item_id))
   const bku = trx && trx.transaction_date.slice(0, 7) === data.transaction_date.slice(0, 7) ? trx.bku_number : null
   const large = largeDebit(data, state.proposals)
   const back = trx || initialProposal ? transactionLink(initialProposal) : '/dashboard'
@@ -1018,7 +1025,7 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
     setError('')
     if (large && !await confirmAction({ title: 'Nominal Debet sangat besar', detail: largeDebitMessage(large), label: 'Nominal Sudah Benar' })) return
     try {
-      await write(api => api.saveTransaction(state, data, trx?.id, status))
+      await write(api => api.saveTransaction(state, effective, trx?.id, status))
       toast.success(status === 'PENDING' ? 'Transaksi diajukan.' : 'Draf transaksi disimpan.')
       go(transactionLink(proposal))
     } catch (err) { setError(err.message); toast.error(err.message) }
@@ -1038,8 +1045,13 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
         </select></Field>}
         {!debit && !researcherOptions.length && <p>Belum ada periset. <Link className="text-link" to="/periset">Buka Data Periset</Link></p>}
         <Field label="Tanggal Transaksi"><input name="transaction_date" type="date" value={data.transaction_date} onChange={update} required /></Field>
-        {!debit && <Field label="Pos Anggaran Proposal (RAB)" help={proposal ? 'Pos menandai jenis belanja; dananya tetap diambil dari pagu periset' + (pagu ? ' (sisa ' + rupiah(pagu.remaining - pagu.pending) + ' setelah dikurangi pengajuan yang menunggu verifikasi)' : '') + '. Sisa di tiap pos adalah sisa pos RAB proposal.' : 'Pilih periset terlebih dahulu.'}><select name="budget_item_id" value={data.budget_item_id ?? ''} onChange={update} required disabled={!proposal}>
-          <option value="">{proposal ? 'Pilih Item Anggaran' : 'Pilih periset terlebih dahulu'}</option>
+        {!debit && <Field label="Pos Anggaran (Jenis Belanja)" help={<>Dana tetap diambil dari pagu periset{pagu ? <> (sisa {rupiah(pagu.remaining - pagu.pending)} setelah dikurangi pengajuan yang menunggu verifikasi)</> : researcher ? null : <>; pilih periset untuk melihat sisanya</>}.{bookedItem && <><br />Dicatat pada pos RAB proposal "{bookedItem.name}" (sisa pos {rupiah(available(bookedItem, state.transactions, trx?.id))}).</>}</>}>
+          <select name="jenis_belanja" value={data.jenis_belanja ?? ''} onChange={update} required>
+            <option value="">Pilih Item Anggaran</option>
+            {STANDARD_RAB_ITEMS.map(name => <option key={name} value={name}>{name}{namedItem(name) ? ' (Sisa: ' + rupiah(available(namedItem(name), state.transactions, trx?.id)) + ')' : ''}</option>)}
+          </select></Field>}
+        {!debit && proposal && data.jenis_belanja && !autoItem && <Field label="Pos RAB Proposal" help="RAB proposal ini tidak punya pos dengan nama jenis belanja tersebut. Pilih pos RAB yang dipakai."><select name="budget_item_id" value={data.budget_item_id ?? ''} onChange={update} required>
+          <option value="">Pilih pos RAB</option>
           {sortedItems.map(b => <option value={b.id} key={b.id}>{b.name} (Sisa: {rupiah(available(b, state.transactions, trx?.id))})</option>)}
         </select></Field>}
         <Field label="Uraian Pengeluaran"><input name="description" value={data.description} onChange={update} placeholder="Contoh: Pembelian bahan kimia X untuk penelitian" required /></Field>
