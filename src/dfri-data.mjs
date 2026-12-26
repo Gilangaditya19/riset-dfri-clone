@@ -6,7 +6,6 @@ import { normalizeSppdInput } from './sppd.mjs'
 import { SPPD_DOCUMENT_TYPES, normalizeRealizationInput } from './sppd-rekap.mjs'
 import { researcherDeleteBlockers, researcherDeleteMessage } from './researcher-delete.mjs'
 import { compressImage } from './image-compress.mjs'
-import { allocationTotal, validateAllocations } from './rab-allocation.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
 export const minPasswordLength = 6
@@ -568,15 +567,13 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       if (!proposal) throw new Error('Pilih proposal yang valid.')
       if (proposal.pusat_riset_ids?.length && !proposal.pusat_riset_ids.includes(pusat_riset_id)) throw new Error('Pilih pusat riset yang didanai proposal ini.')
       const previousRow = id ? state.researchers.find(researcher => researcher.id === id) : null
-      // With allocations (the Data Periset form) the pagu is their sum; without them only the pagu changes.
-      const divided = input.allocations !== undefined
-      const budget_allocations = divided ? validateAllocations({ values: input.allocations, items: proposal.budget_items ?? [], researchers: state.researchers, transactions: state.transactions,
-        researcher: previousRow?.proposal_id === proposal_id ? previousRow : null }) : undefined
-      const pagu = divided ? allocationTotal(budget_allocations) : Number(input.pagu)
-      if (!divided && (!String(input.pagu ?? '').trim() || !Number.isSafeInteger(pagu) || pagu < 0)) throw new Error('Isi pagu anggaran yang valid.')
+      const pagu = Number(input.pagu)
+      if (!String(input.pagu ?? '').trim() || !Number.isSafeInteger(pagu) || pagu < 0) throw new Error('Isi pagu anggaran yang valid.')
       const allowance = researcherAllowance(proposal, state.researchers, id)
       if (pagu > allowance) throw new Error('Pagu anggaran melebihi sisa pagu proposal: ' + rupiah(allowance) + '.')
-      const row = { name, pusat_riset_id, proposal_id, pagu, ...(divided && { budget_allocations }), ...(input.nip !== undefined && { nip: normalizeNip(input.nip) }) }
+      // The pagu is not divided per jenis belanja; a division saved earlier is cleared so the database
+      // no longer limits that researcher per pos.
+      const row = { name, pusat_riset_id, proposal_id, pagu, ...(previousRow?.budget_allocations?.length && { budget_allocations: [] }), ...(input.nip !== undefined && { nip: normalizeNip(input.nip) }) }
       const table = client.from('researchers')
       if (id) {
         const previous = state.researchers.find(researcher => researcher.id === id)

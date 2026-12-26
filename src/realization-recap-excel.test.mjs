@@ -23,7 +23,7 @@ test('builds one worksheet with every recap table and its totals', async () => {
   const sheet = loaded.getWorksheet('Rekap Realisasi')
   const column = index => sheet.getColumn(index).values.filter(value => value !== undefined && value !== null)
   const labels = column(1)
-  for (const heading of ['REKAP REALISASI TA 2026', 'REALISASI PER BULAN', 'REALISASI PER METODE PENGADAAN', 'REALISASI PER SUMBER DANA', 'REALISASI PER PUSAT RISET', 'REALISASI PER PERISET', 'SERAPAN PER JENIS BELANJA', 'SERAPAN PERISET PER JENIS BELANJA', 'Belanja Bahan Riset', 'REALISASI PER PROPOSAL / KEGIATAN', 'SALDO KAS (SELURUH ORGANISASI)', 'Maret', 'E-Commerce', 'PR Roket', 'Dony', 'CFC.1.2', 'Saldo awal']) {
+  for (const heading of ['REKAP REALISASI TA 2026', 'REALISASI PER BULAN', 'REALISASI PER METODE PENGADAAN', 'REALISASI PER SUMBER DANA', 'REALISASI PER PUSAT RISET', 'REALISASI PER PERISET', 'SERAPAN PER JENIS BELANJA', 'REALISASI PERISET PER JENIS BELANJA', 'Belanja Bahan Riset', 'REALISASI PER PROPOSAL / KEGIATAN', 'SALDO KAS (SELURUH ORGANISASI)', 'Maret', 'E-Commerce', 'PR Roket', 'Dony', 'CFC.1.2', 'Saldo awal']) {
     assert.ok(labels.includes(heading), heading)
   }
   const rows = []
