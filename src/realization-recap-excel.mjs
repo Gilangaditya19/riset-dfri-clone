@@ -79,6 +79,11 @@ export function buildRecapWorkbook(ExcelJS, recap, flow, { title, filters = [] }
     ['text', 'money', 'count', 'percent'],
     ['Total', recap.realized, recap.count, share(recap.realized)])
 
+  table('SERAPAN PER JENIS BELANJA', ['Jenis Belanja', 'Pagu', 'Realisasi', 'Jumlah Transaksi', 'Sisa', '% Serapan', 'Menunggu Verifikasi'],
+    recap.jenis.map(row => [row.name, row.ceiling, row.realized, row.count, row.remaining, row.ceiling ? absorption(row.realized, row.ceiling) : null, row.pending]),
+    ['text', 'money', 'money', 'count', 'money', 'percent', 'money'],
+    ['Total', recap.ceiling, recap.realized, recap.count, recap.remaining, absorption(recap.realized, recap.ceiling), recap.pending])
+
   table('REALISASI PER SUMBER DANA', ['Sumber Dana', 'Pagu', 'Realisasi', 'Sisa', '% Serapan', 'Menunggu Verifikasi'],
     recap.sources.map(source => [FUNDING_LABELS[source.key] ?? source.key, source.ceiling, source.realized, source.remaining, absorption(source.realized, source.ceiling), source.pending]),
     ['text', 'money', 'money', 'money', 'percent', 'money'],
@@ -96,6 +101,10 @@ export function buildRecapWorkbook(ExcelJS, recap, flow, { title, filters = [] }
     recap.researchers.map(researcher => [researcher.name, researcher.center, researcher.proposal, researcher.ceiling, researcher.realized, researcher.count, researcher.remaining, researcher.ceiling ? absorption(researcher.realized, researcher.ceiling) : null, researcher.pending]),
     ['text', 'text', 'text', 'money', 'money', 'count', 'money', 'percent', 'money'],
     ['Total', null, null, researcherTotal('ceiling'), researcherTotal('realized'), researcherTotal('count'), researcherTotal('remaining'), absorption(researcherTotal('realized'), researcherTotal('ceiling')), researcherTotal('pending')])
+
+  table('SERAPAN PERISET PER JENIS BELANJA', ['Periset', 'Pusat Riset', 'Jenis Belanja', 'Alokasi', 'Realisasi', 'Sisa', '% Serapan', 'Menunggu Verifikasi'],
+    recap.researcherJenis.flatMap(researcher => researcher.lines.map((line, index) => [index ? '' : researcher.name, index ? '' : researcher.center, line.name, line.ceiling, line.realized, line.remaining, line.ceiling ? absorption(line.realized, line.ceiling) : null, line.pending])),
+    ['text', 'text', 'text', 'money', 'money', 'money', 'percent', 'money'])
 
   table('REALISASI PER PROPOSAL / KEGIATAN', ['Kode', 'Judul', 'Periset', 'Sumber', 'Pagu', 'Realisasi', 'Sisa', '% Serapan'],
     recap.proposals.map(proposal => [proposal.code || '—', proposal.title, proposal.researcher, proposal.source, proposal.ceiling, proposal.realized, proposal.remaining, absorption(proposal.realized, proposal.ceiling)]),

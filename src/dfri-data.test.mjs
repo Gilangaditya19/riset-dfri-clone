@@ -545,6 +545,17 @@ test('requires an existing proposal and research center when creating or editing
   assert.deepEqual(writer.calls.at(-1).update, { name: 'Periset', pusat_riset_id: 5, proposal_id: 3, pagu: 0 })
 })
 
+test('saves a researcher pagu divided over the pos RAB of the proposal', async () => {
+  const state = await createDfriData(fakeClient({ profiles, periset, transactions: [] }).client).load(operator)
+  const writer = fakeClient({ researchers: { id: 2 } })
+  const api = createDfriData(writer.client)
+  const values = { name: 'Periset', pusat_riset_id: '5', proposal_id: '3' }
+  await assert.rejects(api.saveResearcher(state, { ...values, allocations: { 1: '' } }), /minimal satu pos RAB/)
+  await assert.rejects(api.saveResearcher(state, { ...values, allocations: { 1: '500001' } }), /melebihi sisa pos/)
+  await api.saveResearcher(state, { ...values, allocations: { 1: '120000' } })
+  assert.deepEqual(writer.calls.at(-1).insert, { name: 'Periset', pusat_riset_id: 5, proposal_id: 3, pagu: 120000, budget_allocations: [{ budget_item_id: 1, amount: 120000 }] })
+})
+
 test('researcher allocations cannot exceed the proposal after accounting for other researchers', async () => {
   const state = await createDfriData(fakeClient({ profiles, periset, transactions: [] }).client).load(operator)
   const writer = fakeClient({ researchers: { id: 2 } })

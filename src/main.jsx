@@ -5,6 +5,7 @@ import { ArrowLeft, Bell, BookOpen, Building2, ChartNoAxesCombined, CheckCircle2
 import { FINANCE_ACTS_AS_OPERATOR, approvedTotal, available, budgetSummary, canAccessRoute, canManageResearchData, canManageTransactions, canReviewTransaction, canReviewTransactions, dateLabel, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
 import { minPasswordLength, proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
+import { allocationOf, defaultRabItems, hasAllocations, itemAllocationAllowance, nextStandardRabName, rabNameOptions, researcherItemCommitted, researcherItemRemaining, standardRabIndex } from './rab-allocation.mjs'
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
@@ -639,15 +640,18 @@ function Researchers({ state, write, saving }) {
   const [error, setError] = useState('')
   const selected = state.researchers.find(p => p.id === editing)
   const [proposalId, setProposalId] = useState('')
-  const [pagu, setPagu] = useState('')
+  const [allocations, setAllocations] = useState({})
   const [filterCenterId, setFilterCenterId] = useState('')
   const [filterResearcherId, setFilterResearcherId] = useState('')
   const proposal = state.proposals.find(p => p.id === Number(proposalId))
   const allowance = proposal && researcherAllowance(proposal, state.researchers, editing)
+  const proposalItems = proposal ? proposalBudgetItems(proposal).slice().sort((a, b) => standardRabIndex(a.name) - standardRabIndex(b.name)) : []
+  const pagu = proposalItems.reduce((sum, item) => sum + (Number(allocations[item.id]) || 0), 0)
+  const undivided = selected && !hasAllocations(selected) && Number(selected.proposal_id) === Number(proposalId)
   function edit(researcher) {
     setEditing(researcher?.id ?? null)
     setProposalId(researcher?.proposal_id ?? '')
-    setPagu(researcher?.pagu ?? '')
+    setAllocations(Object.fromEntries((researcher?.budget_allocations ?? []).map(row => [row.budget_item_id, String(row.amount)])))
     setError('')
   }
   const centers = new Map(state.centers.map(center => [center.id, center.name]))
@@ -678,7 +682,7 @@ function Researchers({ state, write, saving }) {
         <form key={selected?.id ?? 'new'} onSubmit={async event => {
           event.preventDefault()
           const form = event.currentTarget
-          const input = Object.fromEntries(new FormData(form))
+          const input = { ...Object.fromEntries(new FormData(form)), allocations }
           if (await change(api => api.saveResearcher(state, input, editing), 'Data periset disimpan.', true)) {
             form.reset()
             edit(null)
@@ -686,7 +690,7 @@ function Researchers({ state, write, saving }) {
         }}>
           <Field label="Nama Periset" help="Tulis beserta gelar agar sesuai di blok tanda tangan RPD."><input name="name" defaultValue={selected?.name} required /></Field>
           <Field label="NIP" help="Ditampilkan di bawah nama Pengusul pada dokumen RPD."><input name="nip" inputMode="numeric" pattern="[0-9 ]{8,40}" maxLength={40} defaultValue={selected?.nip ?? ''} /></Field>
-          <Field label="Proposal"><select name="proposal_id" value={proposalId} onChange={event => setProposalId(event.target.value)} required>
+          <Field label="Proposal"><select name="proposal_id" value={proposalId} onChange={event => { setProposalId(event.target.value); setAllocations({}) }} required>
             <option value="">Pilih Proposal</option>
             {proposalOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </select></Field>
@@ -694,7 +698,18 @@ function Researchers({ state, write, saving }) {
             <option value="">Pilih Pusat Riset</option>
             {state.centers.filter(center => !proposal?.pusat_riset_ids?.length || proposal.pusat_riset_ids.includes(center.id)).map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
           </select></Field>
-          <Field label="Pagu Anggaran (Rp)" help={proposal && <>Sisa pagu proposal: {rupiah(allowance)}<br />Sisa setelah alokasi ini: {rupiah(allowance - Number(pagu))}</>}><RupiahInput name="pagu" min={0} value={pagu} onValueChange={setPagu} required /></Field>
+          {proposal && <fieldset className="allocation-editor">
+            <legend>Pembagian Pagu per Jenis Belanja</legend>
+            {undivided && <p className="purchase-warning" role="status">Pagu lama {rupiah(selected.pagu)} belum dibagi per jenis belanja. Isi alokasi tiap pos di bawah; pagu periset menjadi jumlahnya.</p>}
+            {proposalItems.map(item => {
+              const free = itemAllocationAllowance(item, state.researchers, editing)
+              const used = selected ? researcherItemCommitted(selected, item.id, state.transactions) : 0
+              return <Field key={item.id} label={item.name} help={<>Sisa pos di proposal: {rupiah(free)}{used > 0 && <> · Sudah dipakai periset ini: {rupiah(used)}</>}</>}>
+                <RupiahInput min={0} value={allocations[item.id] ?? ''} aria-label={'Alokasi ' + item.name} onValueChange={value => setAllocations(current => ({ ...current, [item.id]: value }))} />
+              </Field>
+            })}
+          </fieldset>}
+          <Field label="Pagu Anggaran (Rp)" help={proposal ? <>Dihitung otomatis dari pembagian per jenis belanja.<br />Sisa pagu proposal: {rupiah(allowance)} · Sisa setelah alokasi ini: {rupiah(allowance - pagu)}</> : 'Pilih proposal untuk membagi pagu per jenis belanja.'}><RupiahInput name="pagu" value={pagu} readOnly /></Field>
           <div className="form-actions">{selected && <button type="button" className="button" onClick={() => edit(null)}>Batal</button>}<button className="button primary" disabled={saving}><Save size={16} /> Simpan Periset</button></div>
         </form>
       </section>
@@ -715,13 +730,18 @@ function Researchers({ state, write, saving }) {
           Menampilkan <strong>{listedResearchers.length}</strong> dari {state.researchers.length} periset · Total pagu <strong>{rupiah(listedTotals.pagu)}</strong> · Sisa pagu <strong>{rupiah(listedTotals.remaining)}</strong>
         </p>}
         <Table headers={['Nama Periset', 'Proposal', 'Pusat Riset', 'Pagu Anggaran', 'Sisa Pagu', 'Aksi']}>
-          {listedResearchers.length ? listedResearchers.map(p => <tr key={p.id}><td><strong>{researcherNames.get(p.id)}</strong></td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.pagu)}</td><td>{rupiah(researcherBudget(p, state.transactions).remaining)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => edit(p)}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
+          {listedResearchers.length ? listedResearchers.map(p => <tr key={p.id}><td><strong>{researcherNames.get(p.id)}</strong></td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.pagu)}<AllocationSummary researcher={p} proposal={state.proposals.find(proposal => proposal.id === p.proposal_id)} /></td><td>{rupiah(researcherBudget(p, state.transactions).remaining)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => edit(p)}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
             if (await confirmAction({ title: 'Hapus data periset ini?', detail: p.name, label: 'Hapus', destructive: true }) && await change(api => api.deleteResearcher(state, p.id), 'Data periset dihapus.') && editing === p.id) edit(null)
           }}>Hapus</button></div></td></tr>) : <tr><td colSpan="6" className="empty">{state.researchers.length ? 'Tidak ada periset yang cocok dengan filter.' : 'Belum ada data periset.'}</td></tr>}
         </Table>
       </section>
     </div>
   </>
+}
+function AllocationSummary({ researcher, proposal }) {
+  if (!hasAllocations(researcher)) return <small className="allocation-summary muted">Belum dibagi per jenis belanja</small>
+  const items = proposal ? proposalBudgetItems(proposal).slice().sort((a, b) => standardRabIndex(a.name) - standardRabIndex(b.name)) : []
+  return <small className="allocation-summary">{items.filter(item => allocationOf(researcher, item.id) > 0).map(item => <span key={item.id}>{item.name}: {rupiah(allocationOf(researcher, item.id))}</span>)}</small>
 }
 function CenterBudgetPicker({ centers, selected, researcherId, onCenter, onResearcher, budgetSource }) {
   return <section className="card research-budget center-budget" aria-labelledby="center-budget-heading">
@@ -801,7 +821,7 @@ function Dashboard({ state }) {
 function ProposalEditor({ proposal, centers, researchers, fiscalYears, defaultFiscalYear, transactions, onSave, onCancel, saving }) {
   const [budgetItems, setBudgetItems] = useState(() => proposal
     ? proposalBudgetItems(proposal).map(({ id, name, amount }) => ({ id, name, amount }))
-    : [{ id: 1, name: '', amount: '' }])
+    : defaultRabItems())
   const [centerIds, setCenterIds] = useState(() => proposal?.pusat_riset_ids?.length ? proposal.pusat_riset_ids : proposal?.centerIds ?? [])
   const centerNames = new Map(centers.map(center => [center.id, center.name]))
   const strayResearchers = proposal ? researchers.filter(researcher => researcher.proposal_id === proposal.id && !centerIds.includes(researcher.pusat_riset_id)) : []
@@ -813,7 +833,7 @@ function ProposalEditor({ proposal, centers, researchers, fiscalYears, defaultFi
     setBudgetItems(items => items.map(item => item.id === id ? { ...item, [field]: value } : item))
   }
   function addBudgetItem() {
-    setBudgetItems(items => [...items, { id: Math.max(0, ...items.map(item => item.id)) + 1, name: '', amount: '' }])
+    setBudgetItems(items => [...items, { id: Math.max(0, ...items.map(item => item.id)) + 1, name: nextStandardRabName(items) ?? '', amount: '' }])
   }
   function removeBudgetItem(id) {
     setBudgetItems(items => items.length > 1 ? items.filter(item => item.id !== id) : items)
@@ -844,11 +864,11 @@ function ProposalEditor({ proposal, centers, researchers, fiscalYears, defaultFi
         {strayResearchers.length > 0 && <p className="purchase-warning" role="status">Periset berikut masih terdaftar di pusat riset yang tidak dipilih: {strayResearchers.map(researcher => researcher.name + ' (' + (centerNames.get(researcher.pusat_riset_id) ?? 'tanpa pusat') + ')').join(', ')}. Ubah pusatnya di Data Periset agar pembagian anggaran per pusat sesuai.</p>}
       </fieldset>
       <section className="rab-editor" aria-label="Rincian RAB">
-        <div className="card-title"><div><h3>Rincian Pos RAB</h3><p>Jumlah pagu seluruh pos harus sama dengan total RAB.</p></div><button type="button" className="button" onClick={addBudgetItem}><Plus size={15} /> Tambah Pos</button></div>
+        <div className="card-title"><div><h3>Rincian Pos RAB</h3><p>Jenis belanja baku: Belanja Bahan Riset, Belanja Jasa Lainnya, Jasa Profesi, dan Perjalanan Dinas. Jumlah pagu seluruh pos menjadi total RAB, lalu dibagi lagi ke periset di Data Periset.</p></div><button type="button" className="button" onClick={addBudgetItem} disabled={!nextStandardRabName(budgetItems)} title={nextStandardRabName(budgetItems) ? undefined : 'Keempat jenis belanja sudah ada.'}><Plus size={15} /> Tambah Pos</button></div>
         {budgetItems.map(item => {
           const used = proposal && transactions.some(transaction => transaction.proposal_id === proposal.id && transaction.budget_item_id === item.id)
           return <div className="rab-item-fields" key={item.id}>
-            <Field label="Nama Pos Anggaran"><input value={item.name} maxLength={120} required onChange={event => updateBudgetItem(item.id, 'name', event.target.value)} /></Field>
+            <Field label="Jenis Belanja"><select value={item.name} required onChange={event => updateBudgetItem(item.id, 'name', event.target.value)}><option value="">Pilih jenis belanja</option>{rabNameOptions(budgetItems, item.name).map(name => <option key={name} value={name}>{name}</option>)}</select></Field>
             <Field label="Pagu Pos (Rp)"><RupiahInput min={0} value={item.amount} required onValueChange={value => updateBudgetItem(item.id, 'amount', value)} /></Field>
             <button type="button" className="button danger-text" aria-label={'Hapus pos ' + (item.name || 'RAB')} title={used ? 'Pos ini sudah memiliki transaksi dan tidak dapat dihapus.' : undefined} disabled={used || budgetItems.length === 1} onClick={() => removeBudgetItem(item.id)}>Hapus</button>
           </div>
@@ -997,7 +1017,6 @@ function TransactionDetail({ proposal, trx, state }) {
 function TransactionForm({ proposal: initialProposal, trx, state, write, saving }) {
   const [data, setData] = useState(() => ({ researcher_id: '', transaction_date: new Date().toLocaleDateString('en-CA'), budget_item_id: '', description: '', amount: '', recipient_name: '', spj_link: '', transaction_number: '', transaction_kind: 'KREDIT', proposed_by: '', ...trx, procurement_method: trx?.procurement_method ?? '' }))
   const [error, setError] = useState('')
-  const [rabName, setRabName] = useState('')
   const confirmAction = useActionConfirmation()
   const researcherOptions = trx?.proposal_id != null ? state.researchers.filter(p => p.proposal_id === trx.proposal_id) : state.researchers
   const researcherNames = researcherNamesById(researcherOptions)
@@ -1007,19 +1026,15 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
   const proposalLabels = new Map(budgetProposalOptions(state.proposals.map(proposal => ({ proposal }))).map(({ id, label }) => [id, label]))
   const pagu = researcher && researcherBudget(researcher, state.transactions)
   const items = proposal ? proposalBudgetItems(proposal) : []
-  // Before a researcher is chosen, list the RAB item names of their proposals; the chosen name is matched
-  // to the item of the researcher's proposal once a researcher is picked.
-  const rabNames = [...new Set(state.proposals.filter(p => researcherOptions.some(r => r.proposal_id === p.id))
-    .flatMap(p => proposalBudgetItems(p).map(item => String(item.name ?? '').trim())).filter(Boolean))]
-  const selectedRabName = items.find(item => String(item.id) === String(data.budget_item_id))?.name?.trim() ?? rabName
-  function chooseResearcher(researcherId) {
-    if (trx?.proposal_id != null) return setData({ ...data, researcher_id: researcherId })
-    const next = state.researchers.find(row => row.id === Number(researcherId))
-    const nextProposal = next && state.proposals.find(p => p.id === next.proposal_id)
-    const match = nextProposal && proposalBudgetItems(nextProposal).find(item => String(item.name ?? '').trim() === selectedRabName)
-    setRabName(selectedRabName)
-    setData({ ...data, researcher_id: researcherId, budget_item_id: match ? String(match.id) : '' })
+  // Once the researcher's pagu is divided per jenis belanja, each pos shows the researcher's own remaining
+  // allocation (never more than what the proposal pos still has).
+  const divided = hasAllocations(researcher)
+  const itemRemaining = item => {
+    const proposalRemaining = available(item, state.transactions, trx?.id)
+    const own = researcher && researcherItemRemaining(researcher, item.id, state.transactions, trx?.id)
+    return own === null || own === undefined ? proposalRemaining : Math.min(own, proposalRemaining)
   }
+  const sortedItems = items.slice().sort((a, b) => standardRabIndex(a.name) - standardRabIndex(b.name))
   const balance = !debit && proposal && budgetSummary(proposal, state.transactions, trx?.id)
   const bku = trx && trx.transaction_date.slice(0, 7) === data.transaction_date.slice(0, 7) ? trx.bku_number : null
   const large = largeDebit(data, state.proposals)
@@ -1045,15 +1060,19 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
         <Field label="Jenis Transaksi"><select name="transaction_kind" value={data.transaction_kind} onChange={e => setData({ ...data, transaction_kind: e.target.value, ...(e.target.value === 'DEBET' && { researcher_id: '', budget_item_id: '' }) })}>{Object.entries(transactionKinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <Field label="Pengusul"><input name="proposed_by" value={data.proposed_by} onChange={update} required /></Field>
         {!debit && <Field label="Metode Pengadaan"><select name="procurement_method" value={data.procurement_method} onChange={update} required><option value="">Pilih metode pengadaan</option>{procurementMethods.map(method => <option key={method}>{method}</option>)}</select></Field>}
-        {!debit && <Field label="Untuk Periset" help={pagu && <>Pagu Periset: {rupiah(researcher.pagu)}<br />Sisa Pagu: {rupiah(pagu.remaining)}<br />Menunggu Verifikasi: {rupiah(pagu.pending)}</>}><select name="researcher_id" value={data.researcher_id ?? ''} required={!trx || isDebit(trx) || trx.researcher_id !== null} onChange={e => chooseResearcher(e.target.value)}>
+        {!debit && <Field label="Untuk Periset" help={pagu && <>Pagu Periset: {rupiah(researcher.pagu)}<br />Sisa Pagu: {rupiah(pagu.remaining)}<br />Menunggu Verifikasi: {rupiah(pagu.pending)}</>}><select name="researcher_id" value={data.researcher_id ?? ''} required={!trx || isDebit(trx) || trx.researcher_id !== null} onChange={e => setData({ ...data, researcher_id: e.target.value, budget_item_id: trx?.proposal_id != null ? data.budget_item_id : '' })}>
           <option value="">{trx?.researcher_id === null ? '—' : 'Pilih periset dan proposal'}</option>
           {researcherOptions.map(p => <option key={p.id} value={p.id}>{researcherNames.get(p.id)} · {proposalLabels.get(p.proposal_id)}</option>)}
         </select></Field>}
         {!debit && !researcherOptions.length && <p>Belum ada periset. <Link className="text-link" to="/periset">Buka Data Periset</Link></p>}
         <Field label="Tanggal Transaksi"><input name="transaction_date" type="date" value={data.transaction_date} onChange={update} required /></Field>
-        {!debit && <Field label="Pos Anggaran Proposal (RAB)" help={balance ? 'Sisa anggaran proposal setelah dikurangi pengajuan yang menunggu verifikasi: ' + rupiah(balance.remaining - balance.pending) : !proposal && rabNames.length ? 'Sisa tiap pos tampil setelah periset dipilih.' : undefined}>{proposal
-          ? <select name="budget_item_id" value={data.budget_item_id ?? ''} onChange={e => { update(e); setRabName(items.find(item => String(item.id) === e.target.value)?.name?.trim() ?? '') }} required><option value="">Pilih Item Anggaran</option>{items.map(b => <option value={b.id} key={b.id}>{b.name} (Sisa: {rupiah(available(b, state.transactions, trx?.id))})</option>)}</select>
-          : <select name="budget_item_name" value={rabName} onChange={e => setRabName(e.target.value)} required><option value="">Pilih Item Anggaran</option>{rabNames.map(name => <option value={name} key={name}>{name}</option>)}</select>}</Field>}
+        {!debit && <Field label="Pos Anggaran Proposal (RAB)" help={balance ? 'Sisa anggaran proposal setelah dikurangi pengajuan yang menunggu verifikasi: ' + rupiah(balance.remaining - balance.pending) + (divided ? '. Sisa tiap pos adalah sisa alokasi periset ini.' : researcher ? '. Pagu periset ini belum dibagi per jenis belanja.' : '') : 'Pilih periset terlebih dahulu.'}><select name="budget_item_id" value={data.budget_item_id ?? ''} onChange={update} required disabled={!proposal}>
+          <option value="">{proposal ? 'Pilih Item Anggaran' : 'Pilih periset terlebih dahulu'}</option>
+          {sortedItems.map(b => {
+            const unallocated = divided && allocationOf(researcher, b.id) === 0
+            return <option value={b.id} key={b.id} disabled={unallocated && String(b.id) !== String(data.budget_item_id)}>{b.name} ({unallocated ? 'Belum dialokasikan ke periset ini' : 'Sisa: ' + rupiah(itemRemaining(b))})</option>
+          })}
+        </select></Field>}
         <Field label="Uraian Pengeluaran"><input name="description" value={data.description} onChange={update} placeholder="Contoh: Pembelian bahan kimia X untuk penelitian" required /></Field>
         <Field label="Nominal (Rp)" help={large && <span className="debit-warning" role="status">{largeDebitMessage(large)}</span>}><RupiahInput name="amount" min={1} value={data.amount} onValueChange={amount => setData(current => ({ ...current, amount }))} required /></Field>
         <Field label="Link Bukti SPJ (Opsional)" help="URL ke Google Drive atau penyimpanan cloud lainnya."><input type="url" name="spj_link" value={data.spj_link} onChange={update} placeholder="https://" /></Field>

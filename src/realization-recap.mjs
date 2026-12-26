@@ -1,4 +1,5 @@
 import { isDebit } from './transaction-ledger.mjs'
+import { STANDARD_RAB_ITEMS, allocationOf, hasAllocations, standardRabIndex } from './rab-allocation.mjs'
 
 // Rekap Realisasi: approved Kredit transactions of one fiscal year, summed by month, procurement method,
 // funding source, research center, researcher and proposal, plus the cash balance. Every table adds up to the same
@@ -11,6 +12,8 @@ export const FUNDING_LABELS = { BKU: 'BKU', RIIM: 'RIIM' }
 export const NO_CENTER = 'none'
 export const UNALLOCATED = 'unallocated'
 export const NO_RESEARCHER = 'no-researcher'
+export const UNDIVIDED = 'Belum dibagi per jenis belanja'
+export const NO_ITEM = 'Tanpa pos RAB'
 
 const amountOf = transaction => Number(transaction.amount) || 0
 const yearOf = date => Number(String(date ?? '').slice(0, 4))
@@ -138,6 +141,64 @@ export function realizationRecap(state, options) {
     .map(row => ({ ...row, remaining: row.ceiling - row.realized }))
     .sort((a, b) => (a.key === NO_RESEARCHER) - (b.key === NO_RESEARCHER) || a.center.localeCompare(b.center, 'id') || a.name.localeCompare(b.name, 'id'))
 
+  // Per jenis belanja: pos RAB grouped by name. The ceiling is the proposals' pos pagu, or with a center
+  // filter the researchers' allocations (pagu not yet divided goes to its own row).
+  const jenisName = name => {
+    const index = standardRabIndex(name)
+    return index < STANDARD_RAB_ITEMS.length ? STANDARD_RAB_ITEMS[index] : String(name ?? '').trim() || NO_ITEM
+  }
+  const itemsOf = proposal => proposal?.budget_items ?? []
+  const itemNameOf = (proposalId, itemId) => {
+    const item = itemsOf(proposalById.get(proposalId)).find(row => Number(row.id) === Number(itemId))
+    return item ? jenisName(item.name) : NO_ITEM
+  }
+  const jenisRows = new Map()
+  const jenisRow = name => {
+    if (!jenisRows.has(name)) jenisRows.set(name, { name, ceiling: 0, realized: 0, pending: 0, count: 0 })
+    return jenisRows.get(name)
+  }
+  for (const name of STANDARD_RAB_ITEMS) jenisRow(name)
+  if (centerFiltered) {
+    for (const researcher of researchers) {
+      if (!hasAllocations(researcher)) { jenisRow(UNDIVIDED).ceiling += Number(researcher.pagu) || 0; continue }
+      for (const entry of researcher.budget_allocations) jenisRow(itemNameOf(researcher.proposal_id, entry.budget_item_id)).ceiling += Number(entry.amount) || 0
+    }
+  } else {
+    for (const proposal of proposals) {
+      const items = itemsOf(proposal)
+      for (const item of items) jenisRow(jenisName(item.name)).ceiling += Number(item.amount) || 0
+      const itemTotal = sum(items.map(item => Number(item.amount) || 0))
+      if (itemTotal !== (Number(proposal.total_fund) || 0)) jenisRow(NO_ITEM).ceiling += (Number(proposal.total_fund) || 0) - itemTotal
+    }
+  }
+  for (const transaction of approved) {
+    const row = jenisRow(itemNameOf(transaction.proposal_id, transaction.budget_item_id))
+    row.realized += amountOf(transaction)
+    row.count++
+  }
+  for (const transaction of pendingRows) jenisRow(itemNameOf(transaction.proposal_id, transaction.budget_item_id)).pending += amountOf(transaction)
+  const jenis = [...jenisRows.values()]
+    .filter(row => standardRabIndex(row.name) < STANDARD_RAB_ITEMS.length || row.ceiling || row.realized || row.pending)
+    .map(row => ({ ...row, remaining: row.ceiling - row.realized }))
+    .sort((a, b) => standardRabIndex(a.name) - standardRabIndex(b.name) || (a.name === UNDIVIDED) - (b.name === UNDIVIDED) || a.name.localeCompare(b.name, 'id'))
+
+  // Periset × jenis belanja: the researcher's allocation per pos against their realisasi on it.
+  const researcherJenis = researcherList.filter(row => row.id != null).map(row => {
+    const researcher = researcherById.get(row.id)
+    const own = transaction => transaction.researcher_id === row.id
+    const items = itemsOf(proposalById.get(researcher.proposal_id))
+    const divided = hasAllocations(researcher)
+    const lines = divided
+      ? items.filter(item => allocationOf(researcher, item.id) > 0 || approved.some(t => own(t) && Number(t.budget_item_id) === Number(item.id)))
+        .map(item => {
+          const on = transaction => own(transaction) && Number(transaction.budget_item_id) === Number(item.id)
+          return { name: jenisName(item.name), ceiling: allocationOf(researcher, item.id), realized: sum(approved.filter(on).map(amountOf)), pending: sum(pendingRows.filter(on).map(amountOf)) }
+        })
+        .sort((a, b) => standardRabIndex(a.name) - standardRabIndex(b.name))
+      : [{ name: UNDIVIDED, ceiling: row.ceiling, realized: row.realized, pending: row.pending }]
+    return { key: row.key, name: row.name, center: row.center, divided, lines: lines.map(line => ({ ...line, remaining: line.ceiling - line.realized })) }
+  })
+
   // Per proposal (kegiatan).
   const proposalRows = proposals.map(proposal => {
     const own = approved.filter(transaction => transaction.proposal_id === proposal.id)
@@ -154,7 +215,7 @@ export function realizationRecap(state, options) {
 
   return {
     year, ceiling, realized, pending, remaining: ceiling - realized, outsideYear,
-    count: approved.length, months, methods, sources, centers, researchers: researcherList, proposals: proposalRows,
+    count: approved.length, months, methods, sources, centers, researchers: researcherList, jenis, researcherJenis, proposals: proposalRows,
     researcherCount: researchers.length, researcherById,
   }
 }
@@ -189,6 +250,7 @@ export function crossCheck(recap) {
     ['Per sumber dana', sum(recap.sources.map(row => row.realized))],
     ['Per pusat riset', sum(recap.centers.map(row => row.realized))],
     ['Per periset', sum(recap.researchers.map(row => row.realized))],
+    ['Per jenis belanja', sum(recap.jenis.map(row => row.realized))],
     ['Per proposal', sum(recap.proposals.map(row => row.realized))],
   ]
   return checks.map(([label, total]) => ({ label, total, difference: total - recap.realized }))
