@@ -1,5 +1,5 @@
 import { isDebit } from './transaction-ledger.mjs'
-import { STANDARD_RAB_ITEMS, jenisBelanja, standardRabIndex } from './rab-items.mjs'
+import { STANDARD_RAB_ITEMS, jenisBelanja, standardJenis, standardRabIndex } from './rab-items.mjs'
 
 // Rekap Realisasi: approved Kredit transactions of one fiscal year, summed by month, procurement method,
 // funding source, research center, researcher and proposal, plus the cash balance. Every table adds up to the same
@@ -140,12 +140,14 @@ export function realizationRecap(state, options) {
     .map(row => ({ ...row, remaining: row.ceiling - row.realized }))
     .sort((a, b) => (a.key === NO_RESEARCHER) - (b.key === NO_RESEARCHER) || a.center.localeCompare(b.center, 'id') || a.name.localeCompare(b.name, 'id'))
 
-  // Per jenis belanja: realisasi grouped by the pos RAB name of each transaction. The ceiling is the
+  // Per jenis belanja: realisasi grouped by the jenis belanja of each transaction. The ceiling is the
   // proposals' pos pagu; with a center filter there is none, since researcher pagu is not divided per pos.
   const itemNameOf = (proposalId, itemId) => {
     const item = (proposalById.get(proposalId)?.budget_items ?? []).find(row => Number(row.id) === Number(itemId))
     return (item && jenisBelanja(item.name)) || NO_ITEM
   }
+  // The jenis chosen on the transaction wins; older transactions fall back to their pos name.
+  const jenisOf = transaction => standardJenis(transaction.jenis_belanja) ?? itemNameOf(transaction.proposal_id, transaction.budget_item_id)
   const jenisRows = new Map()
   const jenisRow = name => {
     if (!jenisRows.has(name)) jenisRows.set(name, { name, ceiling: centerFiltered ? null : 0, realized: 0, pending: 0, count: 0 })
@@ -159,14 +161,14 @@ export function realizationRecap(state, options) {
     if (unitemized) jenisRow(NO_ITEM).ceiling += unitemized
   }
   for (const transaction of approved) {
-    const row = jenisRow(itemNameOf(transaction.proposal_id, transaction.budget_item_id))
+    const row = jenisRow(jenisOf(transaction))
     row.realized += amountOf(transaction)
     row.count++
   }
-  for (const transaction of pendingRows) jenisRow(itemNameOf(transaction.proposal_id, transaction.budget_item_id)).pending += amountOf(transaction)
+  for (const transaction of pendingRows) jenisRow(jenisOf(transaction)).pending += amountOf(transaction)
   const jenis = [...jenisRows.values()]
     .filter(row => standardRabIndex(row.name) < STANDARD_RAB_ITEMS.length || row.ceiling || row.realized || row.pending)
-    .map(row => ({ ...row, remaining: row.ceiling == null ? null : row.ceiling - row.realized }))
+    .map(row => ({ ...row, remaining: row.ceiling ? row.ceiling - row.realized : null }))
     .sort((a, b) => standardRabIndex(a.name) - standardRabIndex(b.name) || a.name.localeCompare(b.name, 'id'))
 
   // Periset × jenis belanja: how each researcher's realisasi (taken from their one pagu) splits over the pos.
@@ -175,11 +177,11 @@ export function realizationRecap(state, options) {
     const lines = new Map(STANDARD_RAB_ITEMS.map(name => [name, { name, realized: 0, pending: 0, count: 0 }]))
     const line = name => lines.get(name) ?? lines.set(name, { name, realized: 0, pending: 0, count: 0 }).get(name)
     for (const transaction of approved.filter(own)) {
-      const target = line(itemNameOf(transaction.proposal_id, transaction.budget_item_id))
+      const target = line(jenisOf(transaction))
       target.realized += amountOf(transaction)
       target.count++
     }
-    for (const transaction of pendingRows.filter(own)) line(itemNameOf(transaction.proposal_id, transaction.budget_item_id)).pending += amountOf(transaction)
+    for (const transaction of pendingRows.filter(own)) line(jenisOf(transaction)).pending += amountOf(transaction)
     return {
       key: row.key, name: row.name, center: row.center, ceiling: row.ceiling, realized: row.realized, remaining: row.remaining,
       lines: [...lines.values()].filter(item => standardRabIndex(item.name) < STANDARD_RAB_ITEMS.length || item.realized || item.pending)

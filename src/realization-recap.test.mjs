@@ -112,7 +112,7 @@ test('realisasi per jenis belanja and per periset × jenis follow the pos RAB of
   }
   const recap = realizationRecap(rabState, { fiscalYear: 2026 })
   assert.deepEqual(recap.jenis.map(row => [row.name, row.ceiling, row.realized, row.count, row.pending, row.remaining]), [
-    ['Belanja Bahan Riset', 700, 130, 2, 0, 570], ['Belanja Jasa Lainnya', 0, 0, 0, 0, 0], ['Jasa Profesi', 300, 50, 1, 20, 250], ['Perjalanan Dinas Biasa/ Dalam Kota', 0, 0, 0, 0, 0],
+    ['Belanja Bahan Riset', 700, 130, 2, 0, 570], ['Belanja Jasa Lainnya', 0, 0, 0, 0, null], ['Jasa Profesi', 300, 50, 1, 20, 250], ['Perjalanan Dinas Biasa/ Dalam Kota', 0, 0, 0, 0, null],
   ])
   assert.deepEqual(recap.researcherJenis.map(row => [row.name, row.ceiling, row.remaining, row.lines.filter(line => line.realized || line.pending).map(line => [line.name, line.realized, line.pending])]), [
     ['Dony', 600, 450, [['Belanja Bahan Riset', 100, 0], ['Jasa Profesi', 50, 20]]],
@@ -120,6 +120,13 @@ test('realisasi per jenis belanja and per periset × jenis follow the pos RAB of
   ])
   assert.equal(recap.researcherJenis[0].lines.length, 4)
   assert.ok(crossCheck(recap).every(check => check.difference === 0))
+  // A jenis chosen on the transaction counts even when the proposal books it on a general pos.
+  const general = realizationRecap({ ...rabState, proposals: [{ ...proposals[0], budget_items: [{ id: 1, name: 'Anggaran Proposal', amount: '1000' }] }],
+    transactions: rabState.transactions.map(row => ({ ...row, budget_item_id: 1, jenis_belanja: row.id === 1 ? 'Belanja Jasa Lainnya' : null })) }, { fiscalYear: 2026 })
+  assert.deepEqual(general.jenis.map(row => [row.name, row.ceiling, row.realized]), [
+    ['Belanja Bahan Riset', 0, 0], ['Belanja Jasa Lainnya', 0, 100], ['Jasa Profesi', 0, 0], ['Perjalanan Dinas Biasa/ Dalam Kota', 0, 0], ['Anggaran Proposal', 1000, 80],
+  ])
+  assert.ok(crossCheck(general).every(check => check.difference === 0))
   const scoped = realizationRecap(rabState, { fiscalYear: 2026, centerId: '1' })
   assert.deepEqual(scoped.jenis.map(row => [row.name, row.ceiling, row.realized]).slice(0, 3), [['Belanja Bahan Riset', null, 100], ['Belanja Jasa Lainnya', null, 0], ['Jasa Profesi', null, 50]])
 })

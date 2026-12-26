@@ -125,7 +125,7 @@ export default function RealizationRecap({ state }) {
       </table>
     </Section>
 
-    <Section id="rekap-jenis" title="Serapan per Jenis Belanja" description={centerId ? 'Realisasi dikelompokkan menurut pos RAB transaksinya. Pagu periset tidak dibagi per jenis, jadi pagu per jenis tidak ditampilkan saat memfilter pusat riset.' : 'Realisasi dikelompokkan menurut pos RAB transaksinya. Pagu adalah jumlah pos RAB proposal per jenis belanja.'}>
+    <Section id="rekap-jenis" title="Serapan per Jenis Belanja" description={centerId ? 'Realisasi dikelompokkan menurut jenis belanja yang dipilih di transaksi. Pagu periset tidak dibagi per jenis, jadi pagu per jenis tidak ditampilkan saat memfilter pusat riset.' : 'Realisasi dikelompokkan menurut jenis belanja yang dipilih di transaksi. Pagu adalah pos RAB proposal dengan nama jenis tersebut; jenis yang dicatat pada pos umum proposal (misalnya Anggaran Proposal) tidak punya pagu sendiri.'}>
       <table className="recap-table">
         <thead><tr><th scope="col">Jenis Belanja</th><th scope="col">Pagu Pos RAB</th><th scope="col">Realisasi</th><th scope="col">Transaksi</th><th scope="col">Sisa</th><th scope="col">% Serapan</th><th scope="col">% dari Realisasi</th><th scope="col">Menunggu Verifikasi</th></tr></thead>
         <tbody>{recap.jenis.map(row => <tr key={row.name}><th scope="row">{row.name}</th><td>{row.ceiling == null ? '—' : money(row.ceiling)}</td><td>{money(row.realized)}</td><td>{row.count}</td><td>{row.remaining == null ? '—' : money(row.remaining)}</td><td>{row.ceiling ? percent(row.realized, row.ceiling) : '—'}</td><td>{percent(row.realized, recap.realized)}</td><td>{money(row.pending)}</td></tr>)}</tbody>

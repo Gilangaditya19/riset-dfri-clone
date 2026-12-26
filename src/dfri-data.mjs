@@ -685,9 +685,9 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       }
       const proposal = state.proposals.find(p => p.id === (previous?.proposal_id ?? researcher?.proposal_id))
       const { transactions: [saved] } = saveTransaction(state, proposal, input, id, status, state.role)
-      const { budget_item_id, transaction_date, description, amount, recipient_name, spj_link, transaction_number, transaction_kind, procurement_method, proposed_by } = saved
+      const { budget_item_id, jenis_belanja, transaction_date, description, amount, recipient_name, spj_link, transaction_number, transaction_kind, procurement_method, proposed_by } = saved
       const row = { budget_item_id, transaction_date, description, amount, recipient_name, spj_link, transaction_number, transaction_kind, procurement_method, proposed_by, status,
-        researcher_id: researcher?.id ?? null }
+        researcher_id: researcher?.id ?? null, ...(jenis_belanja && { jenis_belanja }) }
       const table = client.from('transactions')
       if (id) {
         const query = table.update(previous.proposal_id === saved.proposal_id ? row : { ...row, periset_id: saved.proposal_id })
