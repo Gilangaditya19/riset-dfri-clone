@@ -4,6 +4,7 @@ import { BedDouble, CalendarDays, MapPin, Plane, Plus, Save, Send, Trash2, Users
 import { canManageResearchData, rupiah } from './demo.mjs'
 import RupiahInput from './RupiahInput.jsx'
 import RequestTimeline from './RequestTimeline.jsx'
+import { researcherOptionLabels } from './researcher-filter.mjs'
 import { MAX_SPPD_TRAVELERS, SPPD_STATUS_LABELS, SPPD_TRANSPORT_TYPES, exactResearcherMatch, filterSppdRequests, sppdCosts, sppdDuration, travelerSuggestions } from './sppd.mjs'
 
 function Field({ label, children, wide }) {
@@ -168,6 +169,7 @@ export default function SppdRequests({ state, write, saving }) {
   const counts = Object.fromEntries(Object.keys(SPPD_STATUS_LABELS).map(key => [key, requests.filter(row => row.status === key).length]))
 
   const update = changes => setForm(current => ({ ...current, ...changes }))
+  const researcherLabels = researcherOptionLabels(state.researchers, state.centers ?? [])
   const updateTraveler = (index, changes) => setForm(current => ({
     ...current, travelers: current.travelers.map((row, i) => i === index ? { ...row, ...changes } : row),
   }))
@@ -256,10 +258,7 @@ export default function SppdRequests({ state, write, saving }) {
             update({ researcher_id: event.target.value, travelers: [{ name: researcher?.name ?? '', nip: researcher?.nip ?? '' }] })
           }}>
             <option value="">Pilih periset</option>
-            {[...state.researchers].sort((a, b) => a.name.localeCompare(b.name, 'id')).map(row => {
-              const proposal = state.proposals.find(item => item.id === row.proposal_id)
-              return <option key={row.id} value={row.id}>{row.name} — {proposal?.contract_number ?? 'Proposal #' + row.proposal_id}</option>
-            })}
+            {[...state.researchers].sort((a, b) => a.name.localeCompare(b.name, 'id')).map(row => <option key={row.id} value={row.id}>{researcherLabels.get(row.id)}</option>)}
           </select>
         </Field>}
 
