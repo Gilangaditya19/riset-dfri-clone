@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { filterResearchers, researcherCenterOptions, researchersInCenter } from './researcher-filter.mjs'
+import { filterResearchers, researcherCenterOptions, researcherOptionLabels, researchersInCenter } from './researcher-filter.mjs'
 
 const centers = [{ id: 5, name: 'Pusat Riset Teknologi Roket' }, { id: 6, name: 'Pusat Riset Antariksa' }, { id: 7, name: 'Pusat Kosong' }]
 const researchers = [
@@ -30,4 +30,16 @@ test('filterResearchers narrows by center and then by one researcher', () => {
   assert.deepEqual(filterResearchers(researchers, { centerId: '5', researcherId: '2' }).map(row => row.id), [])
   assert.deepEqual(filterResearchers(researchers, { researcherId: '2' }).map(row => row.id), [2])
   assert.deepEqual(filterResearchers(researchers).map(row => row.id), [1, 2, 3, 4])
+})
+
+test('researcher dropdown labels show the center and add the id only for duplicates', () => {
+  const centers = [{ id: 5, name: 'Pusat Satelit' }, { id: 6, name: 'Pusat Pesawat' }]
+  const labels = researcherOptionLabels([
+    { id: 1, name: 'Shinta', pusat_riset_id: 5 }, { id: 2, name: 'shinta ', pusat_riset_id: 5 },
+    { id: 3, name: 'Shinta', pusat_riset_id: 6 }, { id: 4, name: 'Kirbi', pusat_riset_id: null }, { id: 7, name: 'Ayu', pusat_riset_id: 9 },
+  ], centers)
+  assert.deepEqual([...labels], [
+    [1, 'Shinta — Pusat Satelit (#1)'], [2, 'shinta — Pusat Satelit (#2)'], [3, 'Shinta — Pusat Pesawat'],
+    [4, 'Kirbi — Tanpa pusat riset'], [7, 'Ayu — Pusat riset #9'],
+  ])
 })

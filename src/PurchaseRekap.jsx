@@ -6,7 +6,7 @@ import {
   PURCHASE_DOCUMENT_TYPES, PURCHASE_STATUSES, isCancelledPurchase, purchaseDocumentAccept,
   purchaseReferenceUrl, purchaseRows, purchaseSummary, rpdPurchaseGroups,
 } from './purchase-rekap.mjs'
-import { researcherCenterOptions, researchersInCenter } from './researcher-filter.mjs'
+import { researcherCenterOptions, researcherOptionLabels, researchersInCenter } from './researcher-filter.mjs'
 
 const dateTime = value => value ? new Date(value).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '—'
 
@@ -159,6 +159,7 @@ export default function PurchaseRekap({ state, api, write, saving }) {
   const [syncing, setSyncing] = useState(false)
   const centerOptions = researcherCenterOptions(state.researchers, state.centers ?? [])
   const centerResearchers = researchersInCenter(state.researchers, centerId)
+  const researcherLabels = researcherOptionLabels(state.researchers, state.centers ?? [])
   const selectedResearcher = state.researchers.find(row => String(row.id) === researcherId)
   const groups = useMemo(() => researcherId ? rpdPurchaseGroups(state.rpdRequests, state.purchaseItems, researcherId) : [],
     [state.rpdRequests, state.purchaseItems, researcherId])
@@ -212,10 +213,8 @@ export default function PurchaseRekap({ state, api, write, saving }) {
       </select></label>
       <label className="field"><span>Pilih periset</span><select value={researcherId} disabled={syncing || saving} onChange={event => { setResearcherId(event.target.value); setRequestId('') }}>
         <option value="">{centerResearchers.length ? 'Pilih periset untuk melihat rekap pembelian' : 'Tidak ada periset di pusat riset ini'}</option>
-        {[...centerResearchers].sort((a, b) => a.name.localeCompare(b.name, 'id')).map(researcher => {
-          const proposal = state.proposals.find(row => row.id === researcher.proposal_id)
-          return <option key={researcher.id} value={researcher.id}>{researcher.name} — {proposal?.contract_number || proposal?.title || 'Proposal #' + researcher.proposal_id} (#{researcher.id})</option>
-        })}
+        {[...centerResearchers].sort((a, b) => a.name.localeCompare(b.name, 'id')).map(researcher =>
+          <option key={researcher.id} value={researcher.id}>{researcherLabels.get(researcher.id)}</option>)}
       </select></label>
     </section>
     {selectedResearcher && <section className="card purchase-groups" aria-labelledby="purchase-groups-heading">

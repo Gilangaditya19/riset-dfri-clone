@@ -23,3 +23,13 @@ export function filterResearchers(researchers, { centerId = '', researcherId = '
   const inCenter = researchersInCenter(researchers, centerId)
   return researcherId ? inCenter.filter(researcher => String(researcher.id) === String(researcherId)) : inCenter
 }
+
+// Dropdown labels: name and research center. The id is added only when two researchers would read the same.
+export function researcherOptionLabels(researchers, centers) {
+  const names = new Map(centers.map(center => [String(center.id), center.name]))
+  const base = researchers.map(researcher => [researcher.id, researcher.name.trim() + ' — ' + (researcher.pusat_riset_id == null
+    ? 'Tanpa pusat riset' : names.get(String(researcher.pusat_riset_id)) ?? 'Pusat riset #' + researcher.pusat_riset_id)])
+  const counts = new Map()
+  for (const [, label] of base) counts.set(label.toLocaleLowerCase('id-ID'), (counts.get(label.toLocaleLowerCase('id-ID')) ?? 0) + 1)
+  return new Map(base.map(([id, label]) => [id, counts.get(label.toLocaleLowerCase('id-ID')) > 1 ? label + ' (#' + id + ')' : label]))
+}
