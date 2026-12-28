@@ -11,6 +11,7 @@ import { findRpdImportSheets, preferredRpdImportSheet, readRpdImportSheet, RPD_I
 import { excelImageToFile, rasterizeImage } from './rpd-image.mjs'
 import RupiahInput from './RupiahInput.jsx'
 import { MAX_IMAGE_INPUT_BYTES } from './image-compress.mjs'
+import { researcherOptionLabels } from './researcher-filter.mjs'
 import RequestTimeline from './RequestTimeline.jsx'
 
 const statusLabels = { DRAFT: 'Draf', PENDING: 'Menunggu Verifikasi', APPROVED: 'Disetujui', REJECTED: 'Perlu Perbaikan' }
@@ -207,6 +208,7 @@ export default function RpdRequests({ state, api, write, saving }) {
     ? state.researchers.find(row => row.id === Number(selectedResearcherId))
     : ownResearcher
   const editorProposal = selectedResearcher && state.proposals.find(row => row.id === selectedResearcher.proposal_id)
+  const researcherLabels = researcherOptionLabels(state.researchers, state.centers ?? [])
   const editorCenter = selectedResearcher && state.centers.find(row => row.id === selectedResearcher.pusat_riset_id)?.name
 
   function startEdit(request = null) {
@@ -686,10 +688,7 @@ export default function RpdRequests({ state, api, write, saving }) {
           setSelectedPdfRequestIds([])
         }}>
           <option value="">Pilih periset untuk melihat ajuan RPD</option>
-          {filterResearchers.map(row => {
-            const linkedProposal = state.proposals.find(item => item.id === row.proposal_id)
-            return <option key={row.id} value={row.id}>{row.name} — {linkedProposal?.contract_number ?? 'Proposal #' + row.proposal_id}</option>
-          })}
+          {filterResearchers.map(row => <option key={row.id} value={row.id}>{researcherLabels.get(row.id)}</option>)}
           {filterResearchers.length === 0 && <option value="" disabled>Tidak ada periset yang cocok</option>}
         </select>
       </Field>
@@ -760,10 +759,7 @@ export default function RpdRequests({ state, api, write, saving }) {
                 setSelectedPdfRequestIds([])
               }}>
                 <option value="">Pilih periset</option>
-                {state.researchers.map(row => {
-                  const linkedProposal = state.proposals.find(item => item.id === row.proposal_id)
-                  return <option key={row.id} value={row.id}>{row.name} — {linkedProposal?.title ?? 'Proposal #' + row.proposal_id}</option>
-                })}
+                {state.researchers.map(row => <option key={row.id} value={row.id}>{researcherLabels.get(row.id)}</option>)}
               </select>
             </Field>
             {selectedResearcher && <dl className="rpd-header-data">

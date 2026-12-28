@@ -18,7 +18,7 @@ import { cashBalance, isDebit, largeDebit, procurementMethods, transactionKinds 
 import { markNotificationsRead, readNotificationIds, rpdNotifications, selectNotificationSnapshot, transactionNotifications } from './transaction-notifications.mjs'
 import { RocketLoader } from './rocket-loader.mjs'
 import RupiahInput from './RupiahInput.jsx'
-import { filterResearchers, researcherCenterOptions, researchersInCenter } from './researcher-filter.mjs'
+import { filterResearchers, researcherCenterOptions, researcherOptionLabels, researchersInCenter } from './researcher-filter.mjs'
 import { guideSectionId, normalizeGuidePath } from './user-guide.mjs'
 import '@fontsource-variable/roboto-condensed'
 import '@fontsource-variable/source-serif-4'
@@ -656,6 +656,7 @@ function Researchers({ state, write, saving }) {
   const proposals = new Map(proposalOptions.map(({ id, label }) => [id, label]))
   const researcherNames = researcherNamesById(state.researchers)
   const centerOptions = researcherCenterOptions(state.researchers, state.centers)
+  const researcherLabels = researcherOptionLabels(state.researchers, state.centers)
   const centerResearchers = researchersInCenter(state.researchers, filterCenterId)
     .slice().sort((a, b) => researcherNames.get(a.id).localeCompare(researcherNames.get(b.id), 'id'))
   const listedResearchers = filterResearchers(state.researchers, { centerId: filterCenterId, researcherId: filterResearcherId })
@@ -708,7 +709,7 @@ function Researchers({ state, write, saving }) {
           </select></Field>
           <Field label="Periset"><select value={filterResearcherId} onChange={event => setFilterResearcherId(event.target.value)}>
             <option value="">{filterCenterId ? 'Semua periset di pusat ini' : 'Semua periset'}</option>
-            {centerResearchers.map(researcher => <option key={researcher.id} value={researcher.id}>{researcherNames.get(researcher.id)}</option>)}
+            {centerResearchers.map(researcher => <option key={researcher.id} value={researcher.id}>{researcherLabels.get(researcher.id)}</option>)}
           </select></Field>
           {filtering && <button type="button" className="button" onClick={() => { setFilterCenterId(''); setFilterResearcherId('') }}>Reset Filter</button>}
         </div>}
@@ -724,7 +725,7 @@ function Researchers({ state, write, saving }) {
     </div>
   </>
 }
-function CenterBudgetPicker({ centers, selected, researcherId, onCenter, onResearcher, budgetSource }) {
+function CenterBudgetPicker({ centers, selected, researcherId, researcherLabels, onCenter, onResearcher, budgetSource }) {
   return <section className="card research-budget center-budget" aria-labelledby="center-budget-heading">
     <div className="research-budget-heading"><div><h2 id="center-budget-heading">Anggaran {budgetSource} per Pusat Riset</h2><p>Pilih pusat riset, lalu periset. Ringkasan anggaran, grafik, dan tabel di bawah otomatis mengikuti pilihan ini.</p></div></div>
     <div className="center-budget-picker" role="group" aria-label="Pilih pusat riset">
@@ -733,7 +734,7 @@ function CenterBudgetPicker({ centers, selected, researcherId, onCenter, onResea
       {!centers.length && <p className="empty">Belum ada alokasi periset untuk anggaran {budgetSource} ini.</p>}
     </div>
     {selected && <div className="center-budget-controls">
-      <Field label="Pilih Periset"><select aria-label="Pilih Periset" value={researcherId} onChange={event => onResearcher(event.target.value)}><option value="">Semua Periset di {selected.name}</option>{selected.rows.map(row => <option key={row.researcher.id} value={row.researcher.id}>{row.researcherLabel} · {row.proposal.title}</option>)}</select></Field>
+      <Field label="Pilih Periset"><select aria-label="Pilih Periset" value={researcherId} onChange={event => onResearcher(event.target.value)}><option value="">Semua Periset di {selected.name}</option>{selected.rows.map(row => <option key={row.researcher.id} value={row.researcher.id}>{researcherLabels.get(row.researcher.id) ?? row.researcherLabel}</option>)}</select></Field>
       <small>Dana didapat periset = jumlah pagu periset yang dipilih, bukan total pagu proposal. Transaksi proposal tanpa periset tidak termasuk. Pusat mengikuti data periset saat ini.</small>
     </div>}
   </section>
@@ -769,7 +770,7 @@ function Dashboard({ state }) {
     </div>
   </DashboardIntro>
     {budgetSource === 'RIIM' && !annualState.proposals.length && <p className="card empty">Belum ada proposal anggaran RIIM untuk tahun ini.</p>}
-    {perCenter && <CenterBudgetPicker centers={centers} selected={selectedCenter} researcherId={selectedResearcher ? researcherId : ''} onCenter={selectCenter} onResearcher={setResearcherId} budgetSource={budgetSource} />}
+    {perCenter && <CenterBudgetPicker centers={centers} selected={selectedCenter} researcherId={selectedResearcher ? researcherId : ''} researcherLabels={researcherOptionLabels(state.researchers, state.centers ?? [])} onCenter={selectCenter} onResearcher={setResearcherId} budgetSource={budgetSource} />}
     <ResearchBudget key={budgetSource + '-' + (selectedCenter?.key ?? '') + '-' + (selectedResearcher ? researcherId : '')} state={scopedState} fiscalYear={year} trendYear={year} scopeLabel={scopeLabel} cashTransactions={annualState.transactions} />
     <section className="card"><h2>Kas Umum</h2><p>Kas umum ditampilkan terpisah dan belum dikelompokkan berdasarkan anggaran riset.</p><TransactionRows rows={yearState.transactions.filter(t => t.proposal_id === null).slice(0, 5)} /><Link className="text-link" to="/transactions">Lihat Semua Transaksi Kas Umum →</Link></section>
     {auditNoted.length > 0 && <div className="audit-banner"><Shield size={17} /><div><strong>Catatan Audit</strong><div>Terdapat <b>{auditNoted.length}</b> transaksi dengan catatan dari auditor yang perlu diperhatikan. <Link className="button audit-button" to={transactionLink(auditProposal)}>{auditProposal ? 'Lihat Transaksi' : 'Lihat Kas Umum'} →</Link></div></div></div>}
@@ -1001,7 +1002,7 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
   const [error, setError] = useState('')
   const confirmAction = useActionConfirmation()
   const researcherOptions = trx?.proposal_id != null ? state.researchers.filter(p => p.proposal_id === trx.proposal_id) : state.researchers
-  const researcherNames = researcherNamesById(researcherOptions)
+  const researcherLabels = researcherOptionLabels(state.researchers, state.centers ?? [])
   const researcher = researcherOptions.find(p => p.id === Number(data.researcher_id))
   const debit = isDebit(data)
   const proposal = debit ? undefined : state.proposals.find(p => p.id === (trx?.proposal_id ?? researcher?.proposal_id)) ?? initialProposal
@@ -1039,9 +1040,9 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
         <Field label="Jenis Transaksi"><select name="transaction_kind" value={data.transaction_kind} onChange={e => setData({ ...data, transaction_kind: e.target.value, ...(e.target.value === 'DEBET' && { researcher_id: '', budget_item_id: '' }) })}>{Object.entries(transactionKinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
         <Field label="Pengusul"><input name="proposed_by" value={data.proposed_by} onChange={update} required /></Field>
         {!debit && <Field label="Metode Pengadaan"><select name="procurement_method" value={data.procurement_method} onChange={update} required><option value="">Pilih metode pengadaan</option>{procurementMethods.map(method => <option key={method}>{method}</option>)}</select></Field>}
-        {!debit && <Field label="Untuk Periset" help={pagu && <>Pagu Periset: {rupiah(researcher.pagu)}<br />Sisa Pagu: {rupiah(pagu.remaining)}<br />Menunggu Verifikasi: {rupiah(pagu.pending)}</>}><select name="researcher_id" value={data.researcher_id ?? ''} required={!trx || isDebit(trx) || trx.researcher_id !== null} onChange={e => setData({ ...data, researcher_id: e.target.value, budget_item_id: trx?.proposal_id != null ? data.budget_item_id : '' })}>
+        {!debit && <Field label="Untuk Periset" help={pagu && <>Proposal: {proposalLabels.get(researcher.proposal_id) ?? '—'}<br />Pagu Periset: {rupiah(researcher.pagu)}<br />Sisa Pagu: {rupiah(pagu.remaining)}<br />Menunggu Verifikasi: {rupiah(pagu.pending)}</>}><select name="researcher_id" value={data.researcher_id ?? ''} required={!trx || isDebit(trx) || trx.researcher_id !== null} onChange={e => setData({ ...data, researcher_id: e.target.value, budget_item_id: trx?.proposal_id != null ? data.budget_item_id : '' })}>
           <option value="">{trx?.researcher_id === null ? '—' : 'Pilih periset dan proposal'}</option>
-          {researcherOptions.map(p => <option key={p.id} value={p.id}>{researcherNames.get(p.id)} · {proposalLabels.get(p.proposal_id)}</option>)}
+          {researcherOptions.map(p => <option key={p.id} value={p.id}>{researcherLabels.get(p.id)}</option>)}
         </select></Field>}
         {!debit && !researcherOptions.length && <p>Belum ada periset. <Link className="text-link" to="/periset">Buka Data Periset</Link></p>}
         <Field label="Tanggal Transaksi"><input name="transaction_date" type="date" value={data.transaction_date} onChange={update} required /></Field>

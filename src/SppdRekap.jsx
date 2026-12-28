@@ -3,6 +3,7 @@ import toast from 'react-hot-toast'
 import { CalendarDays, CheckCircle2, ExternalLink, FileText, MapPin, Plane, RotateCcw, Save, Send, Upload, Users, Wallet } from 'lucide-react'
 import { canManageSppdRekap, canReviewTransaction, canReviewTransactions, rupiah } from './demo.mjs'
 import { researcherBudget } from './dfri-data.mjs'
+import { researcherOptionLabels } from './researcher-filter.mjs'
 import RupiahInput from './RupiahInput.jsx'
 import { purchaseDocumentAccept } from './purchase-rekap.mjs'
 import { SPPD_TRANSPORT_TYPES, sppdCosts, sppdDuration } from './sppd.mjs'
@@ -234,6 +235,7 @@ export default function SppdRekap({ state, api, write, saving }) {
     return state.researchers.filter(row => counts.has(row.id)).sort((a, b) => a.name.localeCompare(b.name, 'id')).map(row => ({ ...row, count: counts.get(row.id) }))
   }, [allGroups, state.researchers])
   const researcherById = new Map(state.researchers.map(row => [row.id, row]))
+  const researcherLabels = researcherOptionLabels(state.researchers, state.centers ?? [])
   const selectedResearcher = selected && researcherById.get(selected.request.researcher_id)
 
   if (!state.sppdRekapAvailable) return <div className="purchase-page">
@@ -254,7 +256,7 @@ export default function SppdRekap({ state, api, write, saving }) {
     <section className="card sppd-rekap-filters">
       <Field label="Periset"><select value={researcherId} disabled={saving} onChange={event => { setResearcherId(event.target.value); setRequestId('') }}>
         <option value="">Semua periset</option>
-        {researchersWithSppd.map(row => <option key={row.id} value={row.id}>{row.name} ({row.count} SPPD)</option>)}
+        {researchersWithSppd.map(row => <option key={row.id} value={row.id}>{researcherLabels.get(row.id)} ({row.count} SPPD)</option>)}
       </select></Field>
       <Field label="Status realisasi"><select value={status} onChange={event => setStatus(event.target.value)}>
         {Object.entries(SPPD_REALIZATION_FILTERS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
