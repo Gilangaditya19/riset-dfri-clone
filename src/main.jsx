@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import toast from 'react-hot-toast'
-import { ArrowLeft, Bell, BookOpen, Building2, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
+import { ArrowLeft, Bell, BookOpen, Building2, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, RefreshCcw, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
 import { FINANCE_ACTS_AS_OPERATOR, approvedTotal, available, budgetSummary, canAccessRoute, canManageResearchData, canManageTransactions, canReviewTransaction, canReviewTransactions, dateLabel, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
 import { minPasswordLength, proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
@@ -19,6 +19,7 @@ import { markNotificationsRead, readNotificationIds, rpdNotifications, selectNot
 import { RocketLoader } from './rocket-loader.mjs'
 import RupiahInput from './RupiahInput.jsx'
 import { filterResearchers, researcherCenterOptions, researcherOptionLabels, researchersInCenter } from './researcher-filter.mjs'
+import { linkedResearcherFields, sortedTimProgramPeople, timProgramPersonLabel, timProgramStatus, timProgramSummaryLines } from './tim-program.mjs'
 import { guideSectionId, normalizeGuidePath } from './user-guide.mjs'
 import '@fontsource-variable/roboto-condensed'
 import '@fontsource-variable/source-serif-4'
@@ -643,12 +644,20 @@ function Researchers({ state, write, saving }) {
   const [pagu, setPagu] = useState('')
   const [filterCenterId, setFilterCenterId] = useState('')
   const [filterResearcherId, setFilterResearcherId] = useState('')
+  const [personId, setPersonId] = useState('')
+  const [syncSummary, setSyncSummary] = useState(null)
+  const nameInput = useRef(null)
   const proposal = state.proposals.find(p => p.id === Number(proposalId))
+  const timProgram = state.timProgramAvailable ? timProgramStatus(state.timProgramPeople, state.researchers) : null
+  const people = state.timProgramAvailable ? sortedTimProgramPeople(state.timProgramPeople) : []
+  const person = people.find(row => row.id === personId)
+  const linked = linkedResearcherFields(person, proposal)
   const allowance = proposal && researcherAllowance(proposal, state.researchers, editing)
   function edit(researcher) {
     setEditing(researcher?.id ?? null)
     setProposalId(researcher?.proposal_id ?? '')
     setPagu(researcher?.pagu ?? '')
+    setPersonId(researcher?.tim_program_id ?? '')
     setError('')
   }
   const centers = new Map(state.centers.map(center => [center.id, center.name]))
@@ -673,6 +682,19 @@ function Researchers({ state, write, saving }) {
   return <>
     <PageHeading title="Data Periset" subtitle="Hubungkan setiap periset dengan proposal dan pusat riset yang sudah tersedia." />
     {error && <p className="error" role="alert">{error}</p>}
+    {timProgram && <section className="card tim-program-sync" aria-labelledby="tim-program-heading">
+      <div>
+        <h2 id="tim-program-heading">Direktori Tim Program</h2>
+        <p>{timProgram.people} periset dari database Tim Program · {timProgram.linked} periset DFRI tertaut · {timProgram.lastSync ? 'Terakhir disinkronkan ' + timProgram.lastSync.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : 'Belum pernah disinkronkan'}</p>
+        <small>Periset tertaut mengikuti NIP dan pusat riset dari Tim Program. Nama tetap diatur di sini agar gelar sesuai di dokumen RPD.</small>
+        {syncSummary && <ul className="tim-program-summary" role="status">{timProgramSummaryLines(syncSummary).map(line => <li key={line}>{line}</li>)}</ul>}
+      </div>
+      {canManageResearchData(state.role) && <button type="button" className="button" disabled={saving} onClick={async () => {
+        setError('')
+        try { const summary = await write(api => api.syncTimProgram(state)); setSyncSummary(summary); toast.success('Data Tim Program disinkronkan.') }
+        catch (err) { setError(err.message); toast.error(err.message) }
+      }}><RefreshCcw size={16} /> Sinkronkan dari Tim Program</button>}
+    </section>}
     <div className="researchers-layout">
       <section className="card review-queue">
         <h2>{selected ? 'Edit Periset' : 'Tambah Periset'}</h2>
@@ -686,16 +708,29 @@ function Researchers({ state, write, saving }) {
             edit(null)
           }
         }}>
-          <Field label="Nama Periset" help="Tulis beserta gelar agar sesuai di blok tanda tangan RPD."><input name="name" defaultValue={selected?.name} required /></Field>
-          <Field label="NIP" help="Ditampilkan di bawah nama Pengusul pada dokumen RPD."><input name="nip" inputMode="numeric" pattern="[0-9 ]{8,40}" maxLength={40} defaultValue={selected?.nip ?? ''} /></Field>
+          {state.timProgramAvailable && <Field label="Data Tim Program" help={person ? 'NIP dan pusat riset mengikuti Tim Program.' : 'Pilih orangnya agar NIP dan pusat riset mengikuti database Tim Program.'}><select name="tim_program_id" value={personId} onChange={event => {
+            const next = people.find(row => row.id === event.target.value)
+            setPersonId(event.target.value)
+            if (next && nameInput.current && !nameInput.current.value.trim()) nameInput.current.value = next.full_name
+          }}>
+            <option value="">Tidak ditautkan</option>
+            {people.map(row => <option key={row.id} value={row.id}>{timProgramPersonLabel(row)}</option>)}
+            {personId && !person && <option value={personId}>Data Tim Program sudah dihapus</option>}
+          </select></Field>}
+          <Field label="Nama Periset" help="Tulis beserta gelar agar sesuai di blok tanda tangan RPD."><input ref={nameInput} name="name" defaultValue={selected?.name} required /></Field>
+          <Field label="NIP" help={linked.nip ? 'Mengikuti Tim Program.' : 'Ditampilkan di bawah nama Pengusul pada dokumen RPD.'}>{linked.nip
+            ? <input key="tim-program-nip" name="nip" value={linked.nip} readOnly />
+            : <input key="nip" name="nip" inputMode="numeric" pattern="[0-9 ]{8,40}" maxLength={40} defaultValue={selected?.nip ?? ''} />}</Field>
           <Field label="Proposal"><select name="proposal_id" value={proposalId} onChange={event => setProposalId(event.target.value)} required>
             <option value="">Pilih Proposal</option>
             {proposalOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </select></Field>
-          <Field label="Pusat Riset" help={proposal?.pusat_riset_ids?.length ? 'Hanya pusat riset yang didanai proposal ini.' : undefined}><select name="pusat_riset_id" defaultValue={selected?.pusat_riset_id ?? ''} required>
+          {linked.pusat_riset_id !== null ? <Field label="Pusat Riset" help="Mengikuti unit kerja di Tim Program."><input type="hidden" name="pusat_riset_id" value={linked.pusat_riset_id} /><select aria-label="Pusat Riset" value={linked.pusat_riset_id} disabled>
+            {state.centers.filter(center => center.id === linked.pusat_riset_id).map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
+          </select></Field> : <Field label="Pusat Riset" help={person?.pusat_riset_id != null ? 'Pusat riset Tim Program tidak didanai proposal ini; pilih pusat riset proposal.' : proposal?.pusat_riset_ids?.length ? 'Hanya pusat riset yang didanai proposal ini.' : undefined}><select name="pusat_riset_id" defaultValue={selected?.pusat_riset_id ?? ''} required>
             <option value="">Pilih Pusat Riset</option>
             {state.centers.filter(center => !proposal?.pusat_riset_ids?.length || proposal.pusat_riset_ids.includes(center.id)).map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
-          </select></Field>
+          </select></Field>}
           <Field label="Pagu Anggaran (Rp)" help={proposal && <>Sisa pagu proposal: {rupiah(allowance)}<br />Sisa setelah alokasi ini: {rupiah(allowance - Number(pagu))}</>}><RupiahInput name="pagu" min={0} value={pagu} onValueChange={setPagu} required /></Field>
           <div className="form-actions">{selected && <button type="button" className="button" onClick={() => edit(null)}>Batal</button>}<button className="button primary" disabled={saving}><Save size={16} /> Simpan Periset</button></div>
         </form>
@@ -717,7 +752,7 @@ function Researchers({ state, write, saving }) {
           Menampilkan <strong>{listedResearchers.length}</strong> dari {state.researchers.length} periset · Total pagu <strong>{rupiah(listedTotals.pagu)}</strong> · Sisa pagu <strong>{rupiah(listedTotals.remaining)}</strong>
         </p>}
         <Table headers={['Nama Periset', 'Proposal', 'Pusat Riset', 'Pagu Anggaran', 'Sisa Pagu', 'Aksi']}>
-          {listedResearchers.length ? listedResearchers.map(p => <tr key={p.id}><td><strong>{researcherNames.get(p.id)}</strong></td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.pagu)}</td><td>{rupiah(researcherBudget(p, state.transactions).remaining)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => edit(p)}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
+          {listedResearchers.length ? listedResearchers.map(p => <tr key={p.id}><td><strong>{researcherNames.get(p.id)}</strong>{p.tim_program_id && <> <span className="tim-program-badge" title="Tertaut ke database Tim Program">Tim Program</span></>}</td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.pagu)}</td><td>{rupiah(researcherBudget(p, state.transactions).remaining)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => edit(p)}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
             if (await confirmAction({ title: 'Hapus data periset ini?', detail: p.name, label: 'Hapus', destructive: true }) && await change(api => api.deleteResearcher(state, p.id), 'Data periset dihapus.') && editing === p.id) edit(null)
           }}>Hapus</button></div></td></tr>) : <tr><td colSpan="6" className="empty">{state.researchers.length ? 'Tidak ada periset yang cocok dengan filter.' : 'Belum ada data periset.'}</td></tr>}
         </Table>
