@@ -118,6 +118,15 @@ async function loadSppdRekap(client) {
   }
 }
 
+async function loadTimProgramPeople(client) {
+  try {
+    return { rows: await allRows(client, 'tim_program_people', true, '*', 'full_name'), available: true }
+  } catch (error) {
+    if (!['PGRST205', '42P01'].includes(error.code) || !/\btim_program_people\b/i.test(error.message)) throw error
+    return { rows: [], available: false }
+  }
+}
+
 const nullableNumber = value => value == null ? null : Number(value)
 const mapSppdRealization = row => ({
   ...row, id: Number(row.id), sppd_request_id: Number(row.sppd_request_id), researcher_id: Number(row.researcher_id), proposal_id: Number(row.proposal_id),
@@ -232,7 +241,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       const profile = profiles.find(p => p.id === user.id)
       if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin'].includes(profile.role)) throw new Error('Profil akun DFRI belum tersedia.')
       const role = profile.role === 'ketua_divisi' ? 'ketua' : profile.role
-      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap] = await Promise.all([
+      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap, timProgram] = await Promise.all([
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
         allRows(client, 'researchers', true), allRows(client, 'rpd_requests', false),
         canViewPurchases(profile.role) ? loadPurchases(client) : { items: [], documents: [], available: false },
@@ -240,6 +249,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         canManageRpdSignatures(profile.role) ? loadRpdSignedDocuments(client) : { rows: [], available: false },
         canViewSppd(profile.role) || canViewSppdRekap(role) ? loadSppdRequests(client) : { rows: [], available: false },
         canViewSppdRekap(role) ? loadSppdRekap(client) : { realizations: [], documents: [], available: false },
+        profile.role !== 'researcher' ? loadTimProgramPeople(client) : { rows: [], available: false },
       ])
       const researchers = researcherRows.map(row => ({ ...row, id: Number(row.id), proposal_id: Number(row.proposal_id),
         pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) }))
@@ -259,6 +269,8 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         rpdSignatureAvailable: signatures.available,
         rpdSignatureStatuses: signatures.rows.map(row => ({ ...row, rpd_request_id: Number(row.rpd_request_id), version: Number(row.version) })),
         sppdAvailable: sppd.available,
+        timProgramAvailable: timProgram.available,
+        timProgramPeople: timProgram.rows.map(row => ({ ...row, pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) })),
         sppdRequests: sppd.rows.map(mapSppdRequest),
         sppdRekapAvailable: sppdRekap.available,
         sppdRealizations: sppdRekap.realizations.map(mapSppdRealization),
@@ -570,7 +582,9 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       if (!String(input.pagu ?? '').trim() || !Number.isSafeInteger(pagu) || pagu < 0) throw new Error('Isi pagu anggaran yang valid.')
       const allowance = researcherAllowance(proposal, state.researchers, id)
       if (pagu > allowance) throw new Error('Pagu anggaran melebihi sisa pagu proposal: ' + rupiah(allowance) + '.')
-      const row = { name, pusat_riset_id, proposal_id, pagu, ...(input.nip !== undefined && { nip: normalizeNip(input.nip) }) }
+      const tim_program_id = input.tim_program_id === undefined ? undefined : input.tim_program_id || null
+      if (tim_program_id && !state.timProgramPeople?.some(person => person.id === tim_program_id)) throw new Error('Data Tim Program yang dipilih tidak ditemukan. Muat ulang halaman.')
+      const row = { name, pusat_riset_id, proposal_id, pagu, ...(input.nip !== undefined && { nip: normalizeNip(input.nip) }), ...(tim_program_id !== undefined && { tim_program_id }) }
       const table = client.from('researchers')
       if (id) {
         const previous = state.researchers.find(researcher => researcher.id === id)
@@ -580,6 +594,15 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
           ? query.is('pusat_riset_id', null)
           : query.eq('pusat_riset_id', previous.pusat_riset_id))
       } else await result(table.insert(row))
+    },
+    async syncTimProgram(state) {
+      requireOperator(state)
+      const { data, error } = await client.functions.invoke('sync-tim-program', { method: 'POST' })
+      if (error) {
+        const body = await error.context?.json?.().catch(() => null)
+        throw new Error(body?.error ?? 'Sinkron Tim Program gagal. Pastikan Edge Function sync-tim-program sudah dipasang.')
+      }
+      return data
     },
     async deleteResearcher(state, id) {
       requireOperator(state)

@@ -28,6 +28,9 @@ const rpdItems = [{ item_id: 'item-1', item_name: 'Kabel', image_path: null, tec
 function fakeClient(rows, failure) {
   const calls = []
   const client = {
+    functions: {
+      invoke(name, options) { calls.push({ invoke: name, options }); return Promise.resolve(rows.__invoke ?? { data: null, error: null }) },
+    },
     storage: {
       from(bucket) {
         return {
@@ -55,7 +58,7 @@ function fakeClient(rows, failure) {
         then(resolve) {
           if (failure) return resolve(failure)
           if (rows[table]?.error) return resolve(rows[table])
-          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [], sppd_realizations: [], sppd_documents: [] }[table]
+          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [], sppd_realizations: [], sppd_documents: [], tim_program_people: [] }[table]
           if (query.single && Array.isArray(data)) {
             const row = data.find(row => query.filters.every(([column, value, operator]) =>
               operator === 'is' ? row[column] === value : value !== null && row[column] === value))
@@ -1004,4 +1007,42 @@ test('compresses photos before validating and uploading them', async () => {
   await assert.rejects(createDfriData(client, { prepareImage: async file => file }).uploadRpdImage(rpdState, { name: 'besar.jpg', type: 'image/jpeg', size: 9 * MB }), /maksimal 5 MB/)
   await assert.rejects(api.uploadRpdImage(rpdState, { name: 'animasi.gif', type: 'image/gif', size: MB }), /JPG, PNG, atau WebP/)
   assert.deepEqual(prepared, ['Kwitansi.png', 'invoice.pdf', 'barang.webp'])
+})
+
+test('the Tim Program directory loads for staff and is optional until its migration runs', async () => {
+  const person = { id: 'tp-1', full_name: 'Nama Periset', nip: '123456789', unit_kerja: 'Pusat Demo', pusat_riset_id: '5', synced_at: '2026-12-28T00:00:00Z' }
+  const state = await createDfriData(fakeClient({ profiles, periset, transactions: [], tim_program_people: [person] }).client).load(operator)
+  assert.equal(state.timProgramAvailable, true)
+  assert.deepEqual(state.timProgramPeople, [{ ...person, pusat_riset_id: 5 }])
+  const missing = { error: { code: 'PGRST205', message: "Could not find the table 'public.tim_program_people' in the schema cache" } }
+  const without = await createDfriData(fakeClient({ profiles, periset, transactions: [], tim_program_people: missing }).client).load(operator)
+  assert.equal(without.timProgramAvailable, false)
+  assert.deepEqual(without.timProgramPeople, [])
+})
+
+test('saving a researcher links or unlinks it to a Tim Program person', async () => {
+  const loaded = await createDfriData(fakeClient({ profiles, periset, transactions: [] }).client).load(operator)
+  const state = { ...loaded, timProgramPeople: [{ id: 'tp-1', full_name: 'Nama Periset', nip: null, pusat_riset_id: 5 }] }
+  const values = { name: 'Periset', pusat_riset_id: '5', proposal_id: '3', pagu: '1000' }
+  const writer = fakeClient({ researchers: { id: 2 } })
+  const api = createDfriData(writer.client)
+  await api.saveResearcher(state, { ...values, tim_program_id: 'tp-1' }, 2)
+  assert.equal(writer.calls.at(-1).update.tim_program_id, 'tp-1')
+  await api.saveResearcher(state, { ...values, tim_program_id: '' }, 2)
+  assert.equal(writer.calls.at(-1).update.tim_program_id, null)
+  await api.saveResearcher(state, values, 2)
+  assert.equal(Object.hasOwn(writer.calls.at(-1).update, 'tim_program_id'), false)
+  await assert.rejects(api.saveResearcher(state, { ...values, tim_program_id: 'tp-x' }, 2), /tidak ditemukan/)
+})
+
+test('syncing Tim Program calls the Edge Function and shows its error message', async () => {
+  const state = await createDfriData(fakeClient({ profiles, periset, transactions: [] }).client).load(operator)
+  const ok = fakeClient({ __invoke: { data: { people: 3 }, error: null } })
+  assert.deepEqual(await createDfriData(ok.client).syncTimProgram(state), { people: 3 })
+  assert.deepEqual(ok.calls.at(-1), { invoke: 'sync-tim-program', options: { method: 'POST' } })
+  const failed = fakeClient({ __invoke: { data: null, error: { context: { json: async () => ({ error: 'Koneksi belum diatur.' }) } } } })
+  await assert.rejects(createDfriData(failed.client).syncTimProgram(state), /Koneksi belum diatur/)
+  const missing = fakeClient({ __invoke: { data: null, error: { message: 'Failed to send a request' } } })
+  await assert.rejects(createDfriData(missing.client).syncTimProgram(state), /sync-tim-program/)
+  await assert.rejects(createDfriData(ok.client).syncTimProgram({ ...state, role: 'ketua' }), /Peran ini tidak dapat/)
 })
