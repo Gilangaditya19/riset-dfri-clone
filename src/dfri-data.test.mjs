@@ -1082,6 +1082,25 @@ test('lists accounts through the database function and explains a missing migrat
   for (const role of ['program', 'researcher']) await assert.rejects(api.listAccounts({ role }), /tidak dapat mengelola akun/)
 })
 
+test('creates an account through the create-account Edge Function', async () => {
+  const state = { role: 'operator', auth: { user: { id: 'me' } }, researchers: [{ id: 4, profile_id: null }, { id: 5, profile_id: 'other' }] }
+  const ok = fakeClient({ __invoke: { data: { id: 'new', email: 'ani@x.id' }, error: null } })
+  const api = createDfriData(ok.client)
+  assert.deepEqual(await api.createAccount(state, { email: ' Ani@X.id ', password: 'rahasia1', role: 'researcher', display_name: ' Ani ', researcher_id: '4' }), { id: 'new', email: 'ani@x.id' })
+  assert.deepEqual(ok.calls.at(-1), { invoke: 'create-account', options: { method: 'POST', body: {
+    email: 'ani@x.id', password: 'rahasia1', role: 'researcher', display_name: 'Ani', researcher_id: 4, pusat_riset_id: null } } })
+  const count = ok.calls.length
+  await assert.rejects(api.createAccount(state, { email: 'b@x.id', password: 'rahasia1', role: 'researcher', display_name: 'B', researcher_id: '5' }), /akun lain/)
+  await assert.rejects(api.createAccount(state, { email: 'b@x.id', password: 'rahasia1', role: 'researcher', display_name: 'B', researcher_id: '9' }), /tidak ditemukan/)
+  await assert.rejects(api.createAccount(state, { email: 'b@x.id', password: '123', role: 'admin', display_name: 'B' }), /minimal 6/)
+  await assert.rejects(api.createAccount({ ...state, role: 'pic' }, { email: 'b@x.id', password: 'rahasia1', role: 'admin', display_name: 'B' }), /tidak dapat mengelola akun/)
+  assert.equal(ok.calls.length, count)
+  const taken = fakeClient({ __invoke: { data: null, error: { context: { json: async () => ({ error: 'Email ini sudah terdaftar.' }) } } } })
+  await assert.rejects(createDfriData(taken.client).createAccount(state, { email: 'b@x.id', password: 'rahasia1', role: 'admin', display_name: 'B' }), /sudah terdaftar/)
+  const missing = fakeClient({ __invoke: { data: null, error: { message: 'Failed to send a request' } } })
+  await assert.rejects(createDfriData(missing.client).createAccount(state, { email: 'b@x.id', password: 'rahasia1', role: 'admin', display_name: 'B' }), /create-account/)
+})
+
 test('saves an account role and researcher link with set_account_role', async () => {
   const calls = []
   const api = createDfriData({ rpc(name, params) { calls.push([name, params]); return { data: null, error: null } } })

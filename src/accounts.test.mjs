@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { accountLabel, accountSummary, filterAccounts, linkableResearchers, mapAccount, normalizeAccountInput, roleLabel } from './accounts.mjs'
+import { accountLabel, accountSummary, filterAccounts, generatePassword, linkableResearchers, mapAccount, normalizeAccountInput, normalizeNewAccountInput, roleLabel } from './accounts.mjs'
 
 const accounts = [
   { id: 'a', email: 'baru@brin.go.id', display_name: null, role: null, disabled: false, researcher_id: null },
@@ -57,4 +57,16 @@ test('validates the account form', () => {
   assert.throws(() => normalizeAccountInput({ role: 'ketua', display_name: 'Ani' }), /role yang valid/)
   assert.throws(() => normalizeAccountInput({ role: 'admin', display_name: '  ' }), /nama tampilan/)
   assert.throws(() => normalizeAccountInput({ role: 'admin', display_name: 'x'.repeat(121) }), /120 karakter/)
+})
+
+test('validates a new account and generates readable passwords', () => {
+  assert.deepEqual(normalizeNewAccountInput({ email: ' Ani@Brin.GO.id ', password: 'rahasia', role: 'pic', display_name: 'Ani', pusat_riset_id: '3' }, 6),
+    { email: 'ani@brin.go.id', password: 'rahasia', role: 'pic', display_name: 'Ani', researcher_id: null, pusat_riset_id: 3 })
+  for (const email of ['', 'ani', 'ani@brin', 'a b@x.id']) assert.throws(() => normalizeNewAccountInput({ email, password: 'rahasia', role: 'admin', display_name: 'A' }, 6), /email yang valid/)
+  assert.throws(() => normalizeNewAccountInput({ email: 'a@x.id', password: '12345', role: 'admin', display_name: 'A' }, 6), /minimal 6/)
+  assert.throws(() => normalizeNewAccountInput({ email: 'a@x.id', password: 'x'.repeat(73), role: 'admin', display_name: 'A' }, 6), /maksimal 72/)
+  assert.throws(() => normalizeNewAccountInput({ email: 'a@x.id', password: 'rahasia', role: 'pic', display_name: 'A' }, 6), /dipegang PIC/)
+  const passwords = new Set(Array.from({ length: 20 }, () => generatePassword()))
+  assert.equal(passwords.size, 20)
+  for (const password of passwords) assert.match(password, /^[a-km-zA-HJ-NP-Z2-9]{12}$/)
 })
