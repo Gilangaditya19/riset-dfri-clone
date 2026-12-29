@@ -565,6 +565,11 @@ test('requires an existing proposal and research center when creating or editing
   assert.equal(writer.calls.length, 0)
   await api.saveResearcher(state, { ...values, pusat_riset_id: '5', proposal_id: '3', pagu: '0' }, 2)
   assert.deepEqual(writer.calls.at(-1).update, { name: 'Periset', pusat_riset_id: 5, proposal_id: 3, pagu: 0 })
+  await api.saveResearcher(state, { ...values, pusat_riset_id: '5', proposal_id: '3', pagu: '0', kode: ' cfc.2.7 ' }, 2)
+  assert.equal(writer.calls.at(-1).update.kode, 'CFC.2.7')
+  await api.saveResearcher(state, { ...values, pusat_riset_id: '5', proposal_id: '3', pagu: '0', kode: '' }, 2)
+  assert.equal(writer.calls.at(-1).update.kode, null)
+  await assert.rejects(api.saveResearcher(state, { ...values, pusat_riset_id: '5', proposal_id: '3', pagu: '0', kode: 'CFC 2' }, 2), /Kode periset hanya boleh/)
 })
 
 test('researcher allocations cannot exceed the proposal after accounting for other researchers', async () => {
@@ -707,6 +712,11 @@ test('manages centers and reports in-use and duplicate constraints clearly', asy
   await assert.rejects(api.saveCenter({ ...state, role: 'program' }, 'Pusat Baru'), /Peran ini tidak dapat/)
   const conflict = code => createDfriData(fakeClient({}, { error: { code, message: 'conflict' } }).client)
   await assert.rejects(conflict('23505').saveCenter(state, 'Pusat Demo'), /sudah digunakan/)
+  await api.saveCenter(state, { name: 'Pusat Edit', kode: ' cfc.2 ', head_name: '', head_nip: '', signature_city: '' }, 6)
+  assert.equal(writer.calls.at(-1).update.kode, 'CFC.2')
+  await assert.rejects(api.saveCenter(state, { name: 'Pusat Edit', kode: '.X' }, 6), /Kode pusat riset hanya boleh/)
+  const taken = createDfriData(fakeClient({}, { error: { code: '23505', message: 'duplicate key value violates unique constraint "pusat_riset_kode_unique"' } }).client)
+  await assert.rejects(taken.saveCenter(state, { name: 'Pusat Edit', kode: 'ORPA' }, 6), /Kode pusat riset ORPA sudah dipakai/)
   await assert.rejects(conflict('23503').deleteCenter(state, 6), /masih digunakan/)
 })
 

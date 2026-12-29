@@ -8,6 +8,7 @@ import { researcherDeleteBlockers, researcherDeleteMessage } from './researcher-
 import { compressImage } from './image-compress.mjs'
 import { mapAccount, normalizeAccountInput, normalizeNewAccountInput } from './accounts.mjs'
 import { fundingTypeUsage, missingFundingTypes, normalizeFundingTypeInput } from './funding-types.mjs'
+import { normalizeKode, researcherWithKode } from './researcher-filter.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
 export const minPasswordLength = 6
@@ -19,7 +20,7 @@ export function researcherNamesById(researchers) {
     counts.set(key, (counts.get(key) ?? 0) + 1)
     return key
   })
-  return new Map(researchers.map(({ id, name }, i) => [id, counts.get(keys[i]) > 1 ? name + ' (#' + id + ')' : name]))
+  return new Map(researchers.map((researcher, i) => [researcher.id, researcherWithKode(researcher) + (counts.get(keys[i]) > 1 && !researcher.kode ? ' (#' + researcher.id + ')' : '')]))
 }
 
 export function researcherAllowance(proposal, researchers, editingId) {
@@ -619,7 +620,8 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       if (pagu > allowance) throw new Error('Pagu anggaran melebihi sisa pagu proposal: ' + rupiah(allowance) + '.')
       const tim_program_id = input.tim_program_id === undefined ? undefined : input.tim_program_id || null
       if (tim_program_id && !state.timProgramPeople?.some(person => person.id === tim_program_id)) throw new Error('Data Tim Program yang dipilih tidak ditemukan. Muat ulang halaman.')
-      const row = { name, pusat_riset_id, proposal_id, pagu, ...(input.nip !== undefined && { nip: normalizeNip(input.nip) }), ...(tim_program_id !== undefined && { tim_program_id }) }
+      const kode = input.kode === undefined ? undefined : normalizeKode(input.kode, 'Kode periset', 40)
+      const row = { name, pusat_riset_id, proposal_id, pagu, ...(input.nip !== undefined && { nip: normalizeNip(input.nip) }), ...(tim_program_id !== undefined && { tim_program_id }), ...(kode !== undefined && { kode }) }
       const table = client.from('researchers')
       if (id) {
         const previous = state.researchers.find(researcher => researcher.id === id)
@@ -817,6 +819,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       const name = String(fields.name ?? '').trim()
       if (!name || name.length > 120) throw new Error('Isi nama pusat riset (maksimal 120 karakter).')
       const row = { name }
+      if (typeof input !== 'string' && fields.kode !== undefined) row.kode = normalizeKode(fields.kode, 'Kode pusat riset', 30)
       // Signature details are optional; a plain name keeps the existing columns untouched.
       if (typeof input !== 'string') {
         const head_name = String(fields.head_name ?? '').trim() || null
@@ -833,7 +836,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         const inserted = await result(client.from('pusat_riset').insert(row).select('id').single())
         return Number(inserted.id)
       } catch (error) {
-        if (error.code === '23505') throw new Error('Nama pusat riset sudah digunakan.')
+        if (error.code === '23505') throw new Error(/pusat_riset_kode_unique/.test(error.message) ? 'Kode pusat riset ' + row.kode + ' sudah dipakai pusat riset lain.' : 'Nama pusat riset sudah digunakan.')
         throw error
       }
     },

@@ -1,6 +1,7 @@
 import { isDebit } from './transaction-ledger.mjs'
 import { STANDARD_RAB_ITEMS, jenisBelanja, standardJenis, standardRabIndex } from './rab-items.mjs'
 import { fundingLabel, fundingOptions } from './funding-types.mjs'
+import { researcherWithKode } from './researcher-filter.mjs'
 
 // Rekap Realisasi: approved Kredit transactions of one fiscal year, summed by month, procurement method,
 // funding source, research center, researcher and proposal, plus the cash balance. Every table adds up to the same
@@ -122,7 +123,7 @@ export function realizationRecap(state, options) {
     if (!researcherRows.has(key)) {
       const proposal = researcher ? proposalById.get(researcher.proposal_id) : null
       researcherRows.set(key, {
-        key, id: researcher?.id ?? null, name: researcher?.name ?? 'Tanpa periset (data lama)',
+        key, id: researcher?.id ?? null, name: researcher ? researcherWithKode(researcher) : 'Tanpa periset (data lama)',
         center: researcher ? centerName(centerKey(researcher)) : '—',
         proposal: proposal ? proposal.program_project_id || proposal.contract_number || proposal.title : '—',
         ceiling: researcher ? Number(researcher.pagu) || 0 : 0, realized: 0, pending: 0, count: 0,
