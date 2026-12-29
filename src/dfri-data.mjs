@@ -655,6 +655,20 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       }
       return data
     },
+    async resetAccountPassword(state, accountId, password) {
+      if (!canManageAccounts(state.role)) throw new Error('Peran ini tidak dapat mengelola akun.')
+      if (!accountId) throw new Error('Pilih akun yang akan diatur ulang kata sandinya.')
+      if (accountId === state.auth.user.id) throw new Error('Ganti kata sandi akun Anda sendiri di Pengaturan → Password.')
+      const value = String(password ?? '')
+      if (value.length < minPasswordLength) throw new Error(`Kata sandi baru minimal ${minPasswordLength} karakter.`)
+      if (value.length > 72) throw new Error('Kata sandi baru maksimal 72 karakter.')
+      const { data, error } = await client.functions.invoke('create-account', { method: 'POST', body: { action: 'reset_password', user_id: accountId, password: value } })
+      if (error) {
+        const body = await error.context?.json?.().catch(() => null)
+        throw new Error(body?.error ?? 'Kata sandi gagal diatur ulang. Pastikan Edge Function create-account versi terbaru sudah dipasang.')
+      }
+      return data
+    },
     async syncTimProgram(state) {
       requireOperator(state)
       const { data, error } = await client.functions.invoke('sync-tim-program', { method: 'POST' })

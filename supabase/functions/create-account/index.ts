@@ -5,6 +5,10 @@
 // dengan sesi pemanggil, sehingga aturan dan pesan galatnya sama dengan tombol Atur. Bila langkah itu gagal,
 // akun login yang baru dibuat dihapus lagi, jadi tidak tertinggal akun tanpa role.
 //
+// Atur Ulang Kata Sandi (body { action: 'reset_password', user_id, password }): akun berakses penuh memberi akun lain
+// kata sandi baru, misalnya saat pemiliknya lupa. Kata sandi sendiri diganti di Pengaturan → Password, bukan di sini.
+// Akun yang dinonaktifkan tidak dapat diberi kata sandi baru.
+//
 // Pasang dengan Verify JWT dimatikan (sama seperti login-tim-program): fungsi ini memeriksa sendiri sesi
 // pemanggil lewat can_sync_tim_program (akses penuh) dan set_account_role. Tidak butuh secret tambahan.
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -18,6 +22,36 @@ const reply = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const validPassword = (password: string) => password.length >= 6 && password.length <= 72
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// deno-lint-ignore no-explicit-any
+async function resetPassword(service: any, request: Request, input: Record<string, unknown>) {
+  const userId = typeof input.user_id === 'string' ? input.user_id : ''
+  const password = typeof input.password === 'string' ? input.password : ''
+  if (!uuidPattern.test(userId)) return reply(400, { error: 'Pilih akun yang akan diatur ulang kata sandinya.' })
+  if (!validPassword(password)) return reply(400, { error: 'Kata sandi baru 6 sampai 72 karakter.' })
+  const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
+  const { data: me } = await service.auth.getUser(token)
+  if (!me?.user) return reply(401, { error: 'Sesi Anda sudah berakhir. Masuk lagi lalu coba lagi.' })
+  if (me.user.id === userId) return reply(400, { error: 'Ganti kata sandi akun Anda sendiri di Pengaturan → Password.' })
+
+  const { data: target, error: findError } = await service.auth.admin.getUserById(userId)
+  const user = target?.user
+  if (findError || !user || user.is_anonymous) return reply(404, { error: 'Akun tidak ditemukan. Muat ulang daftar akun.' })
+  if (user.deleted_at || (user.banned_until && new Date(user.banned_until) > new Date())) {
+    return reply(400, { error: 'Akun ini dinonaktifkan, jadi kata sandinya tidak dapat diatur ulang.' })
+  }
+  const { error } = await service.auth.admin.updateUserById(userId, { password })
+  if (error) {
+    if (error.code === 'weak_password') return reply(400, { error: 'Kata sandi baru terlalu lemah. Gunakan kata sandi yang lebih panjang atau acak.' })
+    if (error.code === 'same_password') return reply(400, { error: 'Kata sandi baru harus berbeda dari kata sandi lama.' })
+    console.error('Password reset failed', userId, error)
+    return reply(500, { error: 'Kata sandi gagal diatur ulang. Coba lagi beberapa saat.' })
+  }
+  return reply(200, { id: userId, email: user.email ?? '' })
+}
+
 const optionalId = (value: unknown) => value === null || value === undefined || value === '' ? null : Number(value)
 
 Deno.serve(async request => {
@@ -30,24 +64,26 @@ Deno.serve(async request => {
     auth: { persistSession: false, autoRefreshToken: false },
   })
   const { data: allowed, error: roleError } = await caller.rpc('can_sync_tim_program')
-  if (roleError || allowed !== true) return reply(403, { error: 'Hanya akun berakses penuh yang dapat menambah akun.' })
+  if (roleError || allowed !== true) return reply(403, { error: 'Hanya akun berakses penuh yang dapat mengelola akun.' })
 
   const input = await request.json().catch(() => null)
+  const service = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  if (input?.action === 'reset_password') return resetPassword(service, request, input)
+
   const email = typeof input?.email === 'string' ? input.email.trim().toLowerCase() : ''
   const password = typeof input?.password === 'string' ? input.password : ''
   const displayName = typeof input?.display_name === 'string' ? input.display_name.trim() : ''
   const researcherId = optionalId(input?.researcher_id)
   const centerId = optionalId(input?.pusat_riset_id)
   if (!emailPattern.test(email) || email.length > 254) return reply(400, { error: 'Isi email yang valid.' })
-  if (password.length < 6 || password.length > 72) return reply(400, { error: 'Kata sandi awal 6 sampai 72 karakter.' })
+  if (!validPassword(password)) return reply(400, { error: 'Kata sandi awal 6 sampai 72 karakter.' })
   if (!displayName) return reply(400, { error: 'Isi nama tampilan akun.' })
   if (typeof input?.role !== 'string' || [researcherId, centerId].some(id => id !== null && !Number.isSafeInteger(id))) {
     return reply(400, { error: 'Data akun tidak valid. Muat ulang halaman lalu coba lagi.' })
   }
 
-  const service = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
   const { data: created, error: createError } = await service.auth.admin.createUser({
     email, password, email_confirm: true, user_metadata: { full_name: displayName, source: 'kelola_akun' },
   })
