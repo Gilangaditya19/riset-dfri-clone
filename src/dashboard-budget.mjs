@@ -118,6 +118,22 @@ export function stateForResearchScope(state, centerKey, researcherId) {
   }
 }
 
+// Dashboard akun periset: hanya data periset yang ditautkan ke akun ini. Pagu proposal diganti pagu periset,
+// dan hanya transaksi atas nama periset ini yang dihitung (bukan transaksi proposal tanpa periset atau draf).
+export function stateForOwnResearch(state, userId) {
+  const researchers = userId ? state.researchers.filter(researcher => researcher.profile_id === userId) : []
+  const researcherIds = new Set(researchers.map(researcher => researcher.id))
+  const allocated = new Map()
+  for (const researcher of researchers) allocated.set(researcher.proposal_id, (allocated.get(researcher.proposal_id) ?? 0) + Number(researcher.pagu || 0))
+  return {
+    ...state,
+    proposals: state.proposals.filter(proposal => allocated.has(proposal.id))
+      .map(proposal => ({ ...proposal, total_fund: String(allocated.get(proposal.id)) })),
+    researchers,
+    transactions: state.transactions.filter(transaction => researcherIds.has(transaction.researcher_id) && transaction.status !== 'DRAFT'),
+  }
+}
+
 // RAB items stay at proposal level; usage counts only the transactions in the given state (e.g. a center scope).
 export function proposalBudgetBreakdown({ proposals, transactions }) {
   return proposals.map(proposal => {

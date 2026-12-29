@@ -29,7 +29,7 @@ export function canAccessRoute(role, path) {
   if (role === 'pic') return ['/dashboard', '/proposals', '/periset', '/rpd', '/sppd', '/purchases', '/transactions/approvals', '/user-guide', '/settings/profile'].includes(path)
     || proposalDetails || /^\/verifikasi\/[1-9]\d*$/.test(path)
   if (role === 'program') return ['/proposals', '/user-guide', chartsReportPath].includes(path) || proposalDetails
-  if (role === 'researcher') return ['/proposals', '/user-guide', '/rpd', '/sppd', '/settings/profile'].includes(path) || proposalDetails
+  if (role === 'researcher') return ['/dashboard', '/proposals', '/user-guide', '/rpd', '/sppd', '/settings/profile'].includes(path) || proposalDetails
   return false
 }
 export const canManageResearchData = hasFullAccess
