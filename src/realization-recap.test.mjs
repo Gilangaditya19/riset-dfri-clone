@@ -126,6 +126,15 @@ test('realisasi per jenis belanja and per periset × jenis follow the pos RAB of
   assert.deepEqual(general.jenis.map(row => [row.name, row.ceiling, row.realized]), [
     ['Belanja Bahan Riset', 0, 0], ['Belanja Jasa Lainnya', 0, 100], ['Jasa Profesi', 0, 0], ['Perjalanan Dinas Biasa/ Dalam Kota', 0, 0], ['Anggaran Proposal', 1000, 80],
   ])
+  assert.deepEqual([general.jenis[4].posRealized, general.jenis[4].remaining], [180, 820])
+  assert.equal(general.jenis[0].posRealized, null)
+  // Semua Jenis Belanja: every transaction carries its own jenis, the pos keeps the pagu and the sisa.
+  const all = realizationRecap({ ...rabState, proposals: [{ ...proposals[0], budget_items: [{ id: 1, name: 'Semua Jenis Belanja', amount: '1000' }] }],
+    transactions: rabState.transactions.map(row => ({ ...row, budget_item_id: 1, jenis_belanja: row.id === 2 ? 'Jasa Profesi' : 'Belanja Bahan Riset' })) }, { fiscalYear: 2026 })
+  assert.deepEqual(all.jenis.map(row => [row.name, row.ceiling, row.realized, row.remaining]), [
+    ['Belanja Bahan Riset', 0, 130, null], ['Belanja Jasa Lainnya', 0, 0, null], ['Jasa Profesi', 0, 50, null], ['Perjalanan Dinas Biasa/ Dalam Kota', 0, 0, null], ['Semua Jenis Belanja', 1000, 0, 820],
+  ])
+  assert.ok(crossCheck(all).every(check => check.difference === 0))
   assert.ok(crossCheck(general).every(check => check.difference === 0))
   const scoped = realizationRecap(rabState, { fiscalYear: 2026, centerId: '1' })
   assert.deepEqual(scoped.jenis.map(row => [row.name, row.ceiling, row.realized]).slice(0, 3), [['Belanja Bahan Riset', null, 100], ['Belanja Jasa Lainnya', null, 0], ['Jasa Profesi', null, 50]])

@@ -2,6 +2,10 @@
 // belanja it is, while the money still comes from the researcher's pagu.
 export const STANDARD_RAB_ITEMS = ['Belanja Bahan Riset', 'Belanja Jasa Lainnya', 'Jasa Profesi', 'Perjalanan Dinas Biasa/ Dalam Kota']
 
+// Pos umum: satu pos untuk seluruh jenis belanja, bila pagu proposal tidak dirinci per jenis. Transaksi dengan
+// jenis belanja yang tidak punya pos sendiri dicatat di pos ini; jenis belanjanya tetap tercatat di transaksi.
+export const ALL_JENIS_BELANJA = 'Semua Jenis Belanja'
+
 const sameName = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase()
 
 export function standardRabIndex(name) {
@@ -20,15 +24,18 @@ export function defaultRabItems() {
   return STANDARD_RAB_ITEMS.map((name, index) => ({ id: index + 1, name, amount: '' }))
 }
 
-// Names offered for one RAB row: the standard pos not used by another row, plus the row's own name.
+export const isAllJenis = name => sameName(name, ALL_JENIS_BELANJA)
+
+// Names offered for one RAB row: the standard pos and Semua Jenis Belanja not used by another row, plus the row's own name.
 export function rabNameOptions(items, current) {
   const taken = new Set(items.map(item => String(item.name ?? '').trim().toLowerCase()))
-  const options = STANDARD_RAB_ITEMS.filter(name => sameName(name, current) || !taken.has(name.toLowerCase()))
+  const options = [...STANDARD_RAB_ITEMS, ALL_JENIS_BELANJA].filter(name => sameName(name, current) || !taken.has(name.toLowerCase()))
   const own = String(current ?? '').trim()
   return own && !options.some(name => sameName(name, own)) ? [...options, own] : options
 }
 
-export const nextStandardRabName = items => STANDARD_RAB_ITEMS.find(name => !items.some(item => sameName(item.name, name))) ?? null
+// Name for a new RAB row: the next unused standard pos, then Semua Jenis Belanja; null when all are used.
+export const nextStandardRabName = items => [...STANDARD_RAB_ITEMS, ALL_JENIS_BELANJA].find(name => !items.some(item => sameName(item.name, name))) ?? null
 
 // A standard jenis belanja, or null for any other name.
 export const standardJenis = name => {
@@ -36,9 +43,9 @@ export const standardJenis = name => {
   return index < STANDARD_RAB_ITEMS.length ? STANDARD_RAB_ITEMS[index] : null
 }
 
-// The proposal pos a transaction of this jenis belanja is booked on: the pos with the same name, or the
-// only pos when the proposal's RAB is not itemized per jenis. Null means the user has to pick the pos.
+// The proposal pos a transaction of this jenis belanja is booked on: the pos with the same name, else the
+// Semua Jenis Belanja pos, else the only pos when the RAB is not itemized. Null means the user picks the pos.
 export function budgetItemForJenis(items, jenis) {
   if (!jenis) return null
-  return items.find(item => sameName(item.name, jenis)) ?? (items.length === 1 ? items[0] : null)
+  return items.find(item => sameName(item.name, jenis)) ?? items.find(item => isAllJenis(item.name)) ?? (items.length === 1 ? items[0] : null)
 }
