@@ -1,4 +1,4 @@
-import { hasOperatorAccess } from './demo.mjs'
+import { hasFullAccess } from './demo.mjs'
 
 const decisionLabels = { APPROVED: 'Pengajuan disetujui', REJECTED: 'Pengajuan ditolak' }
 
@@ -9,18 +9,15 @@ export function selectNotificationSnapshot(current, generation, transactions, rp
 }
 
 export function transactionNotifications(transactions, role, userId) {
-  const notices = []
-  if (['ketua', 'finance', 'admin'].includes(role)) {
-    notices.push(...transactions.filter(row => row.status === 'PENDING' && row.created_by !== userId).map(row => ({
-      id: `${row.id}:PENDING:${row.version}`,
-      title: 'Pengajuan menunggu verifikasi',
-      description: row.description,
-      to: '/verifikasi/' + row.id,
-      order: row.id,
-      transactionId: row.id,
-    })))
-  }
-  if (!['operator', 'finance', 'admin'].includes(role)) return notices.sort((a, b) => b.order - a.order)
+  if (!hasFullAccess(role)) return []
+  const notices = transactions.filter(row => row.status === 'PENDING' && row.created_by !== userId).map(row => ({
+    id: `${row.id}:PENDING:${row.version}`,
+    title: 'Pengajuan menunggu verifikasi',
+    description: row.description,
+    to: '/verifikasi/' + row.id,
+    order: row.id,
+    transactionId: row.id,
+  }))
   notices.push(...transactions.filter(row => row.created_by === userId && Object.hasOwn(decisionLabels, row.status)).map(row => ({
     id: `${row.id}:${row.status}:${row.review?.timestamp ?? row.version}`,
     title: decisionLabels[row.status],
@@ -34,7 +31,7 @@ export function transactionNotifications(transactions, role, userId) {
 
 export function rpdNotifications(requests, role, userId, researcherId) {
   const notices = []
-  if (hasOperatorAccess(role) || role === 'admin') {
+  if (hasFullAccess(role)) {
     notices.push(...requests.filter(row => row.status === 'PENDING' && row.created_by !== userId).map(row => ({
       id: `rpd:${row.id}:PENDING:${row.version}`,
       title: 'Ajuan RPD menunggu verifikasi',

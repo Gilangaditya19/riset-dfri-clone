@@ -1,33 +1,30 @@
 import { chartsReportPath } from './report-charts.mjs'
-import { realizationRecapPath } from './realization-recap.mjs'
 import { isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 import { standardJenis } from './rab-items.mjs'
 
-// SEMENTARA: Tim Keuangan mendapat semua akses operator (di samping akses verifikasinya sendiri)
-// sampai data profil dari Tim Program tersedia. Set ke false untuk kembali ke akses Tim Keuangan
-// biasa, dan kembalikan dfri_private.has_role (lihat migrasi 202612230005_finance_operator_access.sql).
-export const FINANCE_ACTS_AS_OPERATOR = true
-export const hasOperatorAccess = role => role === 'operator' || (FINANCE_ACTS_AS_OPERATOR && role === 'finance')
+// Keputusan 28 Des 2026: Administrator, Operator, Ketua Divisi, dan Tim Keuangan memiliki hak akses
+// yang sama. Database menyamakannya di dfri_private.has_role (202612280002_full_access_roles_and_accounts.sql).
+// Peran di aplikasi memakai 'ketua' untuk ketua_divisi.
+export const fullAccessRoles = ['admin', 'operator', 'ketua', 'finance']
+export const hasFullAccess = role => fullAccessRoles.includes(role === 'ketua_divisi' ? 'ketua' : role)
 
 export function canAccessRoute(role, path) {
   const proposalDetails = /^\/proposals\/[1-9]\d*$/.test(path)
-  if (role === 'admin') return true
-  if (role === 'operator') return !path.startsWith('/verifikasi')
-  if (role === 'finance') return FINANCE_ACTS_AS_OPERATOR || !path.startsWith('/periset')
+  if (hasFullAccess(role)) return true
   if (role === 'program') return ['/proposals', '/user-guide', chartsReportPath].includes(path) || proposalDetails
   if (role === 'researcher') return ['/proposals', '/user-guide', '/rpd', '/sppd', '/settings/profile'].includes(path) || proposalDetails
-  return role === 'ketua' && (['/dashboard', '/user-guide', '/proposals', '/transactions/sppd', chartsReportPath, realizationRecapPath].includes(path) || /^\/(verifikasi|proposals)\/[1-9]\d*$/.test(path))
+  return false
 }
-export const canManageResearchData = role => hasOperatorAccess(role) || role === 'admin'
-export const canManagePurchases = role => hasOperatorAccess(role) || role === 'admin'
-export const canViewPurchases = role => ['operator', 'finance', 'admin'].includes(role)
-export const canManageRpdSignatures = role => ['operator', 'finance', 'admin'].includes(role)
-export const canViewSppd = role => ['researcher', 'operator', 'finance', 'admin'].includes(role)
-// Rekap SPPD: Ketua Divisi reads it to verify the resulting transactions; operator, Tim Keuangan and admin fill it in.
-export const canViewSppdRekap = role => ['operator', 'ketua', 'finance', 'admin'].includes(role)
-export const canManageSppdRekap = role => ['operator', 'finance', 'admin'].includes(role)
-export const canManageTransactions = role => ['operator', 'finance', 'admin'].includes(role)
-export const canReviewTransactions = role => ['ketua', 'finance', 'admin'].includes(role)
+export const canManageResearchData = hasFullAccess
+export const canManagePurchases = hasFullAccess
+export const canViewPurchases = hasFullAccess
+export const canManageRpdSignatures = hasFullAccess
+export const canViewSppd = role => role === 'researcher' || hasFullAccess(role)
+export const canViewSppdRekap = hasFullAccess
+export const canManageSppdRekap = hasFullAccess
+export const canManageTransactions = hasFullAccess
+export const canReviewTransactions = hasFullAccess
+export const canManageAccounts = hasFullAccess
 export const types = { PURWARUPA: 'Purwarupa', MODEL: 'Model', UNCLASSIFIED: 'Belum diklasifikasikan' }
 export const organizations = [{ id: 1, name: 'Pusat Riset Nusantara (Demo)' }]
 export const proposals = [
@@ -208,7 +205,7 @@ export function reviewTransaction(state, id, status, note, role, now = new Date(
   if (!canReviewTransaction(trx?.status, status)) throw new Error('Hanya transaksi yang menunggu verifikasi yang dapat disetujui atau ditolak. Transaksi yang sudah disetujui hanya dapat ditolak.')
   const trimmedNote = note.trim()
   if (status === 'REJECTED' && !trimmedNote) throw new Error('Catatan penolakan wajib diisi.')
-  const reviewer = { ketua: 'Ketua Divisi Demo', finance: 'Tim Keuangan Demo', admin: 'Administrator Demo' }[role]
+  const reviewer = { operator: 'Operator Demo', ketua: 'Ketua Divisi Demo', finance: 'Tim Keuangan Demo', admin: 'Administrator Demo' }[role]
   const review = { reviewer, timestamp: now.toISOString(), note: trimmedNote }
   return { ...state, transactions: state.transactions.map(row => row.id === id ? { ...row, status, review } : row) }
 }

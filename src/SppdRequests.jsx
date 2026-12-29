@@ -147,7 +147,7 @@ function SppdCard({ request, researcher, proposal, center, state, write, saving,
 export default function SppdRequests({ state, write, saving }) {
   const researcherView = state.role === 'researcher'
   const reviewerView = canManageResearchData(state.role)
-  const browseView = reviewerView || state.role === 'finance'
+  const browseView = reviewerView
   const requests = useMemo(() => state.sppdRequests ?? [], [state.sppdRequests])
   const ownResearcher = state.researchers.find(row => row.profile_id === state.auth.user.id)
   const [editingId, setEditingId] = useState(null)
@@ -341,7 +341,7 @@ export default function SppdRequests({ state, write, saving }) {
       <Field label="Cari SPPD/periset/tujuan/peserta"><input type="search" value={query} onChange={event => setQuery(event.target.value)} /></Field>
       <Field label="Status"><select value={status} onChange={event => setStatus(event.target.value)}>
         <option value="">Semua status ({requests.length})</option>
-        {Object.entries(SPPD_STATUS_LABELS).filter(([key]) => !(state.role === 'finance' && !reviewerView && key === 'DRAFT'))
+        {Object.entries(SPPD_STATUS_LABELS)
           .map(([key, label]) => <option key={key} value={key}>{label} ({counts[key]})</option>)}
       </select></Field>
     </section>

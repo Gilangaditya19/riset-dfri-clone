@@ -1,4 +1,4 @@
-import { approvedTotal, canManagePurchases, canManageResearchData, canManageRpdSignatures, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
+import { approvedTotal, canManageAccounts, canManagePurchases, canManageResearchData, canManageRpdSignatures, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
 import { isDebit } from './transaction-ledger.mjs'
 import { createRpdId, normalizeNip, normalizeRpdItems } from './rpd.mjs'
 import { validatePurchaseDocument } from './purchase-rekap.mjs'
@@ -6,6 +6,7 @@ import { normalizeSppdInput } from './sppd.mjs'
 import { SPPD_DOCUMENT_TYPES, normalizeRealizationInput } from './sppd-rekap.mjs'
 import { researcherDeleteBlockers, researcherDeleteMessage } from './researcher-delete.mjs'
 import { compressImage } from './image-compress.mjs'
+import { mapAccount, normalizeAccountInput } from './accounts.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
 export const minPasswordLength = 6
@@ -239,7 +240,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
     async load(user) {
       const profiles = await result(client.from('profiles').select('id,role,display_name'))
       const profile = profiles.find(p => p.id === user.id)
-      if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin'].includes(profile.role)) throw new Error('Profil akun DFRI belum tersedia.')
+      if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin'].includes(profile.role)) throw new Error('Akun ini belum diberi role DFRI. Minta Administrator atau Operator mengaturnya di Kelola Akun.')
       const role = profile.role === 'ketua_divisi' ? 'ketua' : profile.role
       const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap, timProgram] = await Promise.all([
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
@@ -594,6 +595,28 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
           ? query.is('pusat_riset_id', null)
           : query.eq('pusat_riset_id', previous.pusat_riset_id))
       } else await result(table.insert(row))
+    },
+    async listAccounts(state) {
+      if (!canManageAccounts(state.role)) throw new Error('Peran ini tidak dapat mengelola akun.')
+      const { data, error } = await client.rpc('list_accounts')
+      if (error) {
+        if (['PGRST202', '42883'].includes(error.code)) throw new Error('Fitur Kelola Akun belum dipasang. Jalankan migrasi 202612280002_full_access_roles_and_accounts.sql.')
+        throw Object.assign(new Error(error.message), { code: error.code })
+      }
+      return (data ?? []).map(mapAccount)
+    },
+    async saveAccount(state, accountId, input) {
+      if (!canManageAccounts(state.role)) throw new Error('Peran ini tidak dapat mengelola akun.')
+      if (!accountId) throw new Error('Pilih akun yang akan diatur.')
+      if (accountId === state.auth.user.id) throw new Error('Role akun Anda sendiri tidak dapat diubah.')
+      const values = normalizeAccountInput(input)
+      if (values.researcher_id !== null) {
+        const researcher = state.researchers.find(row => row.id === values.researcher_id)
+        if (!researcher) throw new Error('Data periset yang dipilih tidak ditemukan. Muat ulang halaman.')
+        if (researcher.profile_id && researcher.profile_id !== accountId) throw new Error('Data periset ini sudah ditautkan ke akun lain.')
+      }
+      await result(client.rpc('set_account_role', { p_user: accountId, p_role: values.role,
+        p_display_name: values.display_name, p_researcher_id: values.researcher_id }))
     },
     async syncTimProgram(state) {
       requireOperator(state)

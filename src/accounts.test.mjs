@@ -1,0 +1,53 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { accountLabel, accountSummary, filterAccounts, linkableResearchers, mapAccount, normalizeAccountInput, roleLabel } from './accounts.mjs'
+
+const accounts = [
+  { id: 'a', email: 'baru@brin.go.id', display_name: null, role: null, disabled: false, researcher_id: null },
+  { id: 'b', email: 'ani@brin.go.id', display_name: 'Ani Wijaya', role: 'researcher', disabled: false, researcher_id: '7' },
+  { id: 'c', email: 'budi@brin.go.id', display_name: 'Budi', role: 'researcher', disabled: false, researcher_id: null },
+  { id: 'd', email: 'demo@brin.go.id', display_name: 'Demo', role: 'operator', disabled: true, researcher_id: null },
+  { id: 'e', email: 'ketua@brin.go.id', display_name: 'Ketua', role: 'ketua_divisi', disabled: false, researcher_id: null },
+].map(mapAccount)
+
+test('labels roles in both database and app spelling', () => {
+  assert.equal(roleLabel('ketua_divisi'), 'Ketua Divisi')
+  assert.equal(roleLabel('ketua'), 'Ketua Divisi')
+  assert.equal(roleLabel('finance'), 'Tim Keuangan')
+  assert.equal(roleLabel(null), 'Belum ada role')
+  assert.equal(roleLabel('lain'), 'lain')
+})
+
+test('maps accounts and falls back to the email as label', () => {
+  assert.equal(accounts[1].researcher_id, 7)
+  assert.equal(accounts[0].display_name, '')
+  assert.equal(accountLabel(accounts[0]), 'baru@brin.go.id')
+  assert.equal(accountLabel(accounts[1]), 'Ani Wijaya')
+})
+
+test('filters by text and role, including accounts without a role', () => {
+  assert.deepEqual(filterAccounts(accounts, { query: 'ANI' }).map(a => a.id), ['b'])
+  assert.deepEqual(filterAccounts(accounts, { query: 'brin budi' }).map(a => a.id), ['c'])
+  assert.deepEqual(filterAccounts(accounts, { role: 'researcher' }).map(a => a.id), ['b', 'c'])
+  assert.deepEqual(filterAccounts(accounts, { role: 'none' }).map(a => a.id), ['a'])
+  assert.equal(filterAccounts(accounts).length, 5)
+})
+
+test('summarizes active accounts that still need attention', () => {
+  assert.deepEqual(accountSummary(accounts), { total: 4, withoutRole: 1, researchersWithoutLink: 1 })
+})
+
+test('offers only researchers that are free or already linked to this account', () => {
+  const researchers = [{ id: 1, profile_id: null }, { id: 2, profile_id: 'b' }, { id: 3, profile_id: 'c' }]
+  assert.deepEqual(linkableResearchers(researchers, 'b').map(r => r.id), [1, 2])
+  assert.deepEqual(linkableResearchers(researchers, 'x').map(r => r.id), [1])
+})
+
+test('validates the account form', () => {
+  assert.deepEqual(normalizeAccountInput({ role: 'researcher', display_name: ' Ani ', researcher_id: '7' }), { role: 'researcher', display_name: 'Ani', researcher_id: 7 })
+  assert.deepEqual(normalizeAccountInput({ role: 'finance', display_name: 'Ani', researcher_id: '7' }), { role: 'finance', display_name: 'Ani', researcher_id: null })
+  assert.deepEqual(normalizeAccountInput({ role: 'researcher', display_name: 'Ani', researcher_id: '' }), { role: 'researcher', display_name: 'Ani', researcher_id: null })
+  assert.throws(() => normalizeAccountInput({ role: 'ketua', display_name: 'Ani' }), /role yang valid/)
+  assert.throws(() => normalizeAccountInput({ role: 'admin', display_name: '  ' }), /nama tampilan/)
+  assert.throws(() => normalizeAccountInput({ role: 'admin', display_name: 'x'.repeat(121) }), /120 karakter/)
+})
