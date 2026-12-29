@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyn
 import { createRoot } from 'react-dom/client'
 import toast from 'react-hot-toast'
 import { ArrowLeft, Bell, BookOpen, Building2, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, RefreshCcw, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
-import { approvedTotal, available, budgetSummary, canAccessRoute, canManageResearchData, canManageTransactions, canReviewTransaction, canReviewTransactions, dateLabel, hasFullAccess, proposalBudgetItems, rupiah, types } from './demo.mjs'
+import { approvedTotal, available, budgetSummary, canAccessRoute, canManageResearchData, canManageResearchers, canManageTransactions, canReviewTransaction, canVerifyTransaction, dateLabel, hasFullAccess, isPic, managesResearcher, picManagesResearcher, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
 import { minPasswordLength, proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
 import { STANDARD_RAB_ITEMS, budgetItemForJenis, defaultRabItems, nextStandardRabName, rabNameOptions, standardJenis, standardRabIndex } from './rab-items.mjs'
@@ -385,10 +385,10 @@ const navGroups = [
 function navLink(label, href, path) {
   return { label, href, current: path === href, onClick: navigateLink(href) }
 }
-function NotificationBell({ transactions, rpdRequests, role, userId, researcherId }) {
+function NotificationBell({ transactions, rpdRequests, role, userId, researcherId, picState }) {
   const storageKey = 'dfri-notifications-read:' + userId
   const [read, setRead] = useState(() => readNotificationIds(window.localStorage, storageKey))
-  const notices = [...transactionNotifications(transactions, role, userId), ...rpdNotifications(rpdRequests, role, userId, researcherId)]
+  const notices = [...transactionNotifications(transactions, role, userId, picState), ...rpdNotifications(rpdRequests, role, userId, researcherId)]
     .sort((a, b) => b.order - a.order || b.transactionId - a.transactionId)
   const unread = notices.filter(notice => !read.has(notice.id))
   const menu = useRef(null)
@@ -432,10 +432,11 @@ function NotificationBell({ transactions, rpdRequests, role, userId, researcherI
 function Shell({ path, heading, state, signout, role, notificationTransactions, notificationRpdRequests, children }) {
   const isProgram = role === 'program'
   const isResearcher = role === 'researcher'
+  const isPicRole = role === 'pic'
   const user = state.auth.user
   const researcherId = state.researchers.find(row => row.profile_id === user.id)?.id
   const groups = navGroups.flatMap(([label, Icon, entries]) => {
-    const links = hasFullAccess(role) ? entries : entries.filter(([, href]) => canAccessRoute(role, href) && href !== '/proposals')
+    const links = hasFullAccess(role) ? entries : entries.filter(([, href]) => canAccessRoute(role, href) && (isPicRole || href !== '/proposals'))
     return links.length ? [{
       label: <>{label}<ChevronDown size={14} aria-hidden="true" /></>,
       route: path,
@@ -448,16 +449,17 @@ function Shell({ path, heading, state, signout, role, notificationTransactions, 
     : [navLink('Dashboard', '/dashboard', path), ...groups]
   const navigation = <GooeyNav items={items} activeIndex={activeNavIndex(path, items)} label="Navigasi utama" className="site-nav" theme="light"
     color="#1e3a7b" activeTextColor="#fff" colors={['#1e3a7b', '#a7202b', '#c64152']} size="sm" spread={21} />
-  const roleName = roleLabel(role)
+  const picCenter = isPicRole ? state.centers.find(center => center.id === state.picCenterId)?.name : null
+  const roleName = picCenter ? roleLabel(role) + ' • ' + picCenter : roleLabel(role)
   const account = <>
     {timProgramWeb && <a className="button site-switch" href={timProgramWeb}>Web Program</a>}
     <NotificationBell transactions={notificationTransactions} rpdRequests={notificationRpdRequests}
-      role={role} userId={user.id} researcherId={researcherId} />
+      role={role} userId={user.id} researcherId={researcherId} picState={isPicRole ? state : null} />
     <details key={path} className="user-menu" name="site-menu">
       <summary className="avatar" aria-label={user.name}><CircleUserRound size={27} aria-hidden="true" /></summary>
       <div className="popover">
         <div className="account-info"><strong>{user.name}</strong><small>{role === 'operator' ? roleName + ' • ' + user.organization.name : roleName}</small></div>
-        <Link to="/user-guide">User Guide</Link>{(hasFullAccess(role) || isResearcher) && <Link to="/settings/profile">Settings</Link>}<button onClick={signout}>Log out</button>
+        <Link to="/user-guide">User Guide</Link>{(hasFullAccess(role) || isResearcher || isPicRole) && <Link to="/settings/profile">Settings</Link>}<button onClick={signout}>Log out</button>
       </div>
     </details>
   </>
@@ -537,7 +539,8 @@ function ReviewDetail({ proposal, trx, state, write, saving }) {
     } catch (err) { toast.error(err.message) }
   }
   const proofUrl = /^https?:\/\//i.test(trx.spj_link) ? trx.spj_link : null
-  const canReview = trx.created_by !== state.auth.user.id
+  const canReview = canVerifyTransaction(state, trx)
+  const ownSubmission = trx.created_by === state.auth.user.id
   return <>
     <PageHeading title="Detail Pengajuan" subtitle={proposal ? proposal.researcher_name + ' · ' + proposal.title : 'Kas Umum · Proposal: —'}><Link className="button" to="/dashboard">Kembali ke Antrian</Link></PageHeading>
     <section className="card review-queue">
@@ -546,7 +549,7 @@ function ReviewDetail({ proposal, trx, state, write, saving }) {
       <TransactionMetadata trx={trx} />
       <ReviewNote review={trx.review} />
       <SppdOrigin trx={trx} />
-      {!canReview && <p className="notice">Akun yang mengajukan transaksi tidak dapat memverifikasi pengajuannya sendiri.</p>}
+      {!canReview && <p className="notice">{ownSubmission ? 'Akun yang mengajukan transaksi tidak dapat memverifikasi pengajuannya sendiri.' : 'PIC hanya dapat memverifikasi transaksi periset di pusat risetnya.'}</p>}
       {canReview && canReviewTransaction(trx.status, 'REJECTED') && <div className="form-actions">
         <button type="button" className="button danger-text" disabled={saving} onClick={() => decide('REJECTED')}>Tolak Pengajuan</button>
         {canReviewTransaction(trx.status, 'APPROVED') && <button type="button" className="button primary" disabled={saving} onClick={() => decide('APPROVED')}><CheckCircle2 size={16} /> Setujui Pengajuan</button>}
@@ -641,7 +644,8 @@ function Researchers({ state, write, saving }) {
   const selected = state.researchers.find(p => p.id === editing)
   const [proposalId, setProposalId] = useState('')
   const [pagu, setPagu] = useState('')
-  const [filterCenterId, setFilterCenterId] = useState('')
+  // PIC membuka daftar pada pusat risetnya; periset pusat lain tetap terlihat tanpa tombol ubah.
+  const [filterCenterId, setFilterCenterId] = useState(() => isPic(state.role) && state.researchers.some(row => row.pusat_riset_id === state.picCenterId) ? String(state.picCenterId) : '')
   const [filterResearcherId, setFilterResearcherId] = useState('')
   const [personId, setPersonId] = useState('')
   const [syncSummary, setSyncSummary] = useState(null)
@@ -673,13 +677,22 @@ function Researchers({ state, write, saving }) {
     remaining: totals.remaining + researcherBudget(researcher, state.transactions).remaining,
   }), { pagu: 0, remaining: 0 })
   const filtering = Boolean(filterCenterId || filterResearcherId)
+  // Operator/admin mengelola semua periset; PIC hanya periset dan proposal yang mendanai pusat risetnya.
+  const manage = canManageResearchers(state.role)
+  const picRole = isPic(state.role)
+  const formProposalOptions = picRole ? proposalOptions.filter(({ id }) => {
+    const row = state.proposals.find(item => item.id === id)
+    return !row?.pusat_riset_ids?.length || row.pusat_riset_ids.includes(state.picCenterId)
+  }) : proposalOptions
+  const formCenters = state.centers.filter(center => (!proposal?.pusat_riset_ids?.length || proposal.pusat_riset_ids.includes(center.id))
+    && (!picRole || center.id === state.picCenterId))
   async function change(action, success, form = false) {
     setError('')
     try { await write(action); toast.success(success); return true }
     catch (err) { if (form) setError(err.message); toast.error(err.message); return false }
   }
   return <>
-    <PageHeading title="Data Periset" subtitle="Hubungkan setiap periset dengan proposal dan pusat riset yang sudah tersedia." />
+    <PageHeading title="Data Periset" subtitle={picRole ? 'Kelola periset di pusat riset Anda. Periset pusat riset lain hanya dapat dilihat.' : 'Hubungkan setiap periset dengan proposal dan pusat riset yang sudah tersedia.'} />
     {error && <p className="error" role="alert">{error}</p>}
     {timProgram && <section className="card tim-program-sync" aria-labelledby="tim-program-heading">
       <div>
@@ -694,8 +707,8 @@ function Researchers({ state, write, saving }) {
         catch (err) { setError(err.message); toast.error(err.message) }
       }}><RefreshCcw size={16} /> Sinkronkan dari Tim Program</button>}
     </section>}
-    <div className="researchers-layout">
-      <section className="card review-queue">
+    <div className={manage ? 'researchers-layout' : undefined}>
+      {manage && <section className="card review-queue">
         <h2>{selected ? 'Edit Periset' : 'Tambah Periset'}</h2>
         {(!state.centers.length || !state.proposals.length) && <p><Link className="text-link" to="/proposals">Tambahkan proposal dan pusat riset di Daftar Proposal</Link>.</p>}
         <form key={selected?.id ?? 'new'} onSubmit={async event => {
@@ -722,18 +735,18 @@ function Researchers({ state, write, saving }) {
             : <input key="nip" name="nip" inputMode="numeric" pattern="[0-9 ]{8,40}" maxLength={40} defaultValue={selected?.nip ?? ''} />}</Field>
           <Field label="Proposal"><select name="proposal_id" value={proposalId} onChange={event => setProposalId(event.target.value)} required>
             <option value="">Pilih Proposal</option>
-            {proposalOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            {formProposalOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </select></Field>
           {linked.pusat_riset_id !== null ? <Field label="Pusat Riset" help="Mengikuti unit kerja di Tim Program."><input type="hidden" name="pusat_riset_id" value={linked.pusat_riset_id} /><select aria-label="Pusat Riset" value={linked.pusat_riset_id} disabled>
             {state.centers.filter(center => center.id === linked.pusat_riset_id).map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
           </select></Field> : <Field label="Pusat Riset" help={person?.pusat_riset_id != null ? 'Pusat riset Tim Program tidak didanai proposal ini; pilih pusat riset proposal.' : proposal?.pusat_riset_ids?.length ? 'Hanya pusat riset yang didanai proposal ini.' : undefined}><select name="pusat_riset_id" defaultValue={selected?.pusat_riset_id ?? ''} required>
             <option value="">Pilih Pusat Riset</option>
-            {state.centers.filter(center => !proposal?.pusat_riset_ids?.length || proposal.pusat_riset_ids.includes(center.id)).map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
+            {formCenters.map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
           </select></Field>}
           <Field label="Pagu Anggaran (Rp)" help={proposal && <>Sisa pagu proposal: {rupiah(allowance)}<br />Sisa setelah alokasi ini: {rupiah(allowance - Number(pagu))}</>}><RupiahInput name="pagu" min={0} value={pagu} onValueChange={setPagu} required /></Field>
           <div className="form-actions">{selected && <button type="button" className="button" onClick={() => edit(null)}>Batal</button>}<button className="button primary" disabled={saving}><Save size={16} /> Simpan Periset</button></div>
         </form>
-      </section>
+      </section>}
       <section className="card review-queue">
         <h2>Daftar Periset</h2>
         {state.researchers.length > 0 && <div className="researcher-filters">
@@ -750,10 +763,10 @@ function Researchers({ state, write, saving }) {
         {state.researchers.length > 0 && <p className="researcher-filter-summary" role="status">
           Menampilkan <strong>{listedResearchers.length}</strong> dari {state.researchers.length} periset · Total pagu <strong>{rupiah(listedTotals.pagu)}</strong> · Sisa pagu <strong>{rupiah(listedTotals.remaining)}</strong>
         </p>}
-        <Table headers={['Nama Periset', 'Proposal', 'Pusat Riset', 'Pagu Anggaran', 'Sisa Pagu', 'Aksi']}>
-          {listedResearchers.length ? listedResearchers.map(p => <tr key={p.id}><td><strong>{researcherNames.get(p.id)}</strong>{p.tim_program_id && <> <span className="tim-program-badge" title="Tertaut ke database Tim Program">Tim Program</span></>}</td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.pagu)}</td><td>{rupiah(researcherBudget(p, state.transactions).remaining)}</td><td><div className="actions"><button className="button" disabled={saving} onClick={() => edit(p)}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
+        <Table headers={['Nama Periset', 'Proposal', 'Pusat Riset', 'Pagu Anggaran', 'Sisa Pagu', ...(manage ? ['Aksi'] : [])]}>
+          {listedResearchers.length ? listedResearchers.map(p => <tr key={p.id}><td><strong>{researcherNames.get(p.id)}</strong>{p.tim_program_id && <> <span className="tim-program-badge" title="Tertaut ke database Tim Program">Tim Program</span></>}</td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.pagu)}</td><td>{rupiah(researcherBudget(p, state.transactions).remaining)}</td>{manage && <td>{managesResearcher(state, p) && <div className="actions"><button className="button" disabled={saving} onClick={() => edit(p)}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
             if (await confirmAction({ title: 'Hapus data periset ini?', detail: p.name, label: 'Hapus', destructive: true }) && await change(api => api.deleteResearcher(state, p.id), 'Data periset dihapus.') && editing === p.id) edit(null)
-          }}>Hapus</button></div></td></tr>) : <tr><td colSpan="6" className="empty">{state.researchers.length ? 'Tidak ada periset yang cocok dengan filter.' : 'Belum ada data periset.'}</td></tr>}
+          }}>Hapus</button></div>}</td>}</tr>) : <tr><td colSpan={manage ? 6 : 5} className="empty">{state.researchers.length ? 'Tidak ada periset yang cocok dengan filter.' : 'Belum ada data periset.'}</td></tr>}
         </Table>
       </section>
     </div>
@@ -774,6 +787,7 @@ function CenterBudgetPicker({ centers, selected, researcherId, researcherLabels,
   </section>
 }
 function Dashboard({ state }) {
+  const manage = canManageTransactions(state.role)
   const [currentYear] = useState(() => new Date().getFullYear())
   const years = fiscalYearOptions(state.proposals.map(proposal => proposal.fiscal_year), currentYear)
   const [fiscalYear, setFiscalYear] = useState(String(currentYear))
@@ -792,7 +806,7 @@ function Dashboard({ state }) {
   function selectCenter(key) { setCenterKey(key); setResearcherId('') }
   const auditNoted = annualState.transactions.filter(t => t.audit_status === 'NOTED')
   const auditProposal = annualState.proposals.find(p => p.id === auditNoted[0]?.proposal_id)
-  return <><DashboardIntro eyebrow={'Dashboard ' + roleLabel(state.role)} title={'Selamat Datang, ' + state.auth.user.name} description="Kelola transaksi dan pantau anggaran proposal Anda.">
+  return <><DashboardIntro eyebrow={'Dashboard ' + roleLabel(state.role)} title={'Selamat Datang, ' + state.auth.user.name} description={manage ? 'Kelola transaksi dan pantau anggaran proposal Anda.' : 'Pantau anggaran seluruh proposal dan pusat riset (hanya lihat).'}>
     <div className="dashboard-intro-actions">
       <Field label="Tahun Anggaran"><select aria-label="Tahun Anggaran" value={year} onChange={event => { setFiscalYear(event.target.value); selectCenter('') }}>{years.map(value => <option key={value} value={value}>{value}</option>)}</select></Field>
       <Field label="Anggaran Riset"><select aria-label="Anggaran Riset" value={budgetSource} onChange={event => { setBudgetSource(event.target.value); selectCenter('') }}>
@@ -800,20 +814,20 @@ function Dashboard({ state }) {
         <option value="RIIM">RIIM</option>
       </select></Field>
       <button type="button" className={'button' + (perCenter ? ' primary' : '')} aria-pressed={perCenter} onClick={() => { setPerCenter(value => !value); selectCenter('') }}><Users size={16} /> Per Pusat Riset</button>
-      <Link className="button" to="/transactions/create"><Plus size={16} /> Tambah Transaksi</Link>
+      {manage && <Link className="button" to="/transactions/create"><Plus size={16} /> Tambah Transaksi</Link>}
     </div>
   </DashboardIntro>
     {budgetSource === 'RIIM' && !annualState.proposals.length && <p className="card empty">Belum ada proposal anggaran RIIM untuk tahun ini.</p>}
     {perCenter && <CenterBudgetPicker centers={centers} selected={selectedCenter} researcherId={selectedResearcher ? researcherId : ''} researcherLabels={researcherOptionLabels(state.researchers, state.centers ?? [])} onCenter={selectCenter} onResearcher={setResearcherId} budgetSource={budgetSource} />}
     <ResearchBudget key={budgetSource + '-' + (selectedCenter?.key ?? '') + '-' + (selectedResearcher ? researcherId : '')} state={scopedState} fiscalYear={year} trendYear={year} scopeLabel={scopeLabel} cashTransactions={annualState.transactions} />
-    <section className="card"><h2>Kas Umum</h2><p>Kas umum ditampilkan terpisah dan belum dikelompokkan berdasarkan anggaran riset.</p><TransactionRows rows={yearState.transactions.filter(t => t.proposal_id === null).slice(0, 5)} /><Link className="text-link" to="/transactions">Lihat Semua Transaksi Kas Umum →</Link></section>
-    {auditNoted.length > 0 && <div className="audit-banner"><Shield size={17} /><div><strong>Catatan Audit</strong><div>Terdapat <b>{auditNoted.length}</b> transaksi dengan catatan dari auditor yang perlu diperhatikan. <Link className="button audit-button" to={transactionLink(auditProposal)}>{auditProposal ? 'Lihat Transaksi' : 'Lihat Kas Umum'} →</Link></div></div></div>}
+    <section className="card"><h2>Kas Umum</h2><p>Kas umum ditampilkan terpisah dan belum dikelompokkan berdasarkan anggaran riset.</p><TransactionRows rows={yearState.transactions.filter(t => t.proposal_id === null).slice(0, 5)} readOnly={!manage} />{manage && <Link className="text-link" to="/transactions">Lihat Semua Transaksi Kas Umum →</Link>}</section>
+    {auditNoted.length > 0 && <div className="audit-banner"><Shield size={17} /><div><strong>Catatan Audit</strong><div>Terdapat <b>{auditNoted.length}</b> transaksi dengan catatan dari auditor yang perlu diperhatikan.{manage && <> <Link className="button audit-button" to={transactionLink(auditProposal)}>{auditProposal ? 'Lihat Transaksi' : 'Lihat Kas Umum'} →</Link></>}</div></div></div>}
     {annualState.proposals.map(p => {
       const rows = annualState.transactions.filter(trx => trx.proposal_id === p.id)
       const budget = budgetSummary(p, rows)
       const percent = budget.ceiling > 0 ? Math.round(budget.realized * 100 / budget.ceiling) : 0
       return <section className="card dashboard-card" key={p.id}>
-        <div className="card-title"><div><h2>{p.title}</h2><code className="code-pill">{p.contract_number || '—'}</code></div><Link className="button primary" to={transactionLink(p) + '/create'}><Plus size={16} /> Tambah Transaksi</Link></div>
+        <div className="card-title"><div><h2>{p.title}</h2><code className="code-pill">{p.contract_number || '—'}</code></div>{manage && <Link className="button primary" to={transactionLink(p) + '/create'}><Plus size={16} /> Tambah Transaksi</Link>}</div>
         <div className="budget-usage-grid"><div className="budget-usage-progress">
           <div className="metric">
             <div className="metric-line"><span>Transaksi disetujui</span><b>{percent}%</b></div>
@@ -827,9 +841,9 @@ function Dashboard({ state }) {
           <p>Status pencairan/SP2D belum dicatat dalam sistem.</p>
         </div></div>
         <h3><History size={16} /> Aktivitas Terakhir</h3>
-        <TransactionRows proposal={p} rows={rows.slice(0, 5)} />
-        {rows.slice(5).some(t => t.review) && <details><summary>Hasil verifikasi lainnya</summary><TransactionRows proposal={p} rows={rows.slice(5).filter(t => t.review)} /></details>}
-        <Link className="text-link" to={transactionLink(p)}>Lihat Semua Transaksi →</Link>
+        <TransactionRows proposal={p} rows={rows.slice(0, 5)} readOnly={!manage} />
+        {rows.slice(5).some(t => t.review) && <details><summary>Hasil verifikasi lainnya</summary><TransactionRows proposal={p} rows={rows.slice(5).filter(t => t.review)} readOnly={!manage} /></details>}
+        {manage && <Link className="text-link" to={transactionLink(p)}>Lihat Semua Transaksi →</Link>}
       </section>
     })}
   </>
@@ -960,7 +974,7 @@ function ProposalList({ state, write, saving, role }) {
     <Table headers={['Proposal', 'Pelaksana / Pusat Riset', 'Jenis / Status', 'Total Pendanaan', 'Progres', 'Verifikasi Transaksi', 'Aksi']}>{rows.length ? rows.map(p => {
       const submissions = state.transactions.filter(t => t.proposal_id === p.id && t.status !== 'DRAFT')
       const total = approvedTotal(submissions)
-      return <tr key={p.id}><td><Link to={proposalLink(p)}><strong>{p.title}</strong></Link><small>Tahun anggaran {p.fiscal_year}</small><small>ID Program: <code>{p.program_project_id || '—'}</code></small><small><code>{p.contract_number || '—'}</code></small><small>{[p.scheme, p.period].filter(Boolean).join(' · ') || '—'}</small></td><td>{p.researcher_name}<small>{centerNames(p) || '—'}</small></td><td><span className="status">{types[p.type]}</span><small>{proposalStatuses[p.proposal_status]}</small></td><td><code>{rupiah(p.total_fund)}</code></td><td className="list-progress">{Math.round(total * 100 / p.total_fund)}% <progress value={total} max={p.total_fund} /><small><code>{rupiah(total)}</code></small></td><td>{submissions.length ? <ul className="review-list">{submissions.map(trx => <li key={trx.id}>{canReviewTransactions(role) && trx.created_by !== state.auth.user.id ? <Link to={'/verifikasi/' + trx.id}>{trx.description}</Link> : canManageTransactions(role) ? <Link to={transactionLink(p) + '/' + trx.id}>{trx.description}</Link> : trx.description} <Status value={trx.status} /><TransactionNumbers trx={trx} /><ReviewNote review={trx.review} /></li>)}</ul> : '—'}</td><td><div className="actions"><Link className="icon details-link" to={proposalLink(p)} aria-label="Lihat Detail Proposal"><FileText size={16} /></Link>{operator && <><button className="button" onClick={() => edit(p)}>Edit Proposal</button><button className="button danger-text" disabled={saving} onClick={async () => {
+      return <tr key={p.id}><td><Link to={proposalLink(p)}><strong>{p.title}</strong></Link><small>Tahun anggaran {p.fiscal_year}</small><small>ID Program: <code>{p.program_project_id || '—'}</code></small><small><code>{p.contract_number || '—'}</code></small><small>{[p.scheme, p.period].filter(Boolean).join(' · ') || '—'}</small></td><td>{p.researcher_name}<small>{centerNames(p) || '—'}</small></td><td><span className="status">{types[p.type]}</span><small>{proposalStatuses[p.proposal_status]}</small></td><td><code>{rupiah(p.total_fund)}</code></td><td className="list-progress">{Math.round(total * 100 / p.total_fund)}% <progress value={total} max={p.total_fund} /><small><code>{rupiah(total)}</code></small></td><td>{submissions.length ? <ul className="review-list">{submissions.map(trx => <li key={trx.id}>{canVerifyTransaction(state, trx) ? <Link to={'/verifikasi/' + trx.id}>{trx.description}</Link> : canManageTransactions(role) ? <Link to={transactionLink(p) + '/' + trx.id}>{trx.description}</Link> : trx.description} <Status value={trx.status} /><TransactionNumbers trx={trx} /><ReviewNote review={trx.review} /></li>)}</ul> : '—'}</td><td><div className="actions"><Link className="icon details-link" to={proposalLink(p)} aria-label="Lihat Detail Proposal"><FileText size={16} /></Link>{operator && <><button className="button" onClick={() => edit(p)}>Edit Proposal</button><button className="button danger-text" disabled={saving} onClick={async () => {
         if (await confirmAction({ title: 'Hapus proposal ini?', detail: p.title, label: 'Hapus', destructive: true }) && await change(api => api.deleteProposal(state, p.id), 'Proposal dihapus.') && editing === p.id) setEditing(null)
       }}>Hapus Proposal</button></>}</div></td></tr>
     }) : <tr><td colSpan="7" className="empty">Tidak ada data proposal yang cocok.</td></tr>}</Table>
@@ -1123,12 +1137,16 @@ function BudgetReport({ state }) {
 }
 function Approvals({ state, role }) {
   const [status, setStatus] = useState('')
-  const rows = state.transactions.filter(t => t.status !== 'DRAFT' && (!status || t.status === status))
-  const review = canReviewTransactions(role) ? trx => trx.created_by !== state.auth.user.id && <Link className="button" to={'/verifikasi/' + trx.id}>Lihat Detail</Link> : undefined
-  return <><PageHeading title="Verifikasi Pembayaran" subtitle="Pantau transaksi yang diajukan untuk verifikasi." />
+  const picRole = isPic(role)
+  const rows = state.transactions.filter(t => t.status !== 'DRAFT' && (!status || t.status === status)
+    && (!picRole || picManagesResearcher(state, t.researcher_id)))
+  const review = trx => canVerifyTransaction(state, trx) && <Link className="button" to={'/verifikasi/' + trx.id}>Lihat Detail</Link>
+  const proposals = picRole ? state.proposals.filter(p => rows.some(t => t.proposal_id === p.id)) : state.proposals
+  return <><PageHeading title="Verifikasi Pembayaran" subtitle={picRole ? 'Verifikasi transaksi periset di pusat riset Anda.' : 'Pantau transaksi yang diajukan untuk verifikasi.'} />
     <div className="filters"><Field label="Status"><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">Semua Status</option>{['PENDING','APPROVED','REJECTED'].map(s=><option key={s} value={s}>{labels[s]}</option>)}</select></Field></div>
-    <section className="card"><h2>Kas Umum · Proposal: —</h2><TransactionRows rows={rows.filter(t => t.proposal_id === null)} manage={review} readOnly /></section>
-    {state.proposals.map(p => <section className="card" key={p.id}><h2>{p.title}</h2><TransactionRows proposal={p} rows={rows.filter(t => t.proposal_id === p.id)} manage={review} readOnly /></section>)}
+    {!picRole && <section className="card"><h2>Kas Umum · Proposal: —</h2><TransactionRows rows={rows.filter(t => t.proposal_id === null)} manage={review} readOnly /></section>}
+    {picRole && !proposals.length && <p className="card empty">Belum ada transaksi periset pusat riset Anda{status ? ' dengan status ini' : ''}.</p>}
+    {proposals.map(p => <section className="card" key={p.id}><h2>{p.title}</h2><TransactionRows proposal={p} rows={rows.filter(t => t.proposal_id === p.id)} manage={review} readOnly /></section>)}
   </>
 }
 function Guide() {
@@ -1153,8 +1171,9 @@ function Guide() {
     { title: 'Peran & Hak Akses', Icon: Users, content: <div className="role-cards">
       <div className="card"><Shield size={24} aria-hidden="true" /><h3>Administrator, Operator, Ketua Divisi, Tim Keuangan</h3><p>Keempat peran ini memiliki akses penuh yang sama: mengelola proposal, pusat riset, periset, transaksi, RPD, SPPD, dan pembelian, memverifikasi pengajuan, membuka semua laporan, serta mengatur role akun di <strong>Manajemen Riset → Kelola Akun</strong>. Akun tidak dapat memverifikasi transaksi yang diajukannya sendiri dan tidak dapat mengubah role-nya sendiri.</p></div>
       <div className="card"><ClipboardList size={24} aria-hidden="true" /><h3>Tim Program</h3><p>Dapat melihat daftar dan detail proposal serta <strong>Laporan Diagram</strong>, tanpa mengubah data.</p></div>
+      <div className="card"><Building2 size={24} aria-hidden="true" /><h3>PIC Pusat Riset</h3><p>Memegang periset di satu pusat riset (satu pusat dapat memiliki lebih dari satu PIC). Untuk periset di pusatnya, PIC dapat mengelola <strong>Data Periset</strong>, memverifikasi transaksi di <strong>Verifikasi Pembayaran</strong>, membuat dan memverifikasi ajuan RPD, memverifikasi ajuan SPPD, serta mencatat pembelian di <strong>Rekap Pembelian</strong>. Persetujuan cukup dari PIC atau operator. Dashboard dan daftar proposal seluruh pusat riset dapat dilihat tanpa diubah. Pusat riset PIC diatur di <strong>Kelola Akun</strong>.</p></div>
       <div className="card"><CircleUserRound size={24} aria-hidden="true" /><h3>Periset</h3><p>Dapat melihat proposal yang ditautkan ke akunnya dan membuat ajuan Rencana Penarikan Dana (RPD) berisi rincian barang serta ajuan SPPD. Ajuan dapat disimpan sebagai draf, dikirim untuk verifikasi, dan perubahan setelah diajukan atau disetujui akan meminta verifikasi ulang. Akun periset harus ditautkan ke data periset di <strong>Kelola Akun</strong>.</p></div>
-      <div className="card"><Users size={24} aria-hidden="true" /><h3>Akun baru</h3><p>Akun dibuat di Supabase Dashboard (<strong>Authentication → Users → Add user</strong>). Setelah itu akun muncul di <strong>Kelola Akun</strong> dengan status <em>Belum ada role</em>; pilih <strong>Atur</strong> untuk memberi nama tampilan, role, dan, untuk periset, data periset yang ditautkan. Akun tanpa role belum dapat membuka aplikasi.</p></div>
+      <div className="card"><Users size={24} aria-hidden="true" /><h3>Akun baru</h3><p>Akun dibuat di Supabase Dashboard (<strong>Authentication → Users → Add user</strong>). Setelah itu akun muncul di <strong>Kelola Akun</strong> dengan status <em>Belum ada role</em>; pilih <strong>Atur</strong> untuk memberi nama tampilan, role, dan data periset yang ditautkan (untuk periset) atau pusat riset yang dipegang (untuk PIC). Akun tanpa role belum dapat membuka aplikasi.</p></div>
     </div> },
     { title: 'Proposal & Pusat Riset', Icon: ClipboardList, content: <div className="card"><ol>
       <li>Masuk ke <strong>Manajemen Riset → Daftar Proposal</strong> dan pilih <strong>Tambah Proposal</strong>. Isi <strong>Judul Proposal</strong>, <strong>Pelaksana</strong> sebagai teks bebas, tahun anggaran, dan metadata yang tersedia.</li>

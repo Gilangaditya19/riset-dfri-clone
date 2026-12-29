@@ -23,6 +23,15 @@ test('Tim Keuangan and administrators receive pending submissions they can revie
   }
 })
 
+test('PIC receives pending submissions of the researchers in its center only', () => {
+  const picState = { role: 'pic', picCenterId: 7, researchers: [{ id: 1, pusat_riset_id: 7 }, { id: 2, pusat_riset_id: 8 }] }
+  const own = { ...pending, researcher_id: 1 }
+  const other = { ...pending, id: 4, researcher_id: 2 }
+  assert.deepEqual(transactionNotifications([own, other], 'pic', 'pic', picState).map(notice => notice.to), ['/verifikasi/3'])
+  assert.equal(canAccessRoute('pic', '/verifikasi/3'), true)
+  assert.deepEqual(transactionNotifications([own], 'pic', 'pic'), [])
+})
+
 test('reviewers do not get a review notice for their own submissions but still see their decisions', () => {
   const ownPending = { ...pending, created_by: 'finance' }
   const ownDecision = { ...approved, created_by: 'finance' }
@@ -95,7 +104,7 @@ test('operators and administrators receive pending RPD requests; researchers rec
   const pendingRpd = { id: 8, researcher_id: 2, proposal_id: 3, status: 'PENDING', created_by: 'researcher', version: 2, updated_at: '2026-12-17T10:00:00Z' }
   const approvedRpd = { ...pendingRpd, status: 'APPROVED', reviewer_note: null, version: 3 }
   const rejectedRpd = { ...pendingRpd, id: 9, status: 'REJECTED', reviewer_note: 'Lengkapi spesifikasi', version: 4 }
-  for (const role of ['operator', 'admin']) {
+  for (const role of ['operator', 'admin', 'pic']) {
     const [notice] = rpdNotifications([pendingRpd], role, role)
     assert.equal(notice.title, 'Ajuan RPD menunggu verifikasi')
     assert.equal(notice.to, '/rpd')

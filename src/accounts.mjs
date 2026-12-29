@@ -6,6 +6,7 @@ export const accountRoles = [
   ['ketua_divisi', 'Ketua Divisi'],
   ['finance', 'Tim Keuangan'],
   ['program', 'Tim Program'],
+  ['pic', 'PIC Pusat Riset'],
   ['researcher', 'Periset'],
 ]
 const roleLabels = new Map(accountRoles)
@@ -25,6 +26,7 @@ export function mapAccount(row) {
     last_sign_in_at: row.last_sign_in_at ?? null,
     disabled: Boolean(row.disabled),
     researcher_id: row.researcher_id == null ? null : Number(row.researcher_id),
+    pic_pusat_riset_id: row.pic_pusat_riset_id == null ? null : Number(row.pic_pusat_riset_id),
   }
 }
 
@@ -47,6 +49,7 @@ export function accountSummary(accounts) {
     total: active.length,
     withoutRole: active.filter(account => !account.role).length,
     researchersWithoutLink: active.filter(account => account.role === 'researcher' && account.researcher_id === null).length,
+    pics: active.filter(account => account.role === 'pic').length,
   }
 }
 
@@ -63,5 +66,7 @@ export function normalizeAccountInput(input) {
   if (display_name.length > 120) throw new Error('Nama tampilan maksimal 120 karakter.')
   const researcher = role === 'researcher' && input.researcher_id ? Number(input.researcher_id) : null
   if (researcher !== null && !Number.isSafeInteger(researcher)) throw new Error('Pilih data periset yang valid.')
-  return { role, display_name, researcher_id: researcher }
+  const center = role === 'pic' ? Number(input.pusat_riset_id) : null
+  if (role === 'pic' && (!input.pusat_riset_id || !Number.isSafeInteger(center) || center <= 0)) throw new Error('Pilih pusat riset yang dipegang PIC.')
+  return { role, display_name, researcher_id: researcher, pusat_riset_id: center }
 }
