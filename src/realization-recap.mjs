@@ -171,9 +171,16 @@ export function realizationRecap(state, options) {
     row.count++
   }
   for (const transaction of pendingRows) jenisRow(jenisOf(transaction)).pending += amountOf(transaction)
+  // A general pos (Semua Jenis Belanja, or an older name such as Anggaran Proposal) keeps its own pagu, while
+  // its transactions count under the jenis chosen on them. Its sisa is the pagu minus everything booked on it.
+  const bookedOn = name => sum(approved.filter(transaction => itemNameOf(transaction.proposal_id, transaction.budget_item_id) === name).map(amountOf))
   const jenis = [...jenisRows.values()]
     .filter(row => standardRabIndex(row.name) < STANDARD_RAB_ITEMS.length || row.ceiling || row.realized || row.pending)
-    .map(row => ({ ...row, remaining: row.ceiling ? row.ceiling - row.realized : null }))
+    .map(row => {
+      const general = standardRabIndex(row.name) >= STANDARD_RAB_ITEMS.length && row.name !== NO_ITEM && row.ceiling
+      const posRealized = general ? bookedOn(row.name) : null
+      return { ...row, posRealized, remaining: row.ceiling ? row.ceiling - (general ? posRealized : row.realized) : null }
+    })
     .sort((a, b) => standardRabIndex(a.name) - standardRabIndex(b.name) || a.name.localeCompare(b.name, 'id'))
 
   // Periset × jenis belanja: how each researcher's realisasi (taken from their one pagu) splits over the pos.

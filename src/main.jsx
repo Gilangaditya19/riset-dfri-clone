@@ -968,7 +968,7 @@ function ProposalEditor({ proposal, centers, researchers, fiscalYears, defaultFi
         {strayResearchers.length > 0 && <p className="purchase-warning" role="status">Periset berikut masih terdaftar di pusat riset yang tidak dipilih: {strayResearchers.map(researcher => researcher.name + ' (' + (centerNames.get(researcher.pusat_riset_id) ?? 'tanpa pusat') + ')').join(', ')}. Ubah pusatnya di Data Periset agar pembagian anggaran per pusat sesuai.</p>}
       </fieldset>
       <section className="rab-editor" aria-label="Rincian RAB">
-        <div className="card-title"><div><h3>Rincian Pos RAB</h3><p>Jenis belanja baku: Belanja Bahan Riset, Belanja Jasa Lainnya, Jasa Profesi, dan Perjalanan Dinas. Jumlah pagu seluruh pos menjadi total RAB, lalu dibagi lagi ke periset di Data Periset.</p></div><button type="button" className="button" onClick={addBudgetItem} disabled={!nextStandardRabName(budgetItems)} title={nextStandardRabName(budgetItems) ? undefined : 'Keempat jenis belanja sudah ada.'}><Plus size={15} /> Tambah Pos</button></div>
+        <div className="card-title"><div><h3>Rincian Pos RAB</h3><p>Jenis belanja baku: Belanja Bahan Riset, Belanja Jasa Lainnya, Jasa Profesi, dan Perjalanan Dinas. Pilih <strong>Semua Jenis Belanja</strong> bila pagu tidak dirinci per jenis: transaksi jenis belanja apa pun yang tidak punya pos sendiri dicatat di pos itu. Jumlah pagu seluruh pos menjadi total RAB, lalu dibagi lagi ke periset di Data Periset.</p></div><button type="button" className="button" onClick={addBudgetItem} disabled={!nextStandardRabName(budgetItems)} title={nextStandardRabName(budgetItems) ? undefined : 'Semua jenis belanja sudah ada.'}><Plus size={15} /> Tambah Pos</button></div>
         {budgetItems.map(item => {
           const used = proposal && transactions.some(transaction => transaction.proposal_id === proposal.id && transaction.budget_item_id === item.id)
           return <div className="rab-item-fields" key={item.id}>
@@ -1136,7 +1136,7 @@ function TransactionForm({ proposal: initialProposal, trx, state, write, saving 
   // with that name, or the proposal's only pos). The money always comes from the researcher's pagu.
   const autoItem = proposal ? budgetItemForJenis(items, data.jenis_belanja) : null
   const effective = debit ? data : { ...data, budget_item_id: autoItem ? String(autoItem.id) : data.budget_item_id }
-  const namedItem = name => items.find(item => standardJenis(item.name) === name)
+  const namedItem = name => budgetItemForJenis(items, name)
   const bookedItem = autoItem ?? items.find(item => String(item.id) === String(data.budget_item_id))
   const bku = trx && trx.transaction_date.slice(0, 7) === data.transaction_date.slice(0, 7) ? trx.bku_number : null
   const large = largeDebit(data, state.proposals)

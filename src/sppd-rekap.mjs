@@ -1,3 +1,4 @@
+import { isAllJenis } from './rab-items.mjs'
 import { sppdCosts } from './sppd.mjs'
 
 // Supporting documents of an SPPD realization. Only the kwitansi is required before submitting.
@@ -67,7 +68,7 @@ export const realizationTotal = values => SPPD_COST_FIELDS.reduce((sum, [key]) =
 // RAB line most likely meant for travel, so the form starts with a sensible choice.
 export function suggestedBudgetItem(proposal) {
   const items = proposal?.budget_items ?? []
-  return items.find(item => /perjalanan|sppd|dinas|travel/i.test(item.name)) ?? (items.length === 1 ? items[0] : null)
+  return items.find(item => /perjalanan|sppd|dinas|travel/i.test(item.name)) ?? items.find(item => isAllJenis(item.name)) ?? (items.length === 1 ? items[0] : null)
 }
 
 export function realizationForm(realization, request, proposal, today) {

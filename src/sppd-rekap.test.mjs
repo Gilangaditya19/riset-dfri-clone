@@ -42,6 +42,7 @@ test('suggestedBudgetItem prefers a travel RAB line', () => {
   assert.equal(suggestedBudgetItem(proposal).id, 2)
   assert.equal(suggestedBudgetItem({ budget_items: [{ id: 9, name: 'Operasional' }] }).id, 9)
   assert.equal(suggestedBudgetItem({ budget_items: [{ id: 1, name: 'A' }, { id: 2, name: 'B' }] }), null)
+  assert.equal(suggestedBudgetItem({ budget_items: [{ id: 1, name: 'Belanja Bahan Riset' }, { id: 5, name: 'Semua Jenis Belanja' }] }).id, 5)
 })
 
 test('realizationForm starts empty with the travel RAB line and the return date', () => {

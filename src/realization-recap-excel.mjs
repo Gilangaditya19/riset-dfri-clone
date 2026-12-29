@@ -80,7 +80,7 @@ export function buildRecapWorkbook(ExcelJS, recap, flow, { title, filters = [] }
     ['Total', recap.realized, recap.count, share(recap.realized)])
 
   table('SERAPAN PER JENIS BELANJA', ['Jenis Belanja', 'Pagu Pos RAB', 'Realisasi', 'Jumlah Transaksi', 'Sisa', '% Serapan', '% dari Realisasi', 'Menunggu Verifikasi'],
-    recap.jenis.map(row => [row.name, row.ceiling, row.realized, row.count, row.remaining, row.ceiling ? absorption(row.realized, row.ceiling) : null, share(row.realized), row.pending]),
+    recap.jenis.map(row => [row.name, row.ceiling, row.realized, row.count, row.remaining, row.ceiling ? absorption(row.posRealized ?? row.realized, row.ceiling) : null, share(row.realized), row.pending]),
     ['text', 'money', 'money', 'count', 'money', 'percent', 'percent', 'money'],
     ['Total', recap.ceiling, recap.realized, recap.count, recap.remaining, absorption(recap.realized, recap.ceiling), share(recap.realized), recap.pending])
 
