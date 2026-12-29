@@ -1,5 +1,6 @@
 import { isDebit } from './transaction-ledger.mjs'
 import { STANDARD_RAB_ITEMS, jenisBelanja, standardJenis, standardRabIndex } from './rab-items.mjs'
+import { fundingLabel, fundingOptions } from './funding-types.mjs'
 
 // Rekap Realisasi: approved Kredit transactions of one fiscal year, summed by month, procurement method,
 // funding source, research center, researcher and proposal, plus the cash balance. Every table adds up to the same
@@ -8,7 +9,6 @@ import { STANDARD_RAB_ITEMS, jenisBelanja, standardJenis, standardRabIndex } fro
 export const realizationRecapPath = '/reports/realization'
 export const MONTH_LABELS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 export const METHOD_LABELS = { 'E-COM': 'E-Commerce', PENYEDIA: 'Penyedia', SWAKELOLA: 'Swakelola', NONE: 'Tanpa metode' }
-export const FUNDING_LABELS = { BKU: 'BKU', RIIM: 'RIIM' }
 export const NO_CENTER = 'none'
 export const UNALLOCATED = 'unallocated'
 export const NO_RESEARCHER = 'no-researcher'
@@ -77,10 +77,15 @@ export function realizationRecap(state, options) {
     method.count++
   }
 
-  // Per sumber dana (proposal funding source).
+  // Per sumber dana: jenis anggaran TA ini (jenis_anggaran), ditambah kode lain yang masih dipakai proposalnya.
   const proposalById = new Map(proposals.map(proposal => [proposal.id, proposal]))
-  const sources = Object.keys(FUNDING_LABELS).map(key => ({ key, label: FUNDING_LABELS[key], ceiling: 0, realized: 0, pending: 0 }))
-  const sourceOf = proposal => sources.find(row => row.key === (proposal?.funding_source ?? 'BKU')) ?? sources[0]
+  const sources = fundingOptions(state, year).map(option => ({ key: option.kode, label: fundingLabel(option), ceiling: 0, realized: 0, pending: 0 }))
+  const sourceOf = proposal => {
+    const key = proposal?.funding_source ?? 'BKU'
+    let row = sources.find(source => source.key === key)
+    if (!row) sources.push(row = { key, label: key, ceiling: 0, realized: 0, pending: 0 })
+    return row
+  }
   if (centerFiltered) for (const researcher of researchers) sourceOf(proposalById.get(researcher.proposal_id)).ceiling += Number(researcher.pagu) || 0
   else for (const proposal of proposals) sourceOf(proposal).ceiling += Number(proposal.total_fund) || 0
   for (const transaction of approved) sourceOf(proposalById.get(transaction.proposal_id)).realized += amountOf(transaction)

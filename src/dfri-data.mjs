@@ -7,6 +7,7 @@ import { SPPD_DOCUMENT_TYPES, normalizeRealizationInput } from './sppd-rekap.mjs
 import { researcherDeleteBlockers, researcherDeleteMessage } from './researcher-delete.mjs'
 import { compressImage } from './image-compress.mjs'
 import { mapAccount, normalizeAccountInput, normalizeNewAccountInput } from './accounts.mjs'
+import { fundingTypeUsage, missingFundingTypes, normalizeFundingTypeInput } from './funding-types.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
 export const minPasswordLength = 6
@@ -125,6 +126,17 @@ async function loadTimProgramPeople(client) {
   } catch (error) {
     if (!['PGRST205', '42P01'].includes(error.code) || !/\btim_program_people\b/i.test(error.message)) throw error
     return { rows: [], available: false }
+  }
+}
+
+// Jenis anggaran per tahun; null sebelum 202612290003_jenis_anggaran.sql dipasang (BKU/RIIM tetap berlaku).
+async function loadFundingTypes(client) {
+  try {
+    const rows = await allRows(client, 'jenis_anggaran', true)
+    return rows.map(row => ({ id: Number(row.id), fiscal_year: Number(row.fiscal_year), kode: row.kode, nama: row.nama }))
+  } catch (error) {
+    if (!['PGRST205', '42P01'].includes(error.code) || !/\bjenis_anggaran\b/i.test(error.message)) throw error
+    return null
   }
 }
 
@@ -257,7 +269,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       const profile = profiles.find(p => p.id === user.id)
       if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin', 'pic'].includes(profile.role)) throw new Error('Akun ini belum diberi role DFRI. Minta Administrator atau Operator mengaturnya di Kelola Akun.')
       const role = profile.role === 'ketua_divisi' ? 'ketua' : profile.role
-      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap, timProgram] = await Promise.all([
+      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap, timProgram, fundingTypes] = await Promise.all([
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
         allRows(client, 'researchers', true), allRows(client, 'rpd_requests', false),
         canViewPurchases(profile.role) ? loadPurchases(client) : { items: [], documents: [], available: false },
@@ -266,6 +278,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         canViewSppd(profile.role) || canViewSppdRekap(role) ? loadSppdRequests(client) : { rows: [], available: false },
         canViewSppdRekap(role) ? loadSppdRekap(client) : { realizations: [], documents: [], available: false },
         role !== 'researcher' ? loadTimProgramPeople(client) : { rows: [], available: false },
+        loadFundingTypes(client),
       ])
       const researchers = researcherRows.map(row => ({ ...row, id: Number(row.id), proposal_id: Number(row.proposal_id),
         pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) }))
@@ -279,7 +292,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       return { role,
         picCenterId: role === 'pic' && profile.pic_pusat_riset_id != null ? Number(profile.pic_pusat_riset_id) : null,
         auth: { user: { id: user.id, email: user.email, name: profile.display_name, phone: ownResearcher?.phone ?? '', organization: organizations[0] } },
-        researchers, proposals: proposals.map(row => mapProposal(row, proposalCenters.get(Number(row.id)))),
+        researchers, proposals: proposals.map(row => mapProposal(row, proposalCenters.get(Number(row.id)))), fundingTypes,
         transactions: transactions.map(row => ({ ...mapTransaction(row, profiles), researcherName: researcherNames.get(Number(row.researcher_id)) })),
         rpdRequests: rpdRequests.map(row => ({ ...row, id: Number(row.id), researcher_id: Number(row.researcher_id),
           proposal_id: Number(row.proposal_id), items: Array.isArray(row.items) ? row.items : [] })),
@@ -723,14 +736,69 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         ...(scheme !== undefined && { scheme: scheme || null }),
         ...(pusat_riset_ids !== undefined && { pusat_riset_ids, pusat_riset_id: pusat_riset_ids[0] }) }
       const table = client.from('periset')
+      try {
+        if (id) {
+          const previous = state.proposals.find(p => p.id === id)
+          const query = table.update(row).eq('id', id).eq('title', previous.title)
+            .eq('researcher_name', previous.researcher_name).eq('total_fund', previous.total_fund)
+          await requireChanged(previous.pusat_riset_id === null
+            ? query.is('pusat_riset_id', null)
+            : query.eq('pusat_riset_id', previous.pusat_riset_id))
+        } else await result(table.insert(row))
+      } catch (error) {
+        if (error.code === '23503' && /periset_jenis_anggaran_fkey/.test(error.message)) {
+          throw new Error('Jenis anggaran ' + row.funding_source + ' tidak tersedia di TA ' + row.fiscal_year + '. Tambahkan di Manajemen Riset → Jenis Anggaran atau pilih jenis lain.')
+        }
+        throw error
+      }
+    },
+    async saveFundingType(state, input, id) {
+      requireOperator(state)
+      if (!state.fundingTypes) throw new Error('Fitur Jenis Anggaran belum dipasang. Jalankan migrasi 202612290003_jenis_anggaran.sql.')
+      const values = normalizeFundingTypeInput(input)
       if (id) {
-        const previous = state.proposals.find(p => p.id === id)
-        const query = table.update(row).eq('id', id).eq('title', previous.title)
-          .eq('researcher_name', previous.researcher_name).eq('total_fund', previous.total_fund)
-        await requireChanged(previous.pusat_riset_id === null
-          ? query.is('pusat_riset_id', null)
-          : query.eq('pusat_riset_id', previous.pusat_riset_id))
-      } else await result(table.insert(row))
+        const previous = state.fundingTypes.find(type => type.id === id)
+        if (!previous) throw new Error('Jenis anggaran tidak ditemukan. Muat ulang halaman.')
+        if (values.kode !== previous.kode || values.fiscal_year !== previous.fiscal_year) throw new Error('Kode dan tahun jenis anggaran tidak dapat diubah. Tambahkan jenis baru bila perlu.')
+        await requireChanged(client.from('jenis_anggaran').update({ nama: values.nama }).eq('id', id))
+        return
+      }
+      if (state.fundingTypes.some(type => type.fiscal_year === values.fiscal_year && type.kode === values.kode)) {
+        throw new Error('Jenis anggaran ' + values.kode + ' sudah ada di TA ' + values.fiscal_year + '.')
+      }
+      try {
+        await result(client.from('jenis_anggaran').insert(values))
+      } catch (error) {
+        if (error.code === '23505') throw new Error('Jenis anggaran ' + values.kode + ' sudah ada di TA ' + values.fiscal_year + '.')
+        throw error
+      }
+    },
+    async deleteFundingType(state, id) {
+      requireOperator(state)
+      const type = state.fundingTypes?.find(row => row.id === id)
+      if (!type) throw new Error('Jenis anggaran tidak ditemukan. Muat ulang halaman.')
+      const used = fundingTypeUsage(state, type)
+      const inUse = () => new Error('Jenis anggaran ' + type.kode + ' masih dipakai ' + (used || 'beberapa') + ' proposal di TA ' + type.fiscal_year + '. Ganti jenis anggaran proposal itu dulu.')
+      if (used) throw inUse()
+      try {
+        await requireChanged(client.from('jenis_anggaran').delete().eq('id', id))
+      } catch (error) {
+        if (error.code === '23503') throw inUse()
+        throw error
+      }
+    },
+    async copyFundingTypes(state, fromYear, toYear) {
+      requireOperator(state)
+      if (!state.fundingTypes) throw new Error('Fitur Jenis Anggaran belum dipasang. Jalankan migrasi 202612290003_jenis_anggaran.sql.')
+      const rows = missingFundingTypes(state, fromYear, toYear).map(({ kode, nama }) => normalizeFundingTypeInput({ fiscal_year: toYear, kode, nama }))
+      if (!rows.length) throw new Error('Semua jenis anggaran TA ' + fromYear + ' sudah ada di TA ' + toYear + '.')
+      try {
+        await result(client.from('jenis_anggaran').insert(rows))
+      } catch (error) {
+        if (error.code === '23505') throw new Error('Sebagian jenis anggaran sudah ditambahkan di TA ' + toYear + '. Muat ulang halaman lalu coba lagi.')
+        throw error
+      }
+      return rows.length
     },
     async deleteProposal(state, id) {
       requireOperator(state)

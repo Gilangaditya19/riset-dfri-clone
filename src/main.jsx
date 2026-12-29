@@ -12,6 +12,7 @@ import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
 import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows, fundedCenters, researchCenterBudgets, proposalBudgetBreakdown, researcherBudgetRows, stateForOwnResearch, stateForResearchBudget, stateForResearchScope } from './dashboard-budget.mjs'
 import { BudgetReportResults } from './budget-report.mjs'
 import { fiscalYearOptions, stateForFiscalYear } from './fiscal-year.mjs'
+import { fundingLabel, fundingOptions, fundingTypesForYear } from './funding-types.mjs'
 import { chartsReportPath } from './report-charts.mjs'
 import { realizationRecapPath } from './realization-recap.mjs'
 import { cashBalance, isDebit, largeDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
@@ -38,6 +39,7 @@ const SppdRequests = lazy(() => import('./SppdRequests.jsx'))
 const SppdRekap = lazy(() => import('./SppdRekap.jsx'))
 const RealizationRecap = lazy(() => import('./RealizationRecap.jsx'))
 const AccountManagement = lazy(() => import('./AccountManagement.jsx'))
+const FundingTypes = lazy(() => import('./FundingTypes.jsx'))
 const Lightfall = lazy(() => import('./lightfall/Lightfall.jsx'))
 const ShapeWaves = lazy(() => import('./shapewaves/ShapeWaves.jsx'))
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -63,7 +65,7 @@ const titles = {
   '/reports/budget-card': 'Kartu Kendali Anggaran', [chartsReportPath]: 'Laporan Diagram', [realizationRecapPath]: 'Rekap Realisasi', '/user-guide': 'Panduan Pengguna',
   '/settings/profile': 'Profile settings', '/settings/password': 'Password settings', '/settings/appearance': 'Appearance settings',
   '/kwitanku': 'Kwitanku',
-  '/periset': 'Data Periset', '/transactions/create': 'Tambah Transaksi', '/accounts': 'Kelola Akun',
+  '/periset': 'Data Periset', '/transactions/create': 'Tambah Transaksi', '/accounts': 'Kelola Akun', '/jenis-anggaran': 'Jenis Anggaran',
 }
 function navigateLink(to) {
   return e => {
@@ -246,6 +248,7 @@ function Workspace({ api, user }) {
     }
   } else if (path === '/dashboard') page = role === 'researcher' ? <ResearcherDashboard state={state} /> : <Dashboard state={state} />
   else if (path === '/periset') page = <Researchers {...props} />
+  else if (path === '/jenis-anggaran') page = <Suspense fallback={<RocketLoader />}><FundingTypes state={state} write={write} saving={saving} /></Suspense>
   else if (path === '/accounts') page = <Suspense fallback={<RocketLoader />}><AccountManagement state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/rpd') page = <Suspense fallback={<RocketLoader />}><RpdRequests state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/sppd') page = <Suspense fallback={<RocketLoader />}><SppdRequests state={state} write={write} saving={saving} /></Suspense>
@@ -378,7 +381,7 @@ function Login({ signin }) {
   </section></main></SiteFrame>
 }
 const navGroups = [
-  ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals'], ['Data Periset', '/periset'], ['Data RPD', '/rpd'], ['Pengajuan SPPD', '/sppd'], ['Kelola Akun', '/accounts']]],
+  ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals'], ['Jenis Anggaran', '/jenis-anggaran'], ['Data Periset', '/periset'], ['Data RPD', '/rpd'], ['Pengajuan SPPD', '/sppd'], ['Kelola Akun', '/accounts']]],
   ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Pengajuan RPD', '/transactions/rpd'], ['Rekap Pembelian', '/purchases'], ['Rekap SPPD', '/transactions/sppd'], ['Kwitanku', '/kwitanku']]],
   ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card'], ['Laporan Diagram', chartsReportPath], ['Rekap Realisasi', realizationRecapPath]]],
 ]
@@ -856,7 +859,10 @@ function Dashboard({ state }) {
   const [researcherId, setResearcherId] = useState('')
   const year = years.includes(Number(fiscalYear)) ? Number(fiscalYear) : years[0]
   const yearState = stateForFiscalYear(state, year)
-  const annualState = stateForResearchBudget(yearState, budgetSource)
+  // Jenis anggaran mengikuti daftar TA yang dipilih; bila pilihan sebelumnya tidak ada di TA ini, pakai yang pertama.
+  const sourceOptions = fundingOptions(state, year)
+  const source = sourceOptions.some(option => option.kode === budgetSource) ? budgetSource : sourceOptions[0]?.kode ?? ''
+  const annualState = stateForResearchBudget(yearState, source)
   const centers = perCenter ? researchCenterBudgets(annualState) : []
   const selectedCenter = centers.find(center => center.key === centerKey)
   const selectedResearcher = selectedCenter?.rows.find(row => String(row.researcher.id) === researcherId)
@@ -868,17 +874,17 @@ function Dashboard({ state }) {
   return <><DashboardIntro eyebrow={'Dashboard ' + roleLabel(state.role)} title={'Selamat Datang, ' + state.auth.user.name} description={manage ? 'Kelola transaksi dan pantau anggaran proposal Anda.' : 'Pantau anggaran seluruh proposal dan pusat riset (hanya lihat).'}>
     <div className="dashboard-intro-actions">
       <Field label="Tahun Anggaran"><select aria-label="Tahun Anggaran" value={year} onChange={event => { setFiscalYear(event.target.value); selectCenter('') }}>{years.map(value => <option key={value} value={value}>{value}</option>)}</select></Field>
-      <Field label="Anggaran Riset"><select aria-label="Anggaran Riset" value={budgetSource} onChange={event => { setBudgetSource(event.target.value); selectCenter('') }}>
-        <option value="BKU">BKU</option>
-        <option value="RIIM">RIIM</option>
+      <Field label="Anggaran Riset"><select aria-label="Anggaran Riset" value={source} onChange={event => { setBudgetSource(event.target.value); selectCenter('') }} disabled={!sourceOptions.length}>
+        {sourceOptions.length ? sourceOptions.map(option => <option key={option.kode} value={option.kode}>{fundingLabel(option)}</option>) : <option value="">Belum ada jenis anggaran</option>}
       </select></Field>
       <button type="button" className={'button' + (perCenter ? ' primary' : '')} aria-pressed={perCenter} onClick={() => { setPerCenter(value => !value); selectCenter('') }}><Users size={16} /> Per Pusat Riset</button>
       {manage && <Link className="button" to="/transactions/create"><Plus size={16} /> Tambah Transaksi</Link>}
     </div>
   </DashboardIntro>
-    {budgetSource === 'RIIM' && !annualState.proposals.length && <p className="card empty">Belum ada proposal anggaran RIIM untuk tahun ini.</p>}
-    {perCenter && <CenterBudgetPicker centers={centers} selected={selectedCenter} researcherId={selectedResearcher ? researcherId : ''} researcherLabels={researcherOptionLabels(state.researchers, state.centers ?? [])} onCenter={selectCenter} onResearcher={setResearcherId} budgetSource={budgetSource} />}
-    <ResearchBudget key={budgetSource + '-' + (selectedCenter?.key ?? '') + '-' + (selectedResearcher ? researcherId : '')} state={scopedState} fiscalYear={year} trendYear={year} scopeLabel={scopeLabel} cashTransactions={annualState.transactions} />
+    {!sourceOptions.length ? <p className="card empty">Belum ada jenis anggaran untuk TA {year}.{manage && <> <Link className="text-link" to="/jenis-anggaran">Atur Jenis Anggaran</Link></>}</p>
+      : !annualState.proposals.length && <p className="card empty">Belum ada proposal anggaran {source} untuk TA {year}.</p>}
+    {perCenter && <CenterBudgetPicker centers={centers} selected={selectedCenter} researcherId={selectedResearcher ? researcherId : ''} researcherLabels={researcherOptionLabels(state.researchers, state.centers ?? [])} onCenter={selectCenter} onResearcher={setResearcherId} budgetSource={source} />}
+    <ResearchBudget key={source + '-' + (selectedCenter?.key ?? '') + '-' + (selectedResearcher ? researcherId : '')} state={scopedState} fiscalYear={year} trendYear={year} scopeLabel={scopeLabel} cashTransactions={annualState.transactions} />
     <section className="card"><h2>Kas Umum</h2><p>Kas umum ditampilkan terpisah dan belum dikelompokkan berdasarkan anggaran riset.</p><TransactionRows rows={yearState.transactions.filter(t => t.proposal_id === null).slice(0, 5)} readOnly={!manage} />{manage && <Link className="text-link" to="/transactions">Lihat Semua Transaksi Kas Umum →</Link>}</section>
     {auditNoted.length > 0 && <div className="audit-banner"><Shield size={17} /><div><strong>Catatan Audit</strong><div>Terdapat <b>{auditNoted.length}</b> transaksi dengan catatan dari auditor yang perlu diperhatikan.{manage && <> <Link className="button audit-button" to={transactionLink(auditProposal)}>{auditProposal ? 'Lihat Transaksi' : 'Lihat Kas Umum'} →</Link></>}</div></div></div>}
     {annualState.proposals.map(p => {
@@ -907,7 +913,12 @@ function Dashboard({ state }) {
     })}
   </>
 }
-function ProposalEditor({ proposal, centers, researchers, fiscalYears, defaultFiscalYear, transactions, onSave, onCancel, saving }) {
+function ProposalEditor({ proposal, centers, researchers, fiscalYears, defaultFiscalYear, fundingTypesFor, transactions, onSave, onCancel, saving }) {
+  const [fiscalYear, setFiscalYear] = useState(() => String(proposal?.fiscal_year ?? defaultFiscalYear))
+  const fundingChoices = fundingTypesFor(fiscalYear)
+  const [fundingSource, setFundingSource] = useState(() => proposal?.funding_source
+    ?? (fundingChoices.some(type => type.kode === 'BKU') ? 'BKU' : fundingChoices[0]?.kode ?? ''))
+  const fundingValue = fundingChoices.some(type => type.kode === fundingSource) ? fundingSource : ''
   const [budgetItems, setBudgetItems] = useState(() => proposal
     ? proposalBudgetItems(proposal).map(({ id, name, amount }) => ({ id, name, amount }))
     : defaultRabItems())
@@ -933,8 +944,12 @@ function ProposalEditor({ proposal, centers, researchers, fiscalYears, defaultFi
       <div className="proposal-fields">
         <Field label="Judul Proposal"><input name="title" required defaultValue={proposal?.title} /></Field>
         <Field label="Pelaksana"><input name="researcher_name" required defaultValue={proposal?.researcher_name} /></Field>
-        <Field label="Tahun Anggaran"><select name="fiscal_year" required defaultValue={proposal?.fiscal_year ?? defaultFiscalYear}>{fiscalYears.map(year => <option key={year} value={year}>{year}</option>)}</select></Field>
-        <Field label="Sumber Anggaran"><select name="funding_source" defaultValue={proposal?.funding_source ?? 'BKU'}><option value="BKU">BKU</option><option value="RIIM">RIIM</option></select></Field>
+        <Field label="Tahun Anggaran"><select name="fiscal_year" required value={fiscalYear} onChange={event => setFiscalYear(event.target.value)}>{fiscalYears.map(year => <option key={year} value={year}>{year}</option>)}</select></Field>
+        <Field label="Jenis Anggaran" help={!fundingChoices.length ? 'Belum ada jenis anggaran untuk TA ini. Tambahkan di Manajemen Riset → Jenis Anggaran.' : fundingSource && !fundingValue ? 'Jenis ' + fundingSource + ' tidak ada di TA ' + fiscalYear + '. Pilih jenis lain.' : undefined}>
+          <select name="funding_source" required value={fundingValue} onChange={event => setFundingSource(event.target.value)}>
+            <option value="">Pilih jenis anggaran</option>
+            {fundingChoices.map(type => <option key={type.kode} value={type.kode}>{fundingLabel(type)}</option>)}
+          </select></Field>
         <Field label="ID Proyek Tim Program"><input name="program_project_id" maxLength={120} defaultValue={proposal?.program_project_id ?? ''} /></Field>
         <Field label="Total Pagu RAB (Rp)" help="Dihitung otomatis dari seluruh pos RAB."><RupiahInput name="total_fund" value={totalFund} readOnly /></Field>
         <Field label="Jenis"><select name="type" defaultValue={proposal?.type ?? 'UNCLASSIFIED'}>{Object.entries(types).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
@@ -1009,7 +1024,7 @@ function ProposalList({ state, write, saving, role }) {
   return <><PageHeading title="Daftar Proposal Riset" subtitle={'Total ' + rows.length + ' proposal ditemukan.'}><div className="actions">{operator && <button className="button primary" onClick={() => edit()}><Plus size={16} /> Tambah Proposal</button>}<button className="button" onClick={exportList}><FileSpreadsheet size={15} /> Export CSV</button></div></PageHeading>
     {error && <p className="error" role="alert">{error}</p>}
     {operator && editing !== null && <div className="proposal-management">
-      <ProposalEditor key={editing} proposal={state.proposals.find(p => p.id === editing)} centers={state.centers} researchers={state.researchers} fiscalYears={fiscalYears} defaultFiscalYear={defaultFiscalYear} transactions={state.transactions} saving={saving} onCancel={() => setEditing(null)} onSave={async input => {
+      <ProposalEditor key={editing} proposal={state.proposals.find(p => p.id === editing)} centers={state.centers} researchers={state.researchers} fiscalYears={fiscalYears} defaultFiscalYear={defaultFiscalYear} fundingTypesFor={year => fundingTypesForYear(state, year)} transactions={state.transactions} saving={saving} onCancel={() => setEditing(null)} onSave={async input => {
         if (await change(api => api.saveProposal(state, input, editing === 'new' ? null : editing), 'Proposal disimpan.', true)) setEditing(null)
       }} />
     </div>}
@@ -1235,7 +1250,8 @@ function Guide() {
       <div className="card"><Users size={24} aria-hidden="true" /><h3>Akun baru</h3><p>Akun dibuat di Supabase Dashboard (<strong>Authentication → Users → Add user</strong>). Setelah itu akun muncul di <strong>Kelola Akun</strong> dengan status <em>Belum ada role</em>; pilih <strong>Atur</strong> untuk memberi nama tampilan, role, dan data periset yang ditautkan (untuk periset) atau pusat riset yang dipegang (untuk PIC). Akun tanpa role belum dapat membuka aplikasi.</p></div>
     </div> },
     { title: 'Proposal & Pusat Riset', Icon: ClipboardList, content: <div className="card"><ol>
-      <li>Masuk ke <strong>Manajemen Riset → Daftar Proposal</strong> dan pilih <strong>Tambah Proposal</strong>. Isi <strong>Judul Proposal</strong>, <strong>Pelaksana</strong> sebagai teks bebas, tahun anggaran, dan metadata yang tersedia.</li>
+      <li>Pastikan jenis anggaran Tahun Anggaran itu sudah ada di <strong>Manajemen Riset → Jenis Anggaran</strong>. Setiap tahun punya daftarnya sendiri: tambahkan, ubah nama, hapus yang tidak dipakai, atau salin dari tahun sebelumnya.</li>
+      <li>Masuk ke <strong>Manajemen Riset → Daftar Proposal</strong> dan pilih <strong>Tambah Proposal</strong>. Isi <strong>Judul Proposal</strong>, <strong>Pelaksana</strong> sebagai teks bebas, tahun anggaran, <strong>Jenis Anggaran</strong> tahun itu, dan metadata yang tersedia.</li>
       <li>Di bagian <strong>Rincian Pos RAB</strong>, masukkan nama setiap pos dan pagunya, lalu pilih <strong>Tambah Pos</strong> untuk menambahkan baris. Total pagu dihitung otomatis dan harus sama dengan jumlah pos; pos yang sudah dipakai transaksi tidak dapat dihapus atau dikurangi di bawah realisasi dan pengajuan yang menunggu.</li>
       <li>Atur jenis, status proposal, dan periode, lalu pilih <strong>Simpan Proposal</strong>. Alur persetujuan dan riwayat revisi RAB belum tersedia.</li>
       <li>Di halaman yang sama, buka <strong>Kelola Pusat Riset → Tambah Pusat Riset</strong>. Isi nama lalu pilih <strong>Simpan Pusat Riset</strong>. Jika pusat riset sudah tersedia, tidak perlu menambahkannya lagi. Siapkan proposal dan pusat riset sebelum menambah periset.</li>

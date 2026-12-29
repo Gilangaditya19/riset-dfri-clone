@@ -1,4 +1,4 @@
-import { FUNDING_LABELS, MONTH_LABELS } from './realization-recap.mjs'
+import { MONTH_LABELS } from './realization-recap.mjs'
 
 // One worksheet with the tables stacked like the BKU spreadsheet: yellow headers, bold totals in green.
 const HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } }
@@ -85,7 +85,7 @@ export function buildRecapWorkbook(ExcelJS, recap, flow, { title, filters = [] }
     ['Total', recap.ceiling, recap.realized, recap.count, recap.remaining, absorption(recap.realized, recap.ceiling), share(recap.realized), recap.pending])
 
   table('REALISASI PER SUMBER DANA', ['Sumber Dana', 'Pagu', 'Realisasi', 'Sisa', '% Serapan', 'Menunggu Verifikasi'],
-    recap.sources.map(source => [FUNDING_LABELS[source.key] ?? source.key, source.ceiling, source.realized, source.remaining, absorption(source.realized, source.ceiling), source.pending]),
+    recap.sources.map(source => [source.label, source.ceiling, source.realized, source.remaining, absorption(source.realized, source.ceiling), source.pending]),
     ['text', 'money', 'money', 'money', 'percent', 'money'],
     ['Total', recap.ceiling, recap.realized, recap.remaining, absorption(recap.realized, recap.ceiling), recap.pending])
 

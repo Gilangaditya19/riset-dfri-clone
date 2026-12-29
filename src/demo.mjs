@@ -1,3 +1,4 @@
+import { fundingTypesForYear } from './funding-types.mjs'
 import { chartsReportPath } from './report-charts.mjs'
 import { isDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 import { standardJenis } from './rab-items.mjs'
@@ -79,10 +80,12 @@ export function saveProposal(state, input, editingId, role) {
   if (!Number.isSafeInteger(ceiling) || ceiling <= 0) throw new Error('Pagu anggaran harus berupa rupiah bulat lebih dari nol.')
   const previous = state.proposals.find(p => p.id === editingId)
   if (editingId && !previous) throw new Error('Data periset tidak ditemukan.')
-  const funding_source = input.funding_source ?? previous?.funding_source ?? 'BKU'
-  if (!['BKU', 'RIIM'].includes(funding_source)) throw new Error('Pilih sumber anggaran BKU atau RIIM.')
   const fiscal_year = Number(input.fiscal_year ?? previous?.fiscal_year ?? new Date().getFullYear() + 1)
   if (!Number.isSafeInteger(fiscal_year) || fiscal_year < 2000 || fiscal_year > 2100) throw new Error('Tahun anggaran harus antara 2000 dan 2100.')
+  const funding_source = input.funding_source ?? previous?.funding_source ?? 'BKU'
+  if (!fundingTypesForYear(state, fiscal_year).some(type => type.kode === funding_source)) {
+    throw new Error('Pilih jenis anggaran yang tersedia di TA ' + fiscal_year + '. Jenis anggaran tiap tahun diatur di Manajemen Riset → Jenis Anggaran.')
+  }
   const program_project_id = input.program_project_id === undefined
     ? previous?.program_project_id ?? null
     : input.program_project_id === null ? null : String(input.program_project_id).trim() || null

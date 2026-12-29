@@ -58,6 +58,8 @@ function fakeClient(rows, failure) {
         then(resolve) {
           if (failure) return resolve(failure)
           if (rows[table]?.error) return resolve(rows[table])
+          // Tanpa data uji jenis anggaran, tabelnya dianggap belum dipasang (BKU/RIIM tetap berlaku).
+          if (table === 'jenis_anggaran' && !Object.hasOwn(rows, table)) return resolve({ data: null, error: { code: 'PGRST205', message: "Could not find the table 'public.jenis_anggaran' in the schema cache" } })
           const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [], sppd_realizations: [], sppd_documents: [], tim_program_people: [] }[table]
           if (query.single && Array.isArray(data)) {
             const row = data.find(row => query.filters.every(([column, value, operator]) =>
@@ -503,10 +505,14 @@ test('writes proposal metadata to the same records used by budgets and transacti
   assert.deepEqual(writer.calls.at(-1).insert, { ...values, contract_number: 'DEMO/003', scheme: 'Skema Demo', pusat_riset_id: 5, pusat_riset_ids: [5], program_project_id: 'PROGRAM-04', fiscal_year: 2027, funding_source: 'BKU', budget_items: [{ id: 1, name: 'Anggaran Proposal', amount: '600000' }] })
   await api.saveProposal(state, { ...values, funding_source: 'RIIM', program_project_id: 'PROGRAM-03' }, 3)
   assert.equal(writer.calls.at(-1).update.funding_source, 'RIIM')
-  await assert.rejects(api.saveProposal(state, { ...values, funding_source: 'INVALID' }, null), /sumber anggaran/)
+  await assert.rejects(api.saveProposal(state, { ...values, funding_source: 'INVALID' }, null), /jenis anggaran yang tersedia di TA 2027/)
   assert.deepEqual(writer.calls.at(-1).filters[0], ['id', 3])
   assert.equal(writer.calls.at(-1).update.total_fund, '600000')
   assert.equal(writer.calls.at(-1).update.pusat_riset_id, 5)
+  const yearly = { ...state, fundingTypes: [{ id: 1, fiscal_year: 2027, kode: 'LPDP', nama: 'Hibah LPDP' }] }
+  await api.saveProposal(yearly, { ...values, funding_source: 'LPDP', program_project_id: 'PROGRAM-05' }, null)
+  assert.equal(writer.calls.at(-1).insert.funding_source, 'LPDP')
+  await assert.rejects(api.saveProposal(yearly, { ...values, funding_source: 'BKU' }, null), /tersedia di TA 2027/)
   await assert.rejects(api.saveProposal(state, { ...values, program_project_id: 'PROGRAM-03', pusat_riset_id: '7' }, 3), /Pilih pusat riset/)
   await assert.rejects(api.deleteProposal({ ...state, researchers: [] }, 3), /masih memiliki transaksi/)
   await assert.rejects(api.saveProposal({ ...state, role: 'program' }, values), /Peran ini tidak dapat/)
@@ -1137,6 +1143,42 @@ test('disables and enables another account through the create-account Edge Funct
   await assert.rejects(createDfriData(refused.client).setAccountDisabled(state, 'u1', false), /demo lama/)
   const missing = fakeClient({ __invoke: { data: null, error: { message: 'Failed to send a request' } } })
   await assert.rejects(createDfriData(missing.client).setAccountDisabled(state, 'u1', true), /versi terbaru/)
+})
+
+test('loads funding types and manages them per fiscal year', async () => {
+  const types = [{ id: '1', fiscal_year: 2026, kode: 'BKU', nama: 'BKU' }, { id: '2', fiscal_year: 2026, kode: 'RIIM', nama: 'RIIM' }]
+  const loaded = fakeClient({ profiles: [{ id: 'u1', role: 'operator', display_name: 'Op' }], jenis_anggaran: types, periset: [], transactions: [] })
+  assert.deepEqual((await createDfriData(loaded.client).load({ id: 'u1' })).fundingTypes, [
+    { id: 1, fiscal_year: 2026, kode: 'BKU', nama: 'BKU' }, { id: 2, fiscal_year: 2026, kode: 'RIIM', nama: 'RIIM' }])
+  const missing = fakeClient({ profiles: [{ id: 'u1', role: 'operator', display_name: 'Op' }], periset: [], transactions: [] })
+  assert.equal((await createDfriData(missing.client).load({ id: 'u1' })).fundingTypes, null)
+
+  const state = { role: 'finance', proposals: [{ id: 9, fiscal_year: 2026, funding_source: 'RIIM' }], fundingTypes: types.map(row => ({ ...row, id: Number(row.id) })) }
+  const writer = fakeClient({ jenis_anggaran: [{ id: 1 }, { id: 2 }] })
+  const api = createDfriData(writer.client)
+  await api.saveFundingType(state, { fiscal_year: '2026', kode: ' lpdp ', nama: ' Hibah  LPDP ' })
+  assert.deepEqual(writer.calls.at(-1).insert, { fiscal_year: 2026, kode: 'LPDP', nama: 'Hibah LPDP' })
+  await api.saveFundingType(state, { fiscal_year: 2026, kode: 'BKU', nama: 'Buku Kas Umum' }, 1)
+  assert.deepEqual(writer.calls.at(-1).update, { nama: 'Buku Kas Umum' })
+  await assert.rejects(api.saveFundingType(state, { fiscal_year: 2026, kode: 'BKX', nama: 'X' }, 1), /tidak dapat diubah/)
+  await assert.rejects(api.saveFundingType(state, { fiscal_year: 2026, kode: 'bku' }), /sudah ada di TA 2026/)
+  await assert.rejects(api.saveFundingType(state, { fiscal_year: 2026, kode: 'A B' }), /huruf, angka, atau tanda hubung/)
+  await assert.rejects(api.saveFundingType({ ...state, role: 'pic' }, { fiscal_year: 2026, kode: 'X' }), /tidak dapat mengubah/)
+  await assert.rejects(api.saveFundingType({ ...state, fundingTypes: null }, { fiscal_year: 2026, kode: 'X' }), /202612290003/)
+  await api.deleteFundingType(state, 1)
+  assert.deepEqual(writer.calls.at(-1).filters, [['id', 1]])
+  await assert.rejects(api.deleteFundingType(state, 2), /masih dipakai 1 proposal di TA 2026/)
+  assert.equal(await api.copyFundingTypes(state, 2026, 2027), 2)
+  assert.deepEqual(writer.calls.at(-1).insert, [{ fiscal_year: 2027, kode: 'BKU', nama: 'BKU' }, { fiscal_year: 2027, kode: 'RIIM', nama: 'RIIM' }])
+  await assert.rejects(api.copyFundingTypes(state, 2026, 2026), /sudah ada di TA 2026/)
+})
+
+test('explains a proposal whose funding type is missing in its fiscal year', async () => {
+  const failing = createDfriData({ from() { return { insert() { return Promise.resolve({ data: null, error: { code: '23503', message: 'insert or update on table "periset" violates foreign key constraint "periset_jenis_anggaran_fkey"' } }) } } } })
+  const state = { role: 'admin', proposals: [], centers: [{ id: 5, name: 'Pusat' }], researchers: [], transactions: [], fundingTypes: null }
+  await assert.rejects(failing.saveProposal(state, { researcher_name: 'A', title: 'B', total_fund: '1000', fiscal_year: '2026', funding_source: 'RIIM',
+    period: '', type: 'UNCLASSIFIED', proposal_status: 'ACTIVE', contract_number: 'K-1', pusat_riset_ids: [5],
+    budget_items: [{ id: 1, name: 'Belanja Bahan Riset', amount: '1000' }] }, null), /RIIM tidak tersedia di TA 2026/)
 })
 
 test('saves an account role and researcher link with set_account_role', async () => {
