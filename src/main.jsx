@@ -19,7 +19,7 @@ import { cashBalance, isDebit, largeDebit, procurementMethods, transactionKinds 
 import { markNotificationsRead, readNotificationIds, rpdNotifications, selectNotificationSnapshot, transactionNotifications } from './transaction-notifications.mjs'
 import { RocketLoader } from './rocket-loader.mjs'
 import RupiahInput from './RupiahInput.jsx'
-import { filterResearchers, researcherCenterOptions, researcherOptionLabels, researchersInCenter } from './researcher-filter.mjs'
+import { filterResearchers, researcherCenterOptions, researcherOptionLabels, researcherWithKode, researchersInCenter } from './researcher-filter.mjs'
 import { linkedResearcherFields, sortedTimProgramPeople, timProgramPersonLabel, timProgramStatus, timProgramSummaryLines } from './tim-program.mjs'
 import { guideSectionId, normalizeGuidePath } from './user-guide.mjs'
 import { roleLabel } from './accounts.mjs'
@@ -733,6 +733,7 @@ function Researchers({ state, write, saving }) {
             {personId && !person && <option value={personId}>Data Tim Program sudah dihapus</option>}
           </select></Field>}
           <Field label="Nama Periset" help="Tulis beserta gelar agar sesuai di blok tanda tangan RPD."><input ref={nameInput} name="name" defaultValue={selected?.name} required /></Field>
+          <Field label="Kode Periset" help={'Kosongkan agar diisi otomatis: kode pusat riset + nomor urut per tahun anggaran, misalnya CFC.2.1. Isi manual bila mengikuti draf kode dari tim keuangan.' + (selected && !selected.kode ? ' Pusat riset periset ini belum punya kode.' : '')}><input name="kode" maxLength={40} defaultValue={selected?.kode ?? ''} placeholder="Otomatis" style={{ textTransform: 'uppercase' }} /></Field>
           <Field label="NIP" help={linked.nip ? 'Mengikuti Tim Program.' : 'Ditampilkan di bawah nama Pengusul pada dokumen RPD.'}>{linked.nip
             ? <input key="tim-program-nip" name="nip" value={linked.nip} readOnly />
             : <input key="nip" name="nip" inputMode="numeric" pattern="[0-9 ]{8,40}" maxLength={40} defaultValue={selected?.nip ?? ''} />}</Field>
@@ -766,10 +767,10 @@ function Researchers({ state, write, saving }) {
         {state.researchers.length > 0 && <p className="researcher-filter-summary" role="status">
           Menampilkan <strong>{listedResearchers.length}</strong> dari {state.researchers.length} periset · Total pagu <strong>{rupiah(listedTotals.pagu)}</strong> · Sisa pagu <strong>{rupiah(listedTotals.remaining)}</strong>
         </p>}
-        <Table headers={['Nama Periset', 'Proposal', 'Pusat Riset', 'Pagu Anggaran', 'Sisa Pagu', ...(manage ? ['Aksi'] : [])]}>
-          {listedResearchers.length ? listedResearchers.map(p => <tr key={p.id}><td><strong>{researcherNames.get(p.id)}</strong>{p.tim_program_id && <> <span className="tim-program-badge" title="Tertaut ke database Tim Program">Tim Program</span></>}</td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.pagu)}</td><td>{rupiah(researcherBudget(p, state.transactions).remaining)}</td>{manage && <td>{managesResearcher(state, p) && <div className="actions"><button className="button" disabled={saving} onClick={() => edit(p)}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
+        <Table headers={['Kode', 'Nama Periset', 'Proposal', 'Pusat Riset', 'Pagu Anggaran', 'Sisa Pagu', ...(manage ? ['Aksi'] : [])]}>
+          {listedResearchers.length ? listedResearchers.map(p => <tr key={p.id}><td>{p.kode ? <code>{p.kode}</code> : '—'}</td><td><strong>{p.name}</strong>{p.tim_program_id && <> <span className="tim-program-badge" title="Tertaut ke database Tim Program">Tim Program</span></>}</td><td>{proposals.get(p.proposal_id) ?? '—'}</td><td>{centers.get(p.pusat_riset_id) ?? '—'}</td><td>{rupiah(p.pagu)}</td><td>{rupiah(researcherBudget(p, state.transactions).remaining)}</td>{manage && <td>{managesResearcher(state, p) && <div className="actions"><button className="button" disabled={saving} onClick={() => edit(p)}>Edit</button><button className="button danger-text" disabled={saving} onClick={async () => {
             if (await confirmAction({ title: 'Hapus data periset ini?', detail: p.name, label: 'Hapus', destructive: true }) && await change(api => api.deleteResearcher(state, p.id), 'Data periset dihapus.') && editing === p.id) edit(null)
-          }}>Hapus</button></div>}</td>}</tr>) : <tr><td colSpan={manage ? 6 : 5} className="empty">{state.researchers.length ? 'Tidak ada periset yang cocok dengan filter.' : 'Belum ada data periset.'}</td></tr>}
+          }}>Hapus</button></div>}</td>}</tr>) : <tr><td colSpan={manage ? 7 : 6} className="empty">{state.researchers.length ? 'Tidak ada periset yang cocok dengan filter.' : 'Belum ada data periset.'}</td></tr>}
         </Table>
       </section>
     </div>
@@ -799,7 +800,7 @@ function ResearcherDashboard({ state }) {
   const year = years.includes(Number(fiscalYear)) ? Number(fiscalYear) : years[0]
   const yearState = stateForFiscalYear(own, year)
   const { totals, pendingSubmissions } = dashboardBudget(yearState)
-  const name = own.researchers[0]?.name ?? state.auth.user.name
+  const name = own.researchers[0] ? researcherWithKode(own.researchers[0]) : state.auth.user.name
   const stats = [
     ['Pagu Saya', 'ceiling', Wallet, yearState.proposals.length + ' Proposal', totals.ceiling, 'Pagu yang dialokasikan untuk Anda di Data Periset.'],
     ['Total Terealisasi', 'realized', ChartNoAxesCombined, budgetPercent(totals.realized, totals.ceiling) + ' Serapan', totals.realized, 'Transaksi Kredit atas nama Anda yang sudah disetujui.'],
@@ -1055,7 +1056,7 @@ function ProposalList({ state, write, saving, role }) {
     <div className="pagination"><button className="button" disabled aria-label="Halaman sebelumnya"><ChevronLeft size={15} /></button><span className="button primary" aria-current="page">1</span><button className="button" disabled aria-label="Halaman berikutnya"><ChevronRight size={15} /></button></div></section>
     {operator && <section className="card proposal-management"><h2>Kelola Pusat Riset</h2>
       <button className="button" type="button" onClick={() => setCenterEditor('new')}><Plus size={16} /> Tambah Pusat Riset</button>
-      <Table headers={['Pusat Riset', 'Kepala Pusat Riset (TTD RPD)', 'Aksi']}>{state.centers.map(c => <tr key={c.id}><td>{c.name}</td><td>{c.head_name || '—'}<small>{c.head_nip ? 'NIP. ' + c.head_nip : 'NIP belum diisi'}{c.signature_city && ' · ' + c.signature_city}</small></td><td><div className="actions"><button className="button" onClick={() => setCenterEditor(c.id)}>Edit Pusat Riset</button><button className="button danger-text" disabled={saving} onClick={async () => {
+      <Table headers={['Kode', 'Pusat Riset', 'Kepala Pusat Riset (TTD RPD)', 'Aksi']}>{state.centers.map(c => <tr key={c.id}><td>{c.kode ? <code>{c.kode}</code> : '—'}</td><td>{c.name}</td><td>{c.head_name || '—'}<small>{c.head_nip ? 'NIP. ' + c.head_nip : 'NIP belum diisi'}{c.signature_city && ' · ' + c.signature_city}</small></td><td><div className="actions"><button className="button" onClick={() => setCenterEditor(c.id)}>Edit Pusat Riset</button><button className="button danger-text" disabled={saving} onClick={async () => {
         if (await confirmAction({ title: 'Hapus pusat riset ini?', detail: c.name, label: 'Hapus', destructive: true }) && await change(api => api.deleteCenter(state, c.id), 'Pusat riset dihapus.')) {
           if (centerFilter === String(c.id)) setCenterFilter('')
           if (centerEditor === c.id) setCenterEditor(null)
@@ -1064,9 +1065,10 @@ function ProposalList({ state, write, saving, role }) {
       {centerEditor !== null && <form key={centerEditor} onSubmit={async e => {
         e.preventDefault()
         const data = new FormData(e.currentTarget)
-        const input = { name: data.get('center_name'), head_name: data.get('head_name'), head_nip: data.get('head_nip'), signature_city: data.get('signature_city') }
+        const input = { name: data.get('center_name'), kode: data.get('center_kode'), head_name: data.get('head_name'), head_nip: data.get('head_nip'), signature_city: data.get('signature_city') }
         if (await change(api => api.saveCenter(state, input, centerEditor === 'new' ? null : centerEditor), 'Pusat riset disimpan.', true)) setCenterEditor(null)
       }}><Field label="Nama Pusat Riset"><input name="center_name" required maxLength={120} defaultValue={centers.get(centerEditor)} /></Field>
+        <Field label="Kode Pusat Riset" help="Dari tim keuangan, misalnya CFC.1 sampai CFC.4, atau ORPA untuk pegawai di luar periset yang juga berbelanja atau melakukan perjalanan dinas. Periset di pusat ini otomatis diberi kode ini + nomor urut (CFC.2.1, CFC.2.2, ...). Mengganti kode menomori ulang kode otomatis periset di pusat ini."><input name="center_kode" maxLength={30} defaultValue={editedCenter?.kode ?? ''} placeholder="CFC.1" style={{ textTransform: 'uppercase' }} /></Field>
         <div className="proposal-fields">
           <Field label="Nama Kepala Pusat Riset" help="Beserta gelar, untuk blok 'Menyetujui' di dokumen RPD."><input name="head_name" maxLength={150} defaultValue={editedCenter?.head_name ?? ''} placeholder="Dr. Nama Kepala, M.Sc" /></Field>
           <Field label="NIP Kepala Pusat Riset"><input name="head_nip" inputMode="numeric" pattern="[0-9 ]{8,40}" maxLength={40} defaultValue={editedCenter?.head_nip ?? ''} /></Field>
@@ -1257,6 +1259,7 @@ function Guide() {
       <li>Di halaman yang sama, buka <strong>Kelola Pusat Riset → Tambah Pusat Riset</strong>. Isi nama lalu pilih <strong>Simpan Pusat Riset</strong>. Jika pusat riset sudah tersedia, tidak perlu menambahkannya lagi. Siapkan proposal dan pusat riset sebelum menambah periset.</li>
     </ol></div> },
     { title: 'Data Periset & Pagu', Icon: CircleUserRound, content: <div className="card">
+      <p><strong>Kode periset.</strong> Isi <strong>Kode Pusat Riset</strong> di <strong>Daftar Proposal → Kelola Pusat Riset</strong> sesuai kode dari tim keuangan, misalnya CFC.1 sampai CFC.4, dan ORPA untuk pegawai di luar periset yang juga berbelanja atau melakukan perjalanan dinas (buat pusat riset khusus untuk mereka dan centang di proposal yang mendanainya). Setiap periset di pusat itu otomatis mendapat kode pusat + nomor urut per tahun anggaran, misalnya <code>CFC.2.1</code>, yang tampil di samping namanya. Kode dapat dikoreksi di form periset; kosongkan untuk diisi otomatis lagi.</p>
       <p>Buka <strong>Manajemen Riset → Data Periset</strong>. Di <strong>Tambah Periset</strong>, isi nama, pilih <strong>Proposal</strong> dan <strong>Pusat Riset</strong> yang sudah tersedia, lalu isi <strong>Pagu Anggaran (Rp)</strong> dan pilih <strong>Simpan Periset</strong>. Menyimpan proposal tidak otomatis membuat periset.</p>
       <p>Total pagu seluruh periset dalam satu proposal tidak boleh melebihi pagu proposal. Saat mengisi atau mengedit pagu periset, gunakan informasi <strong>Sisa pagu proposal</strong> untuk melihat batas yang masih dapat dialokasikan. <strong>Sisa Pagu</strong> di daftar periset adalah alokasi periset dikurangi Kredit periset yang sudah disetujui.</p>
     </div> },
