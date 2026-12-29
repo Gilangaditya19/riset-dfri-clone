@@ -529,6 +529,7 @@ form{display:grid;gap:15px}
 .account-password{display:flex;gap:8px}
 .account-reset{margin-top:18px;padding-top:16px;border-top:1px solid var(--border)}
 .account-reset h3{margin:0}
+.funding-copy{margin-top:18px;padding-top:16px;border-top:1px solid var(--border);display:grid;gap:10px;justify-items:start}
 .account-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .account-password input{flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace}
 .account-created{border:1px solid #9bd3ae;background:#ecf8f0;border-radius:10px;padding:12px 14px;display:grid;gap:8px}

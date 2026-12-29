@@ -3,8 +3,9 @@ import toast from 'react-hot-toast'
 import { AlertTriangle, CheckCircle2, Download } from 'lucide-react'
 import { rupiah } from './demo.mjs'
 import { researcherCenterOptions } from './researcher-filter.mjs'
+import { fundingLabel, fundingOptions } from './funding-types.mjs'
 import {
-  FUNDING_LABELS, MONTH_LABELS, cashFlow, crossCheck, realizationRecap, recapPercent, recapScope, recapYearOptions,
+  MONTH_LABELS, cashFlow, crossCheck, realizationRecap, recapPercent, recapScope, recapYearOptions,
 } from './realization-recap.mjs'
 
 const percentFormat = new Intl.NumberFormat('id-ID', { style: 'percent', maximumFractionDigits: 1 })
@@ -43,7 +44,9 @@ export default function RealizationRecap({ state }) {
   const checks = crossCheck(recap)
   const mismatches = checks.filter(check => check.difference !== 0)
   const centerName = centerOptions.find(option => option.key === centerId)?.name
-  const filters = ['TA ' + year, fundingSource ? 'Sumber dana ' + FUNDING_LABELS[fundingSource] : 'Semua sumber dana', centerName ?? 'Semua pusat riset']
+  const sourceOptions = fundingOptions(state, year)
+  const sourceOption = sourceOptions.find(option => option.kode === fundingSource)
+  const filters = ['TA ' + year, fundingSource ? 'Sumber dana ' + (sourceOption ? fundingLabel(sourceOption) : fundingSource) : 'Semua sumber dana', centerName ?? 'Semua pusat riset']
   const outside = recap.outsideYear > 0
   const scoped = Boolean(fundingSource || centerId)
   const researcherTotals = recap.researchers.reduce((total, row) => ({ ceiling: total.ceiling + row.ceiling, realized: total.realized + row.realized, remaining: total.remaining + row.remaining, pending: total.pending + row.pending, count: total.count + row.count }), { ceiling: 0, realized: 0, remaining: 0, pending: 0, count: 0 })
@@ -76,12 +79,17 @@ export default function RealizationRecap({ state }) {
     </header>
 
     <section className="card recap-filters">
-      <label className="field"><span>Tahun anggaran</span><select value={year} onChange={event => { setYear(event.target.value); setCenterId('') }}>
+      <label className="field"><span>Tahun anggaran</span><select value={year} onChange={event => {
+        const next = event.target.value
+        setYear(next)
+        setCenterId('')
+        if (!fundingOptions(state, next).some(option => option.kode === fundingSource)) setFundingSource('')
+      }}>
         {years.map(option => <option key={option} value={option}>TA {option}</option>)}
       </select></label>
       <label className="field"><span>Sumber dana</span><select value={fundingSource} onChange={event => { setFundingSource(event.target.value); setCenterId('') }}>
         <option value="">Semua sumber dana</option>
-        {Object.entries(FUNDING_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        {sourceOptions.map(option => <option key={option.kode} value={option.kode}>{fundingLabel(option)}</option>)}
       </select></label>
       <label className="field"><span>Pusat riset</span><select value={centerId} onChange={event => setCenterId(event.target.value)}>
         <option value="">Semua pusat riset</option>
@@ -174,7 +182,7 @@ export default function RealizationRecap({ state }) {
       <table className="recap-table">
         <thead><tr><th scope="col">Kode</th><th scope="col">Judul</th><th scope="col">Sumber</th><th scope="col">Pagu</th><th scope="col">Realisasi</th><th scope="col">Sisa</th><th scope="col">% Serapan</th><th scope="col">Menunggu</th></tr></thead>
         <tbody>{recap.proposals.length ? recap.proposals.map(proposal => <tr key={proposal.id}>
-          <th scope="row">{proposal.code || '—'}</th><td className="recap-text">{proposal.title}<small>{proposal.researcher}</small></td><td className="recap-text">{FUNDING_LABELS[proposal.source] ?? proposal.source}</td>
+          <th scope="row">{proposal.code || '—'}</th><td className="recap-text">{proposal.title}<small>{proposal.researcher}</small></td><td className="recap-text">{proposal.source}</td>
           <td>{money(proposal.ceiling)}</td><td>{money(proposal.realized)}</td><td>{money(proposal.remaining)}</td><td>{percent(proposal.realized, proposal.ceiling)}</td><td>{money(proposal.pending)}</td>
         </tr>) : <tr><td colSpan={8} className="recap-text">Belum ada proposal pada TA {year}.</td></tr>}</tbody>
         <tfoot><tr><th scope="row" colSpan={3}>Total</th><td>{money(recap.ceiling)}</td><td>{money(recap.realized)}</td><td>{money(recap.remaining)}</td><td>{percent(recap.realized, recap.ceiling)}</td><td>{money(recap.pending)}</td></tr></tfoot>
