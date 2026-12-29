@@ -1,4 +1,4 @@
-import { hasFullAccess } from './demo.mjs'
+import { hasFullAccess, picManagesResearcher } from './demo.mjs'
 
 const decisionLabels = { APPROVED: 'Pengajuan disetujui', REJECTED: 'Pengajuan ditolak' }
 
@@ -8,9 +8,12 @@ export function selectNotificationSnapshot(current, generation, transactions, rp
   return generation > current.generation ? { generation, transactions, rpdRequests } : current
 }
 
-export function transactionNotifications(transactions, role, userId) {
-  if (!hasFullAccess(role)) return []
-  const notices = transactions.filter(row => row.status === 'PENDING' && row.created_by !== userId).map(row => ({
+// picState ({ role, picCenterId, researchers }) membatasi antrean PIC pada periset pusat risetnya.
+export function transactionNotifications(transactions, role, userId, picState = null) {
+  const pic = role === 'pic' && picState
+  if (!hasFullAccess(role) && !pic) return []
+  const notices = transactions.filter(row => row.status === 'PENDING' && row.created_by !== userId
+    && (!pic || picManagesResearcher(picState, row.researcher_id))).map(row => ({
     id: `${row.id}:PENDING:${row.version}`,
     title: 'Pengajuan menunggu verifikasi',
     description: row.description,
@@ -31,7 +34,7 @@ export function transactionNotifications(transactions, role, userId) {
 
 export function rpdNotifications(requests, role, userId, researcherId) {
   const notices = []
-  if (hasFullAccess(role)) {
+  if (hasFullAccess(role) || role === 'pic') {
     notices.push(...requests.filter(row => row.status === 'PENDING' && row.created_by !== userId).map(row => ({
       id: `rpd:${row.id}:PENDING:${row.version}`,
       title: 'Ajuan RPD menunggu verifikasi',

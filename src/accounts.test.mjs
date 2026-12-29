@@ -8,12 +8,15 @@ const accounts = [
   { id: 'c', email: 'budi@brin.go.id', display_name: 'Budi', role: 'researcher', disabled: false, researcher_id: null },
   { id: 'd', email: 'demo@brin.go.id', display_name: 'Demo', role: 'operator', disabled: true, researcher_id: null },
   { id: 'e', email: 'ketua@brin.go.id', display_name: 'Ketua', role: 'ketua_divisi', disabled: false, researcher_id: null },
+  { id: 'f', email: 'pic@brin.go.id', display_name: 'Pic', role: 'pic', disabled: false, researcher_id: null, pic_pusat_riset_id: '4' },
 ].map(mapAccount)
 
 test('labels roles in both database and app spelling', () => {
   assert.equal(roleLabel('ketua_divisi'), 'Ketua Divisi')
   assert.equal(roleLabel('ketua'), 'Ketua Divisi')
   assert.equal(roleLabel('finance'), 'Tim Keuangan')
+  assert.equal(roleLabel('pic'), 'PIC Pusat Riset')
+  assert.equal(accounts.find(a => a.id === 'f').pic_pusat_riset_id, 4)
   assert.equal(roleLabel(null), 'Belum ada role')
   assert.equal(roleLabel('lain'), 'lain')
 })
@@ -30,11 +33,11 @@ test('filters by text and role, including accounts without a role', () => {
   assert.deepEqual(filterAccounts(accounts, { query: 'brin budi' }).map(a => a.id), ['c'])
   assert.deepEqual(filterAccounts(accounts, { role: 'researcher' }).map(a => a.id), ['b', 'c'])
   assert.deepEqual(filterAccounts(accounts, { role: 'none' }).map(a => a.id), ['a'])
-  assert.equal(filterAccounts(accounts).length, 5)
+  assert.equal(filterAccounts(accounts).length, 6)
 })
 
 test('summarizes active accounts that still need attention', () => {
-  assert.deepEqual(accountSummary(accounts), { total: 4, withoutRole: 1, researchersWithoutLink: 1 })
+  assert.deepEqual(accountSummary(accounts), { total: 5, withoutRole: 1, researchersWithoutLink: 1, pics: 1 })
 })
 
 test('offers only researchers that are free or already linked to this account', () => {
@@ -44,9 +47,13 @@ test('offers only researchers that are free or already linked to this account', 
 })
 
 test('validates the account form', () => {
-  assert.deepEqual(normalizeAccountInput({ role: 'researcher', display_name: ' Ani ', researcher_id: '7' }), { role: 'researcher', display_name: 'Ani', researcher_id: 7 })
-  assert.deepEqual(normalizeAccountInput({ role: 'finance', display_name: 'Ani', researcher_id: '7' }), { role: 'finance', display_name: 'Ani', researcher_id: null })
-  assert.deepEqual(normalizeAccountInput({ role: 'researcher', display_name: 'Ani', researcher_id: '' }), { role: 'researcher', display_name: 'Ani', researcher_id: null })
+  assert.deepEqual(normalizeAccountInput({ role: 'researcher', display_name: ' Ani ', researcher_id: '7' }), { role: 'researcher', display_name: 'Ani', researcher_id: 7, pusat_riset_id: null })
+  assert.deepEqual(normalizeAccountInput({ role: 'finance', display_name: 'Ani', researcher_id: '7' }), { role: 'finance', display_name: 'Ani', researcher_id: null, pusat_riset_id: null })
+  assert.deepEqual(normalizeAccountInput({ role: 'researcher', display_name: 'Ani', researcher_id: '' }), { role: 'researcher', display_name: 'Ani', researcher_id: null, pusat_riset_id: null })
+  assert.deepEqual(normalizeAccountInput({ role: 'pic', display_name: 'Pic', researcher_id: '7', pusat_riset_id: '4' }), { role: 'pic', display_name: 'Pic', researcher_id: null, pusat_riset_id: 4 })
+  assert.deepEqual(normalizeAccountInput({ role: 'admin', display_name: 'Ani', pusat_riset_id: '4' }).pusat_riset_id, null)
+  assert.throws(() => normalizeAccountInput({ role: 'pic', display_name: 'Pic', pusat_riset_id: '' }), /pusat riset yang dipegang PIC/)
+  assert.throws(() => normalizeAccountInput({ role: 'pic', display_name: 'Pic', pusat_riset_id: 'x' }), /pusat riset yang dipegang PIC/)
   assert.throws(() => normalizeAccountInput({ role: 'ketua', display_name: 'Ani' }), /role yang valid/)
   assert.throws(() => normalizeAccountInput({ role: 'admin', display_name: '  ' }), /nama tampilan/)
   assert.throws(() => normalizeAccountInput({ role: 'admin', display_name: 'x'.repeat(121) }), /120 karakter/)

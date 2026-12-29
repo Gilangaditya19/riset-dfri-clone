@@ -1,4 +1,4 @@
-import { approvedTotal, canManageAccounts, canManagePurchases, canManageResearchData, canManageRpdSignatures, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
+import { approvedTotal, canManageAccounts, canManagePurchases, canManageResearchData, canManageResearchers, canManageRpd, canManageRpdSignatures, canReviewSppd, canVerifyTransaction, managesResearcher, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, isPic, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
 import { isDebit } from './transaction-ledger.mjs'
 import { createRpdId, normalizeNip, normalizeRpdItems } from './rpd.mjs'
 import { validatePurchaseDocument } from './purchase-rekap.mjs'
@@ -158,6 +158,11 @@ function proposalPayload(state, input, id) {
 function requireOperator(state) {
   if (!canManageResearchData(state.role)) throw new Error('Peran ini tidak dapat mengubah data periset, proposal, dan pusat riset.')
 }
+// Operator/admin mengubah semua periset; PIC hanya periset di pusat risetnya (researchers_pic_* di database).
+function requireResearcherManager(state, centerId) {
+  if (!canManageResearchers(state.role)) throw new Error('Peran ini tidak dapat mengubah data periset.')
+  if (!managesResearcher(state, { pusat_riset_id: centerId })) throw new Error('PIC hanya dapat mengelola periset di pusat risetnya.')
+}
 
 // prepareImage shrinks photos before upload; tests pass their own.
 export function createDfriData(client, { prepareImage = compressImage } = {}) {
@@ -248,9 +253,9 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       }
     },
     async load(user) {
-      const profiles = await result(client.from('profiles').select('id,role,display_name'))
+      const profiles = await result(client.from('profiles').select('id,role,display_name,pic_pusat_riset_id'))
       const profile = profiles.find(p => p.id === user.id)
-      if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin'].includes(profile.role)) throw new Error('Akun ini belum diberi role DFRI. Minta Administrator atau Operator mengaturnya di Kelola Akun.')
+      if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin', 'pic'].includes(profile.role)) throw new Error('Akun ini belum diberi role DFRI. Minta Administrator atau Operator mengaturnya di Kelola Akun.')
       const role = profile.role === 'ketua_divisi' ? 'ketua' : profile.role
       const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap, timProgram] = await Promise.all([
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
@@ -260,7 +265,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         canManageRpdSignatures(profile.role) ? loadRpdSignedDocuments(client) : { rows: [], available: false },
         canViewSppd(profile.role) || canViewSppdRekap(role) ? loadSppdRequests(client) : { rows: [], available: false },
         canViewSppdRekap(role) ? loadSppdRekap(client) : { realizations: [], documents: [], available: false },
-        profile.role !== 'researcher' ? loadTimProgramPeople(client) : { rows: [], available: false },
+        role !== 'researcher' ? loadTimProgramPeople(client) : { rows: [], available: false },
       ])
       const researchers = researcherRows.map(row => ({ ...row, id: Number(row.id), proposal_id: Number(row.proposal_id),
         pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) }))
@@ -272,6 +277,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       }
       const ownResearcher = researchers.find(row => row.profile_id === user.id)
       return { role,
+        picCenterId: role === 'pic' && profile.pic_pusat_riset_id != null ? Number(profile.pic_pusat_riset_id) : null,
         auth: { user: { id: user.id, email: user.email, name: profile.display_name, phone: ownResearcher?.phone ?? '', organization: organizations[0] } },
         researchers, proposals: proposals.map(row => mapProposal(row, proposalCenters.get(Number(row.id)))),
         transactions: transactions.map(row => ({ ...mapTransaction(row, profiles), researcherName: researcherNames.get(Number(row.researcher_id)) })),
@@ -306,7 +312,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         .eq('profile_id', state.auth.user.id), 'Kontak tidak tersimpan. Periksa tautan akun periset.')
     },
     async uploadRpdImage(state, file, researcherId) {
-      const staff = canManageResearchData(state.role)
+      const staff = canManageRpd(state.role)
       const researcher = staff
         ? state.researchers.find(row => row.id === Number(researcherId))
         : state.role === 'researcher' ? state.researchers.find(row => row.profile_id === state.auth.user.id) : null
@@ -316,7 +322,8 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       if (!Object.hasOwn(extensions, file.type) || file.size > 5 * 1024 * 1024) {
         throw new Error('Gambar harus JPG, PNG, atau WebP dan maksimal 5 MB.')
       }
-      const ownerId = staff ? researcher.profile_id ?? state.auth.user.id : state.auth.user.id
+      // Gambar unggahan PIC disimpan di foldernya sendiri; storage tidak mengizinkannya menulis ke folder periset.
+      const ownerId = staff && !isPic(state.role) ? researcher.profile_id ?? state.auth.user.id : state.auth.user.id
       const path = ownerId + '/' + createRpdId() + '.' + extensions[file.type]
       const { data, error } = await client.storage.from('rpd-images').upload(path, file, {
         cacheControl: '3600', upsert: false, contentType: file.type,
@@ -337,7 +344,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       return data.signedUrl
     },
     async saveRpdRequest(state, input, id) {
-      const staff = canManageResearchData(state.role)
+      const staff = canManageRpd(state.role)
       if (!staff && state.role !== 'researcher') throw new Error('Peran ini tidak dapat membuat atau mengubah ajuan RPD.')
       const userId = state.auth.user.id
       const researcher = staff
@@ -363,13 +370,13 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
     },
     async deleteRpdRequest(state, id) {
       const request = state.rpdRequests.find(row => row.id === id)
-      if (state.role !== 'researcher' || !request || request.created_by !== state.auth.user.id || request.status !== 'DRAFT') {
+      if (!['researcher', 'pic'].includes(state.role) || !request || request.created_by !== state.auth.user.id || request.status !== 'DRAFT') {
         throw new Error('Hanya draf RPD milik sendiri yang dapat dihapus.')
       }
       await requireChanged(client.from('rpd_requests').delete().eq('id', id).eq('status', 'DRAFT'))
     },
     async reviewRpdRequest(state, id, status, note) {
-      if (!canManageResearchData(state.role)) throw new Error('Hanya operator/admin yang dapat memverifikasi ajuan RPD.')
+      if (!canManageRpd(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat memverifikasi ajuan RPD.')
       const request = state.rpdRequests.find(row => row.id === id)
       if (!request || request.status !== 'PENDING') throw new Error('Ajuan RPD sudah berubah. Muat ulang lalu coba lagi.')
       if (!['APPROVED', 'REJECTED'].includes(status)) throw new Error('Keputusan verifikasi tidak valid.')
@@ -409,8 +416,11 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       await requireChanged(client.from('sppd_requests').delete().eq('id', id).eq('status', 'DRAFT'))
     },
     async reviewSppdRequest(state, id, status, note) {
-      if (!canManageResearchData(state.role)) throw new Error('Hanya operator/admin yang dapat memverifikasi ajuan SPPD.')
+      if (!canReviewSppd(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat memverifikasi ajuan SPPD.')
       const request = (state.sppdRequests ?? []).find(row => row.id === id)
+      if (request && !canManageResearchData(state.role) && !managesResearcher(state, state.researchers.find(row => row.id === request.researcher_id))) {
+        throw new Error('PIC hanya dapat memverifikasi ajuan SPPD periset di pusat risetnya.')
+      }
       if (!request || request.status !== 'PENDING') throw new Error('Ajuan SPPD sudah berubah. Muat ulang lalu coba lagi.')
       if (!['APPROVED', 'REJECTED'].includes(status)) throw new Error('Keputusan verifikasi tidak valid.')
       const reviewer_note = String(note ?? '').trim()
@@ -523,7 +533,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       return data.signedUrl
     },
     async syncPurchaseItemsFromRpdRequest(state, requestId) {
-      if (!canManagePurchases(state.role)) throw new Error('Hanya operator/admin yang dapat mengelola rekap pembelian.')
+      if (!canManagePurchases(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat mengelola rekap pembelian.')
       const id = Number(requestId)
       if (!Number.isSafeInteger(id) || id <= 0 || !state.rpdRequests.some(row => row.id === id && row.status === 'APPROVED')) {
         throw new Error('Pilih ajuan RPD yang sudah disetujui.')
@@ -533,7 +543,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       return Number(data ?? 0)
     },
     async updatePurchaseStatus(state, id, status) {
-      if (!canManagePurchases(state.role)) throw new Error('Hanya operator/admin yang dapat mengubah status pembelian.')
+      if (!canManagePurchases(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat mengubah status pembelian.')
       if (!['BELUM_DIBELI', 'SUDAH_DIBELI', 'DIBATALKAN', 'DIBATALKAN_PENJUAL'].includes(status)) throw new Error('Status pembelian tidak valid.')
       const previous = state.purchaseItems.find(row => row.id === Number(id))
       if (!previous) throw new Error('Barang pembelian tidak ditemukan.')
@@ -541,7 +551,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         .eq('id', previous.id).eq('status', previous.status).eq('version', previous.version))
     },
     async uploadPurchaseDocument(state, purchaseItemId, documentType, file) {
-      if (!canManagePurchases(state.role)) throw new Error('Hanya operator/admin yang dapat mengunggah dokumen pembelian.')
+      if (!canManagePurchases(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat mengunggah dokumen pembelian.')
       if (!['INVOICE', 'TANDA_TERIMA'].includes(documentType)) throw new Error('Pilih jenis dokumen yang valid.')
       if (!state.purchaseItems.some(row => row.id === Number(purchaseItemId))) throw new Error('Barang pembelian tidak ditemukan.')
       file = await prepareImage(file)
@@ -567,7 +577,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       return data.path
     },
     async removePurchaseDocument(state, id) {
-      if (!canManagePurchases(state.role)) throw new Error('Hanya operator/admin yang dapat menghapus dokumen pembelian.')
+      if (!canManagePurchases(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat menghapus dokumen pembelian.')
       const document = state.purchaseDocuments.find(row => row.id === Number(id))
       if (!document) throw new Error('Dokumen pembelian tidak ditemukan.')
       await requireChanged(client.from('purchase_documents').delete().eq('id', document.id))
@@ -580,11 +590,12 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       return data.signedUrl
     },
     async saveResearcher(state, input, id) {
-      requireOperator(state)
+      if (!canManageResearchers(state.role)) throw new Error('Peran ini tidak dapat mengubah data periset.')
       const name = input.name.trim()
       if (!name) throw new Error('Isi nama periset.')
       const pusat_riset_id = Number(input.pusat_riset_id)
       if (!state.centers.some(center => center.id === pusat_riset_id)) throw new Error('Pilih pusat riset yang valid.')
+      requireResearcherManager(state, pusat_riset_id)
       const proposal_id = Number(input.proposal_id)
       const proposal = state.proposals.find(proposal => proposal.id === proposal_id)
       if (!proposal) throw new Error('Pilih proposal yang valid.')
@@ -600,6 +611,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       if (id) {
         const previous = state.researchers.find(researcher => researcher.id === id)
         if (!previous) throw new Error('Data periset tidak ditemukan.')
+        requireResearcherManager(state, previous.pusat_riset_id)
         const query = table.update(row).eq('id', id).eq('name', previous.name).eq('proposal_id', previous.proposal_id).eq('pagu', previous.pagu)
         await requireChanged(previous.pusat_riset_id === null
           ? query.is('pusat_riset_id', null)
@@ -626,7 +638,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         if (researcher.profile_id && researcher.profile_id !== accountId) throw new Error('Data periset ini sudah ditautkan ke akun lain.')
       }
       await result(client.rpc('set_account_role', { p_user: accountId, p_role: values.role,
-        p_display_name: values.display_name, p_researcher_id: values.researcher_id }))
+        p_display_name: values.display_name, p_researcher_id: values.researcher_id, p_pusat_riset_id: values.pusat_riset_id }))
     },
     async syncTimProgram(state) {
       requireOperator(state)
@@ -638,8 +650,9 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       return data
     },
     async deleteResearcher(state, id) {
-      requireOperator(state)
-      const name = state.researchers?.find(row => row.id === id)?.name
+      const researcher = state.researchers?.find(row => row.id === id)
+      requireResearcherManager(state, researcher?.pusat_riset_id)
+      const name = researcher?.name
       const blockers = researcherDeleteBlockers(state, id)
       if (blockers.length) throw new Error(researcherDeleteMessage(name, blockers))
       try {
@@ -755,6 +768,9 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
     },
     async reviewTransaction(state, id, status, note) {
       const { transactions } = reviewTransaction(state, id, status, note, state.role)
+      if (!canVerifyTransaction(state, state.transactions.find(t => t.id === id))) {
+        throw new Error('Transaksi ini tidak dapat diverifikasi oleh akun Anda.')
+      }
       const { review, version } = transactions.find(t => t.id === id)
       const previousStatus = state.transactions.find(t => t.id === id).status
       const stale = 'Transaksi telah diubah, muat ulang'

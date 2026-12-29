@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import ExcelJS from 'exceljs'
 import { Download, FileSpreadsheet, Plus, Printer, Save, Send, Trash2, Upload } from 'lucide-react'
-import { canManageResearchData, rupiah } from './demo.mjs'
+import { canManageRpd, isPic, managesResearcher, rupiah } from './demo.mjs'
 import {
   createRpdId, normalizeRpdItems, rpdExportRows, rpdItemsTotal, rpdHpsItemAmounts, rpdHpsOrigin,
   rpdSignatures, RPD_HPS_ORIGINS, RPD_RECEIVING_LOCATIONS,
@@ -135,7 +135,7 @@ function RpdRequestCard({ request, researcher, proposal, centerName, api, state,
       </div>
       {(researcherView || reviewerView) && <div className="actions">
         <button type="button" className="button" onClick={() => onEdit(request)} disabled={saving}>Edit Ajuan</button>
-        {researcherView && request.created_by === state.auth.user.id && request.status === 'DRAFT' &&
+        {(researcherView || isPic(state.role)) && request.created_by === state.auth.user.id && request.status === 'DRAFT' &&
           <button type="button" className="button danger-text" onClick={() => onDelete(request)} disabled={saving}><Trash2 size={15} /> Hapus Draf</button>}
       </div>}
     </div>
@@ -158,7 +158,8 @@ function RpdRequestCard({ request, researcher, proposal, centerName, api, state,
 
 export default function RpdRequests({ state, api, write, saving }) {
   const researcherView = state.role === 'researcher'
-  const reviewerView = canManageResearchData(state.role)
+  // Operator, admin, dan PIC mengelola RPD periset; data PIC dibatasi RLS pada pusat risetnya.
+  const reviewerView = canManageRpd(state.role)
   const browseView = reviewerView
   const ownResearcher = state.researchers.find(row => row.profile_id === state.auth.user.id)
   const proposal = ownResearcher && state.proposals.find(row => row.id === ownResearcher.proposal_id)
@@ -183,7 +184,9 @@ export default function RpdRequests({ state, api, write, saving }) {
   const rpdImportInput = useRef(null)
   const editing = state.rpdRequests.find(request => request.id === editingId)
   const searchQuery = researcherSearch.trim().toLocaleLowerCase('id-ID')
-  const filterResearchers = state.researchers.filter(researcher => {
+  // PIC membaca semua periset untuk dashboard, tetapi hanya mengelola RPD periset pusat risetnya.
+  const managedResearchers = isPic(state.role) ? state.researchers.filter(row => managesResearcher(state, row)) : state.researchers
+  const filterResearchers = managedResearchers.filter(researcher => {
     if (String(researcher.id) === filterResearcherId) return true
     if (!searchQuery) return true
     const linkedProposal = state.proposals.find(row => row.id === researcher.proposal_id)
@@ -758,7 +761,7 @@ export default function RpdRequests({ state, api, write, saving }) {
                 setSelectedPdfRequestIds([])
               }}>
                 <option value="">Pilih periset</option>
-                {state.researchers.map(row => <option key={row.id} value={row.id}>{researcherLabels.get(row.id)}</option>)}
+                {managedResearchers.map(row => <option key={row.id} value={row.id}>{researcherLabels.get(row.id)}</option>)}
               </select>
             </Field>
             {selectedResearcher && <dl className="rpd-header-data">

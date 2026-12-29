@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { available, budgetItems, canAccessRoute, canManageAccounts, canManagePurchases, canManageResearchData, canManageSppdRekap, canManageTransactions, canReviewTransactions, canViewPurchases, canViewSppd, canViewSppdRekap, hasFullAccess, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
+import { available, budgetItems, canAccessRoute, canManageAccounts, canManagePurchases, canManageResearchData, canManageResearchers, canManageRpd, canReviewSppd, canVerifyTransaction, managesResearcher, picManagesResearcher, canManageSppdRekap, canManageTransactions, canReviewTransactions, canViewPurchases, canViewSppd, canViewSppdRekap, hasFullAccess, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
 import { budgetSummary, deleteProposal as deleteResearcher, migrateState, proposalBudgetItems, saveProposal as saveResearcher } from './demo.mjs'
 import { cashBalance } from './transaction-ledger.mjs'
 
@@ -64,14 +64,15 @@ test('Tim Program and Periset keep their limited access', () => {
   for (const path of ['/dashboard', '/sppd', '/transactions/sppd', '/reports/realization', '/accounts', '/periset']) assert.equal(canAccessRoute('program', path), false, path)
   for (const path of ['/proposals', '/proposals/2', '/rpd', '/sppd', '/settings/profile', '/user-guide']) assert.equal(canAccessRoute('researcher', path), true, path)
   for (const path of ['/proposals/2/transactions', '/transactions/rpd', '/transactions/sppd', '/reports/realization', '/accounts', '/dashboard']) assert.equal(canAccessRoute('researcher', path), false, path)
-  for (const role of ['program', 'researcher', null, undefined, 'pic']) {
+  for (const role of ['program', 'researcher', null, undefined]) {
     assert.equal(hasFullAccess(role), false)
-    for (const can of [canManageResearchData, canManagePurchases, canViewPurchases, canViewSppdRekap, canManageSppdRekap, canManageTransactions, canReviewTransactions, canManageAccounts]) {
+    for (const can of [canManageResearchData, canManageRpd, canManagePurchases, canViewPurchases, canViewSppdRekap, canManageSppdRekap, canManageTransactions, canReviewTransactions, canManageAccounts]) {
       assert.equal(can(role), false, role + ' ' + can.name)
     }
   }
   assert.equal(canViewSppd('researcher'), true)
   assert.equal(canViewSppd('program'), false)
+  assert.equal(canManageRpd('operator'), true)
   assert.equal(canAccessRoute(null, '/reports/charts'), false)
   const state = seed()
   assert.throws(() => reviewTransaction(state, 2, 'APPROVED', '', 'program'), /Peran ini tidak dapat/)
@@ -229,4 +230,27 @@ test('restores the original RAB split after lowering and restoring the proposal 
   const submitted = saveTransaction(restored, proposal, input, null, 'PENDING')
   assert.equal(submitted.transactions[0].budget_item_id, lines[0].id)
   assert.equal(submitted.transactions[0].status, 'PENDING')
+})
+
+test('PIC manages its center and only views the rest', () => {
+  for (const path of ['/dashboard', '/proposals', '/proposals/3', '/periset', '/rpd', '/sppd', '/purchases', '/transactions/approvals', '/verifikasi/12', '/user-guide', '/settings/profile']) assert.equal(canAccessRoute('pic', path), true, path)
+  for (const path of ['/accounts', '/transactions', '/transactions/create', '/proposals/3/transactions', '/transactions/rpd', '/transactions/sppd', '/reports/budget-card', '/reports/charts', '/kwitanku', '/verifikasi/x']) assert.equal(canAccessRoute('pic', path), false, path)
+  assert.equal(hasFullAccess('pic'), false)
+  for (const can of [canManageRpd, canManageResearchers, canManagePurchases, canViewPurchases, canViewSppd, canReviewSppd, canReviewTransactions]) assert.equal(can('pic'), true, can.name)
+  for (const can of [canManageResearchData, canViewSppdRekap, canManageSppdRekap, canManageTransactions, canManageAccounts]) assert.equal(can('pic'), false, can.name)
+
+  const researchers = [{ id: 1, pusat_riset_id: 7 }, { id: 2, pusat_riset_id: 8 }]
+  const pic = { role: 'pic', picCenterId: 7, researchers, auth: { user: { id: 'pic' } } }
+  assert.equal(managesResearcher(pic, researchers[0]), true)
+  assert.equal(managesResearcher(pic, researchers[1]), false)
+  assert.equal(managesResearcher({ ...pic, picCenterId: null }, researchers[0]), false)
+  assert.equal(picManagesResearcher(pic, 1), true)
+  assert.equal(picManagesResearcher(pic, 2), false)
+  assert.equal(canVerifyTransaction(pic, { researcher_id: 1, created_by: 'op' }), true)
+  assert.equal(canVerifyTransaction(pic, { researcher_id: 2, created_by: 'op' }), false)
+  assert.equal(canVerifyTransaction(pic, { researcher_id: null, created_by: 'op' }), false)
+  const operator = { ...pic, role: 'operator' }
+  assert.equal(managesResearcher(operator, researchers[1]), true)
+  assert.equal(canVerifyTransaction(operator, { researcher_id: 2, created_by: 'op' }), true)
+  assert.equal(canVerifyTransaction({ ...operator, auth: { user: { id: 'op' } } }, { researcher_id: 2, created_by: 'op' }), false)
 })

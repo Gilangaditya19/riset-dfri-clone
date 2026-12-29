@@ -8,22 +8,42 @@ import { standardJenis } from './rab-items.mjs'
 export const fullAccessRoles = ['admin', 'operator', 'ketua', 'finance']
 export const hasFullAccess = role => fullAccessRoles.includes(role === 'ketua_divisi' ? 'ketua' : role)
 
+// PIC memegang periset di satu pusat riset (state.picCenterId): mengelola data periset, memverifikasi
+// transaksi, RPD, dan SPPD, serta mengelola pembelian periset pusatnya. Dashboard dan proposal seluruh
+// pusat riset hanya dapat dilihat. 202612290002_pic_role.sql menerapkan batas yang sama di database.
+export const isPic = role => role === 'pic'
+export const picManagesCenter = (state, centerId) => isPic(state?.role) && state.picCenterId != null && Number(centerId) === state.picCenterId
+export const picManagesResearcher = (state, researcherId) =>
+  isPic(state?.role) && (state.researchers ?? []).some(row => row.id === Number(researcherId) && picManagesCenter(state, row.pusat_riset_id))
+// Data periset yang dapat diubah akun ini: semua untuk akses penuh, periset pusat risetnya untuk PIC.
+export const managesResearcher = (state, researcher) => hasFullAccess(state.role) || picManagesCenter(state, researcher?.pusat_riset_id)
+// Transaksi yang dapat diverifikasi akun ini; pengaju tidak dapat memverifikasi pengajuannya sendiri.
+export function canVerifyTransaction(state, trx) {
+  if (!trx || trx.created_by === state.auth?.user?.id) return false
+  return hasFullAccess(state.role) || picManagesResearcher(state, trx.researcher_id)
+}
+
 export function canAccessRoute(role, path) {
   const proposalDetails = /^\/proposals\/[1-9]\d*$/.test(path)
   if (hasFullAccess(role)) return true
+  if (role === 'pic') return ['/dashboard', '/proposals', '/periset', '/rpd', '/sppd', '/purchases', '/transactions/approvals', '/user-guide', '/settings/profile'].includes(path)
+    || proposalDetails || /^\/verifikasi\/[1-9]\d*$/.test(path)
   if (role === 'program') return ['/proposals', '/user-guide', chartsReportPath].includes(path) || proposalDetails
   if (role === 'researcher') return ['/proposals', '/user-guide', '/rpd', '/sppd', '/settings/profile'].includes(path) || proposalDetails
   return false
 }
 export const canManageResearchData = hasFullAccess
-export const canManagePurchases = hasFullAccess
-export const canViewPurchases = hasFullAccess
+export const canManageRpd = role => hasFullAccess(role) || isPic(role)
+export const canManageResearchers = canManageRpd
+export const canReviewSppd = canManageRpd
+export const canManagePurchases = canManageRpd
+export const canViewPurchases = canManageRpd
 export const canManageRpdSignatures = hasFullAccess
-export const canViewSppd = role => role === 'researcher' || hasFullAccess(role)
+export const canViewSppd = role => role === 'researcher' || isPic(role) || hasFullAccess(role)
 export const canViewSppdRekap = hasFullAccess
 export const canManageSppdRekap = hasFullAccess
 export const canManageTransactions = hasFullAccess
-export const canReviewTransactions = hasFullAccess
+export const canReviewTransactions = canManageRpd
 export const canManageAccounts = hasFullAccess
 export const types = { PURWARUPA: 'Purwarupa', MODEL: 'Model', UNCLASSIFIED: 'Belum diklasifikasikan' }
 export const organizations = [{ id: 1, name: 'Pusat Riset Nusantara (Demo)' }]
@@ -205,7 +225,7 @@ export function reviewTransaction(state, id, status, note, role, now = new Date(
   if (!canReviewTransaction(trx?.status, status)) throw new Error('Hanya transaksi yang menunggu verifikasi yang dapat disetujui atau ditolak. Transaksi yang sudah disetujui hanya dapat ditolak.')
   const trimmedNote = note.trim()
   if (status === 'REJECTED' && !trimmedNote) throw new Error('Catatan penolakan wajib diisi.')
-  const reviewer = { operator: 'Operator Demo', ketua: 'Ketua Divisi Demo', finance: 'Tim Keuangan Demo', admin: 'Administrator Demo' }[role]
+  const reviewer = { operator: 'Operator Demo', ketua: 'Ketua Divisi Demo', finance: 'Tim Keuangan Demo', admin: 'Administrator Demo', pic: 'PIC Demo' }[role]
   const review = { reviewer, timestamp: now.toISOString(), note: trimmedNote }
   return { ...state, transactions: state.transactions.map(row => row.id === id ? { ...row, status, review } : row) }
 }

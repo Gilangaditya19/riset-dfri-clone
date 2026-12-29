@@ -236,7 +236,7 @@ test('only operators/admins can review pending RPD and rejection requires a note
   await assert.rejects(api.reviewRpdRequest(state, 12, 'REJECTED', '  '), /Isi catatan/)
   await api.reviewRpdRequest(state, 12, 'APPROVED', '')
   assert.deepEqual(calls[0].update, { status: 'APPROVED', reviewer_note: '' })
-  await assert.rejects(api.reviewRpdRequest({ ...state, role: 'program' }, 12, 'APPROVED', ''), /operator\/admin/)
+  await assert.rejects(api.reviewRpdRequest({ ...state, role: 'program' }, 12, 'APPROVED', ''), /operator, admin, atau PIC/)
 })
 
 test('loads purchase recap rows and documents for finance and admin', async () => {
@@ -290,7 +290,7 @@ test('syncs the items of one approved RPD request through the atomic database fu
   await assert.rejects(api.syncPurchaseItemsFromRpdRequest(state, ''), /sudah disetujui/)
   await assert.rejects(api.syncPurchaseItemsFromRpdRequest(state, 8), /sudah disetujui/)
   await assert.rejects(api.syncPurchaseItemsFromRpdRequest(state, 9), /sudah disetujui/)
-  await assert.rejects(api.syncPurchaseItemsFromRpdRequest({ ...state, role: 'program' }, 7), /operator\/admin/)
+  await assert.rejects(api.syncPurchaseItemsFromRpdRequest({ ...state, role: 'program' }, 7), /operator, admin, atau PIC/)
   assert.equal(calls.length, 1)
   // Sementara Tim Keuangan memiliki akses operator.
   assert.equal(await api.syncPurchaseItemsFromRpdRequest({ ...state, role: 'finance' }, 7), 2)
@@ -309,8 +309,8 @@ test('updates purchase status with optimistic status and version checks', async 
   await api.updatePurchaseStatus({ role: 'operator', purchaseItems: [purchase] }, 20, 'DIBATALKAN_PENJUAL')
   assert.deepEqual(calls[2].update, { status: 'DIBATALKAN_PENJUAL' })
   assert.deepEqual(calls[2].filters, [['id', 20], ['status', 'BELUM_DIBELI'], ['version', 2]])
-  await assert.rejects(api.updatePurchaseStatus({ role: 'program', purchaseItems: [purchase] }, 20, 'DIBATALKAN_PENJUAL'), /operator\/admin/)
-  await assert.rejects(api.updatePurchaseStatus({ role: 'researcher', purchaseItems: [purchase] }, 20, 'SUDAH_DIBELI'), /operator\/admin/)
+  await assert.rejects(api.updatePurchaseStatus({ role: 'program', purchaseItems: [purchase] }, 20, 'DIBATALKAN_PENJUAL'), /operator, admin, atau PIC/)
+  await assert.rejects(api.updatePurchaseStatus({ role: 'researcher', purchaseItems: [purchase] }, 20, 'SUDAH_DIBELI'), /operator, admin, atau PIC/)
   await assert.rejects(api.updatePurchaseStatus({ role: 'operator', purchaseItems: [] }, 20, 'SUDAH_DIBELI'), /tidak ditemukan/)
 })
 
@@ -393,6 +393,19 @@ test('sends only allowed columns for inserts and verification; the server sets r
   const financeState = { ...state, role: 'finance' }
   await createDfriData(writer).reviewTransaction(financeState, 8, 'APPROVED', '')
   assert.deepEqual(updates[1].update, { status: 'APPROVED', reviewer_note: '' })
+
+  // PIC: hanya periset dan transaksi periset di pusat risetnya.
+  const picState = { ...state, role: 'pic', picCenterId: 5, auth: { user: { id: 'pic' } },
+    researchers: state.researchers.map(row => ({ ...row, pusat_riset_id: row.id === 2 ? 5 : 6 })) }
+  await assert.rejects(api.saveResearcher({ ...picState, picCenterId: 6 }, { name: 'Pic', pusat_riset_id: '5', proposal_id: '3', pagu: '1' }, null), /pusat risetnya/)
+  await api.saveResearcher(picState, { name: 'Pic', pusat_riset_id: '5', proposal_id: '3', pagu: '1' }, null)
+  assert.deepEqual(calls.at(-1).insert, { name: 'Pic', pusat_riset_id: 5, proposal_id: 3, pagu: 1 })
+  await assert.rejects(api.deleteResearcher({ ...picState, picCenterId: 6 }, 2), /pusat risetnya/)
+  const own = { ...picState, transactions: state.transactions.map(t => ({ ...t, researcher_id: 2 })) }
+  await assert.rejects(api.reviewTransaction({ ...own, picCenterId: 6 }, 8, 'APPROVED', ''), /tidak dapat diverifikasi/)
+  const { client: picWriter, calls: picUpdates } = fakeClient({ transactions: { id: 8 } })
+  await createDfriData(picWriter).reviewTransaction(own, 8, 'APPROVED', '')
+  assert.deepEqual(picUpdates[0].update, { status: 'APPROVED', reviewer_note: '' })
 })
 
 test('does not review a transaction edited after the reviewer loaded it, even if it is still pending', async () => {
@@ -889,7 +902,12 @@ test('deletes only own SPPD drafts and reviews only pending SPPD', async () => {
   await assert.rejects(api.deleteSppdRequest(state, 6), /draf SPPD/)
   await assert.rejects(api.deleteSppdRequest({ ...state, auth: { user: { id: 'other' } } }, 5), /draf SPPD/)
 
-  await assert.rejects(api.reviewSppdRequest(state, 6, 'APPROVED'), /operator\/admin/)
+  await assert.rejects(api.reviewSppdRequest(state, 6, 'APPROVED'), /operator, admin, atau PIC/)
+  const picState = { ...state, role: 'pic', picCenterId: 7, sppdRequests: [{ ...pendingRequest, researcher_id: 2 }] }
+  await assert.rejects(api.reviewSppdRequest({ ...picState, researchers: [{ id: 2, pusat_riset_id: 8 }] }, 6, 'APPROVED', ''), /pusat risetnya/)
+  const before = calls.length
+  await api.reviewSppdRequest({ ...picState, researchers: [{ id: 2, pusat_riset_id: 7 }] }, 6, 'APPROVED', '')
+  assert.equal(calls.length, before + 1)
   const staff = { ...state, role: 'operator' }
   await api.reviewSppdRequest(staff, 6, 'APPROVED', '')
   assert.deepEqual(calls.at(-1).update, { status: 'APPROVED', reviewer_note: '' })
@@ -1007,6 +1025,12 @@ test('compresses photos before validating and uploading them', async () => {
   await assert.rejects(createDfriData(client, { prepareImage: async file => file }).uploadRpdImage(rpdState, { name: 'besar.jpg', type: 'image/jpeg', size: 9 * MB }), /maksimal 5 MB/)
   await assert.rejects(api.uploadRpdImage(rpdState, { name: 'animasi.gif', type: 'image/gif', size: MB }), /JPG, PNG, atau WebP/)
   assert.deepEqual(prepared, ['Kwitansi.png', 'invoice.pdf', 'barang.webp'])
+
+  // PIC mengunggah gambar ke foldernya sendiri, bukan ke folder periset yang dipilih.
+  const picState = { role: 'pic', auth: { user: { id: 'pic-user' } }, researchers: [{ id: 2, profile_id: researcherUser.id }] }
+  assert.match(await api.uploadRpdImage(picState, { name: 'barang.jpg', type: 'image/jpeg', size: MB }, 2), /^pic-user\/[^/]+\.jpg$/)
+  const staffPath = await api.uploadRpdImage({ ...picState, role: 'operator' }, { name: 'barang.jpg', type: 'image/jpeg', size: MB }, 2)
+  assert.match(staffPath, /^researcher\/[^/]+\.jpg$/)
 })
 
 test('the Tim Program directory loads for staff and is optional until its migration runs', async () => {
@@ -1063,7 +1087,7 @@ test('saves an account role and researcher link with set_account_role', async ()
   const api = createDfriData({ rpc(name, params) { calls.push([name, params]); return { data: null, error: null } } })
   const state = { role: 'finance', auth: { user: { id: 'me' } }, researchers: [{ id: 4, profile_id: null }, { id: 5, profile_id: 'other' }] }
   await api.saveAccount(state, 'u1', { role: 'researcher', display_name: ' Ani ', researcher_id: '4' })
-  assert.deepEqual(calls[0], ['set_account_role', { p_user: 'u1', p_role: 'researcher', p_display_name: 'Ani', p_researcher_id: 4 }])
+  assert.deepEqual(calls[0], ['set_account_role', { p_user: 'u1', p_role: 'researcher', p_display_name: 'Ani', p_researcher_id: 4, p_pusat_riset_id: null }])
   await api.saveAccount(state, 'u1', { role: 'operator', display_name: 'Ani', researcher_id: '4' })
   assert.equal(calls[1][1].p_researcher_id, null)
   await assert.rejects(api.saveAccount(state, 'u1', { role: 'researcher', display_name: 'Ani', researcher_id: '5' }), /akun lain/)

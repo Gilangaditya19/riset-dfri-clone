@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { CheckCircle2, ExternalLink, FileText, PackageCheck, Plus, RefreshCcw, Trash2, Upload } from 'lucide-react'
-import { canManagePurchases, rupiah } from './demo.mjs'
+import { canManagePurchases, isPic, managesResearcher, rupiah } from './demo.mjs'
 import {
   PURCHASE_DOCUMENT_TYPES, PURCHASE_STATUSES, isCancelledPurchase, purchaseDocumentAccept,
   purchaseReferenceUrl, purchaseRows, purchaseSummary, rpdPurchaseGroups,
@@ -45,7 +45,7 @@ function PurchaseDocumentLink({ api, document }) {
   </a>
 }
 
-function DocumentGroup({ type, documents, api, canManage, pendingUpload, onUpload, onDelete }) {
+function DocumentGroup({ type, documents, api, canManage, canDelete, pendingUpload, onUpload, onDelete }) {
   const [file, setFile] = useState(null)
   const rows = documents.filter(document => document.document_type === type)
   async function upload(event) {
@@ -59,7 +59,7 @@ function DocumentGroup({ type, documents, api, canManage, pendingUpload, onUploa
     <strong><FileText size={14} aria-hidden="true" /> {PURCHASE_DOCUMENT_TYPES[type]}</strong>
     {rows.length ? <ul>{rows.map(document => <li key={document.id}>
       <PurchaseDocumentLink api={api} document={document} />
-      {canManage && <button type="button" className="button danger-text purchase-document-delete" onClick={() => onDelete(document)} aria-label={'Hapus ' + document.original_name}>Hapus</button>}
+      {canDelete(document) && <button type="button" className="button danger-text purchase-document-delete" onClick={() => onDelete(document)} aria-label={'Hapus ' + document.original_name}>Hapus</button>}
     </li>)}</ul> : <small>Belum ada dokumen.</small>}
     {canManage && <form className="purchase-upload" onSubmit={upload}>
       <input type="file" accept={purchaseDocumentAccept} onChange={event => setFile(event.target.files?.[0] ?? null)} />
@@ -70,6 +70,8 @@ function DocumentGroup({ type, documents, api, canManage, pendingUpload, onUploa
 
 function PurchaseCard({ row, state, documents, api, write, saving, canManage }) {
   const [pending, setPending] = useState(false)
+  // PIC hanya dapat menghapus dokumen yang diunggahnya sendiri (purchase_documents_pic_delete).
+  const canDelete = document => canManage && (!isPic(state.role) || document.created_by === state.auth.user.id)
   const item = row.item_snapshot
   const purchased = row.status === 'SUDAH_DIBELI'
   const cancelled = isCancelledPurchase(row.status)
@@ -130,8 +132,8 @@ function PurchaseCard({ row, state, documents, api, write, saving, canManage }) 
       ? <a className="button" href={purchaseReferenceUrl(item.reference_url)} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Buka Link Pembelian</a>
       : <small>Link pembelian tidak tersedia.</small>}</div>
     <div className="purchase-documents-grid">
-      <DocumentGroup type="INVOICE" documents={documents} api={api} canManage={canManage} pendingUpload={pending || saving} onUpload={upload} onDelete={remove} />
-      <DocumentGroup type="TANDA_TERIMA" documents={documents} api={api} canManage={canManage} pendingUpload={pending || saving} onUpload={upload} onDelete={remove} />
+      <DocumentGroup type="INVOICE" documents={documents} api={api} canManage={canManage} canDelete={canDelete} pendingUpload={pending || saving} onUpload={upload} onDelete={remove} />
+      <DocumentGroup type="TANDA_TERIMA" documents={documents} api={api} canManage={canManage} canDelete={canDelete} pendingUpload={pending || saving} onUpload={upload} onDelete={remove} />
     </div>
     {canManage && <div className="form-actions">
       {!cancelled && <>
@@ -157,8 +159,10 @@ export default function PurchaseRekap({ state, api, write, saving }) {
   const [researcherId, setResearcherId] = useState('')
   const [requestId, setRequestId] = useState('')
   const [syncing, setSyncing] = useState(false)
-  const centerOptions = researcherCenterOptions(state.researchers, state.centers ?? [])
-  const centerResearchers = researchersInCenter(state.researchers, centerId)
+  // PIC membaca semua periset untuk dashboard, tetapi rekap pembeliannya hanya untuk periset pusat risetnya.
+  const researchers = isPic(state.role) ? state.researchers.filter(row => managesResearcher(state, row)) : state.researchers
+  const centerOptions = researcherCenterOptions(researchers, state.centers ?? [])
+  const centerResearchers = researchersInCenter(researchers, centerId)
   const researcherLabels = researcherOptionLabels(state.researchers, state.centers ?? [])
   const selectedResearcher = state.researchers.find(row => String(row.id) === researcherId)
   const groups = useMemo(() => researcherId ? rpdPurchaseGroups(state.rpdRequests, state.purchaseItems, researcherId) : [],
@@ -208,7 +212,7 @@ export default function PurchaseRekap({ state, api, write, saving }) {
         setCenterId(next)
         if (selectedResearcher && !researchersInCenter([selectedResearcher], next).length) { setResearcherId(''); setRequestId('') }
       }}>
-        <option value="">Semua pusat riset ({state.researchers.length} periset)</option>
+        <option value="">Semua pusat riset ({researchers.length} periset)</option>
         {centerOptions.map(option => <option key={option.key} value={option.key}>{option.name} ({option.count} periset)</option>)}
       </select></label>
       <label className="field"><span>Pilih periset</span><select value={researcherId} disabled={syncing || saving} onChange={event => { setResearcherId(event.target.value); setRequestId('') }}>
