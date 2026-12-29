@@ -22,6 +22,7 @@ import { filterResearchers, researcherCenterOptions, researcherOptionLabels, res
 import { linkedResearcherFields, sortedTimProgramPeople, timProgramPersonLabel, timProgramStatus, timProgramSummaryLines } from './tim-program.mjs'
 import { guideSectionId, normalizeGuidePath } from './user-guide.mjs'
 import { roleLabel } from './accounts.mjs'
+import { handoffToken, timProgramHandoffPath, timProgramLoginUrl, timProgramWebUrl } from './tim-program-login.mjs'
 import '@fontsource-variable/roboto-condensed'
 import '@fontsource-variable/source-serif-4'
 import '@fontsource-variable/source-code-pro'
@@ -47,6 +48,11 @@ const subscribeToMotionPreference = notify => {
 const prefersReducedMotion = () => reducedMotion.matches
 const organizationName = 'Organisasi Riset Penerbangan dan Antariksa'
 const portalName = 'Pendanaan Riset ' + organizationName
+// Tombol ke Web Program (Tim Program) muncul hanya jika VITE_TIM_PROGRAM_WEB_URL diisi.
+const timProgramWeb = timProgramWebUrl(import.meta.env.VITE_TIM_PROGRAM_WEB_URL)
+// Token dari Web Program dibaca sekali saat halaman dimuat, lalu langsung dihapus dari address bar.
+const initialHandoff = location.pathname === timProgramHandoffPath ? { token: handoffToken(location.hash) } : null
+if (initialHandoff) history.replaceState(null, '', timProgramHandoffPath)
 
 const proposalLink = p => '/proposals/' + p.id
 const transactionLink = p => p ? proposalLink(p) + '/transactions' : '/transactions'
@@ -88,11 +94,33 @@ function ConnectionStatus({ error, retry, signout }) {
 }
 function App({ api }) {
   const [user, setUser] = useState(undefined)
+  const [handoff, setHandoff] = useState(initialHandoff)
   useEffect(() => api?.subscribe(setUser), [api])
   if (!api) return <ConnectionStatus error="Atur VITE_SUPABASE_URL dan VITE_SUPABASE_PUBLISHABLE_KEY untuk membuka demo." />
+  if (handoff) return <TimProgramHandoff api={api} token={handoff.token} done={() => setHandoff(null)} />
   if (user === undefined) return <ConnectionStatus />
   if (!user) return <Login signin={api.signIn} />
   return <Workspace key={user.id} api={api} user={user} />
+}
+function TimProgramHandoff({ api, token, done }) {
+  const [error, setError] = useState('')
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current) return
+    started.current = true
+    api.signInWithTimProgram(token)
+      .then(() => { go('/', true); done() })
+      .catch(err => setError(err.message))
+  }, [api, token, done])
+  if (!error) return <ConnectionStatus />
+  return <SiteFrame brandPath="/login"><main><section className="card review-queue">
+    <h1>Masuk dengan akun Tim Program</h1>
+    <p className="error" role="alert">{error}</p>
+    <div className="actions">
+      {timProgramWeb && <a className="button primary" href={timProgramWeb}>Kembali ke Web Program</a>}
+      <button type="button" className="button" onClick={() => { go('/login', true); done() }}>Masuk dengan email</button>
+    </div>
+  </section></main></SiteFrame>
 }
 function Workspace({ api, user }) {
   const [path, setPath] = useState(() => normalizeGuidePath(location.pathname))
@@ -343,6 +371,10 @@ function Login({ signin }) {
       {error && <p className="error" role="alert">{error}</p>}
       <button className="button primary login-submit" type="submit" disabled={pending}>{pending ? <RocketLoader compact label="Sedang masuk…" /> : <>Masuk ke Portal <LogIn size={16} aria-hidden="true" /></>}</button>
     </form>
+    {timProgramWeb && <>
+      <p className="login-divider"><span>atau</span></p>
+      <a className="button login-tim-program" href={timProgramLoginUrl(timProgramWeb)}>Masuk dengan akun Tim Program</a>
+    </>}
   </section></main></SiteFrame>
 }
 const navGroups = [
@@ -418,6 +450,7 @@ function Shell({ path, heading, state, signout, role, notificationTransactions, 
     color="#1e3a7b" activeTextColor="#fff" colors={['#1e3a7b', '#a7202b', '#c64152']} size="sm" spread={21} />
   const roleName = roleLabel(role)
   const account = <>
+    {timProgramWeb && <a className="button site-switch" href={timProgramWeb}>Web Program</a>}
     <NotificationBell transactions={notificationTransactions} rpdRequests={notificationRpdRequests}
       role={role} userId={user.id} researcherId={researcherId} />
     <details key={path} className="user-menu" name="site-menu">
