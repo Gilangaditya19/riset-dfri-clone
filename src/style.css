@@ -529,3 +529,8 @@ form{display:grid;gap:15px}
 .account-note{margin:0;color:var(--muted);font-size:13px}
 .account-table td small{display:block;color:var(--muted);overflow-wrap:anywhere}
 .account-table tr.selected td{background:var(--selected)}
+.login-divider{display:flex;align-items:center;gap:10px;margin:18px 0 12px;color:var(--muted);font-size:13px}
+.login-divider::before,.login-divider::after{content:"";flex:1;border-top:1px solid var(--border)}
+.login-card .login-tim-program{width:100%;min-height:45px;justify-content:center}
+.site-switch{white-space:nowrap}
+@media(max-width:560px){.site-switch{display:none}}

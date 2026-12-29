@@ -219,6 +219,16 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
     signIn(email, password) {
       return result(client.auth.signInWithPassword({ email, password }))
     },
+    async signInWithTimProgram(token) {
+      if (!token) throw new Error('Tiket login Tim Program tidak ditemukan. Buka Web Keuangan dari tombol di Web Program.')
+      const { data, error } = await client.functions.invoke('login-tim-program', { method: 'POST', body: { token } })
+      if (error) {
+        const body = await error.context?.json?.().catch(() => null)
+        throw new Error(body?.error ?? 'Login dengan akun Tim Program gagal. Pastikan Edge Function login-tim-program sudah dipasang.')
+      }
+      if (!data?.token_hash) throw new Error('Login dengan akun Tim Program gagal. Coba lagi dari Web Program.')
+      await result(client.auth.verifyOtp({ token_hash: data.token_hash, type: 'magiclink' }))
+    },
     signOut() {
       return result(client.auth.signOut({ scope: 'local' }))
     },

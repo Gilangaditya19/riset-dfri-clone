@@ -1074,3 +1074,19 @@ test('saves an account role and researcher link with set_account_role', async ()
   await assert.rejects(failing.saveAccount(state, 'u1', { role: 'admin', display_name: 'X' }), /dinonaktifkan/)
   assert.equal(calls.length, 2)
 })
+
+test('signs in with a Tim Program token through login-tim-program and verifyOtp', async () => {
+  const calls = []
+  const client = answer => ({
+    functions: { invoke(name, options) { calls.push(['invoke', name, options]); return Promise.resolve(answer) } },
+    auth: { verifyOtp(params) { calls.push(['verifyOtp', params]); return Promise.resolve({ data: {}, error: null }) } },
+  })
+  await createDfriData(client({ data: { token_hash: 'hash-1' }, error: null })).signInWithTimProgram('tim-token')
+  assert.deepEqual(calls, [['invoke', 'login-tim-program', { method: 'POST', body: { token: 'tim-token' } }], ['verifyOtp', { token_hash: 'hash-1', type: 'magiclink' }]])
+  const refused = { data: null, error: { context: { json: async () => ({ error: 'Akun Tim Program Anda belum terdaftar di Data Periset Web Keuangan. Hubungi admin keuangan.' }) } } }
+  await assert.rejects(createDfriData(client(refused)).signInWithTimProgram('tim-token'), /belum terdaftar/)
+  await assert.rejects(createDfriData(client({ data: null, error: {} })).signInWithTimProgram('tim-token'), /login-tim-program sudah dipasang/)
+  await assert.rejects(createDfriData(client({ data: {}, error: null })).signInWithTimProgram('tim-token'), /Coba lagi dari Web Program/)
+  await assert.rejects(createDfriData(client({ data: null, error: null })).signInWithTimProgram(''), /tidak ditemukan/)
+  assert.equal(calls.filter(call => call[0] === 'verifyOtp').length, 1)
+})
