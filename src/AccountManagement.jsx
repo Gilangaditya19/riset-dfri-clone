@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
-import { Copy, KeyRound, RefreshCcw, Save, UserCog, UserPlus, X } from 'lucide-react'
-import { accountLabel, accountRoles, accountSummary, filterAccounts, generatePassword, linkableResearchers, roleLabel } from './accounts.mjs'
+import { Copy, KeyRound, RefreshCcw, Save, UserCheck, UserCog, UserPlus, UserX, X } from 'lucide-react'
+import { accountLabel, accountRoles, accountSummary, canChangeAccountStatus, filterAccounts, generatePassword, linkableResearchers, roleLabel } from './accounts.mjs'
 import { researcherOptionLabels } from './researcher-filter.mjs'
 
 const emptyForm = { display_name: '', role: '', researcher_id: '', pusat_riset_id: '' }
@@ -90,6 +90,7 @@ export default function AccountManagement({ state, api, write, saving }) {
   const [created, setCreated] = useState(null)
   const [newPassword, setNewPassword] = useState('')
   const [resetError, setResetError] = useState('')
+  const [statusError, setStatusError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -117,6 +118,7 @@ export default function AccountManagement({ state, api, write, saving }) {
     setError('')
     setNewPassword('')
     setResetError('')
+    setStatusError('')
   }
   const change = (field, value) => setForm(current => applyChange(current, field, value, state.researchers))
   const changeNew = (field, value) => setNewForm(current => applyChange(current, field, value, state.researchers))
@@ -145,6 +147,23 @@ export default function AccountManagement({ state, api, write, saving }) {
       edit(null)
     } catch (err) {
       setResetError(err.message)
+      toast.error(err.message)
+    }
+  }
+  async function changeStatus(account, disabled) {
+    const label = accountLabel(account)
+    const question = disabled
+      ? 'Nonaktifkan akun ' + label + '? Akun ini tidak dapat masuk lagi sampai diaktifkan. Sesi yang sedang terbuka berakhir paling lama 1 jam lagi. Data dan riwayatnya tetap disimpan.'
+      : 'Aktifkan lagi akun ' + label + '? Akun ini dapat masuk lagi dengan role dan kata sandi sebelumnya.'
+    if (!window.confirm(question)) return
+    setStatusError('')
+    try {
+      await write(dfri => dfri.setAccountDisabled(state, account.id, disabled))
+      toast.success('Akun ' + label + (disabled ? ' dinonaktifkan.' : ' diaktifkan lagi.'))
+      if (disabled) edit(null)
+      reloadAccounts()
+    } catch (err) {
+      if (disabled) setStatusError(err.message)
       toast.error(err.message)
     }
   }
@@ -185,7 +204,15 @@ export default function AccountManagement({ state, api, write, saving }) {
           <div className="actions">
             <button type="submit" className="button" disabled={saving}><KeyRound size={16} /> Atur Ulang Kata Sandi</button>
           </div>
-        </form></> : <form onSubmit={create} aria-busy={saving}>
+        </form>
+        {canChangeAccountStatus(editing, userId) && <section className="account-reset" aria-labelledby="account-disable-heading">
+          <h3 id="account-disable-heading">Nonaktifkan Akun</h3>
+          <p className="account-note">Untuk akun yang tidak dipakai lagi, misalnya pemiliknya pindah tugas. Akun nonaktif tidak dapat masuk, termasuk lewat Tim Program. Role, tautan periset, dan riwayatnya tetap disimpan, dan akun dapat diaktifkan lagi dari Daftar Akun.</p>
+          {statusError && <p className="error" role="alert">{statusError}</p>}
+          <div className="actions">
+            <button type="button" className="button danger" onClick={() => changeStatus(editing, true)} disabled={saving}><UserX size={16} /> Nonaktifkan Akun</button>
+          </div>
+        </section>}</> : <form onSubmit={create} aria-busy={saving}>
           <h2 id="account-form-heading">Tambah Akun</h2>
           {created && <CredentialsBox credentials={created} onClose={() => setCreated(null)} />}
           {newError && <p className="error" role="alert">{newError}</p>}
@@ -207,12 +234,13 @@ export default function AccountManagement({ state, api, write, saving }) {
           <Field label="Role"><select value={roleFilter} onChange={event => setRoleFilter(event.target.value)}>
             <option value="">Semua role</option>
             <option value="none">Belum ada role</option>
+            <option value="disabled">Nonaktif</option>
             {accountRoles.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></Field>
           <button type="button" className="button" onClick={reloadAccounts} disabled={loading}><RefreshCcw size={16} /> Muat Ulang</button>
         </div>
         {summary && <p className="researcher-filter-summary" role="status">
-          <strong>{summary.total}</strong> akun aktif · <strong>{summary.withoutRole}</strong> belum ada role · <strong>{summary.researchersWithoutLink}</strong> akun periset belum ditautkan · <strong>{summary.pics}</strong> PIC pusat riset
+          <strong>{summary.total}</strong> akun aktif · <strong>{summary.withoutRole}</strong> belum ada role · <strong>{summary.researchersWithoutLink}</strong> akun periset belum ditautkan · <strong>{summary.pics}</strong> PIC pusat riset · <strong>{summary.disabled}</strong> nonaktif
         </p>}
         <div className="table-scroll"><table className="account-table">
           <thead><tr><th>Akun</th><th>Role</th><th>Periset / Pusat Riset</th><th>Terakhir Masuk</th><th>Aksi</th></tr></thead>
@@ -225,7 +253,8 @@ export default function AccountManagement({ state, api, write, saving }) {
                 : account.researcher_id ? researcherLabels.get(account.researcher_id) ?? 'Periset #' + account.researcher_id
                 : <span className="status rejected">Belum ditautkan</span>}</td>
               <td>{dateTime(account.last_sign_in_at)}</td>
-              <td>{account.disabled ? <span className="status">Nonaktif</span>
+              <td>{account.disabled ? <div className="account-actions"><span className="status">Nonaktif</span>
+                  {canChangeAccountStatus(account, userId) && <button type="button" className="button" onClick={() => changeStatus(account, false)} disabled={saving}><UserCheck size={16} /> Aktifkan</button>}</div>
                 : account.id === userId ? <span className="status">Akun Anda</span>
                 : <button type="button" className="button" onClick={() => edit(account)} disabled={saving}><UserCog size={16} /> Atur</button>}</td>
             </tr>)

@@ -37,7 +37,7 @@ export function accountLabel(account) {
 export function filterAccounts(accounts, { query = '', role = '' } = {}) {
   const words = query.trim().toLocaleLowerCase('id').split(/\s+/).filter(Boolean)
   return accounts.filter(account => {
-    if (role === 'none' ? account.role : role && account.role !== role) return false
+    if (role === 'disabled' ? !account.disabled : role === 'none' ? account.role : role && account.role !== role) return false
     const text = (account.display_name + ' ' + account.email).toLocaleLowerCase('id')
     return words.every(word => text.includes(word))
   })
@@ -50,7 +50,14 @@ export function accountSummary(accounts) {
     withoutRole: active.filter(account => !account.role).length,
     researchersWithoutLink: active.filter(account => account.role === 'researcher' && account.researcher_id === null).length,
     pics: active.filter(account => account.role === 'pic').length,
+    disabled: accounts.length - active.length,
   }
+}
+
+// Akun demo lama (202612120011_disable_demo_accounts.sql) tetap nonaktif; akun sendiri diubah oleh akun lain.
+const demoAccountIds = new Set(['df010000-0000-4000-8000-000000000001', 'df010000-0000-4000-8000-000000000002'])
+export function canChangeAccountStatus(account, userId) {
+  return Boolean(account) && account.id !== userId && !demoAccountIds.has(account.id)
 }
 
 // Data periset yang dapat ditautkan ke akun ini: yang belum ditautkan, atau yang sudah tertaut ke akun ini.

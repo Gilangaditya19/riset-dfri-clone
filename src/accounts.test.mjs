@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { accountLabel, accountSummary, filterAccounts, generatePassword, linkableResearchers, mapAccount, normalizeAccountInput, normalizeNewAccountInput, roleLabel } from './accounts.mjs'
+import { accountLabel, accountSummary, canChangeAccountStatus, filterAccounts, generatePassword, linkableResearchers, mapAccount, normalizeAccountInput, normalizeNewAccountInput, roleLabel } from './accounts.mjs'
 
 const accounts = [
   { id: 'a', email: 'baru@brin.go.id', display_name: null, role: null, disabled: false, researcher_id: null },
@@ -33,11 +33,20 @@ test('filters by text and role, including accounts without a role', () => {
   assert.deepEqual(filterAccounts(accounts, { query: 'brin budi' }).map(a => a.id), ['c'])
   assert.deepEqual(filterAccounts(accounts, { role: 'researcher' }).map(a => a.id), ['b', 'c'])
   assert.deepEqual(filterAccounts(accounts, { role: 'none' }).map(a => a.id), ['a'])
+  assert.deepEqual(filterAccounts(accounts, { role: 'disabled' }).map(a => a.id), ['d'])
+  assert.deepEqual(filterAccounts(accounts, { role: 'disabled', query: 'ani' }).map(a => a.id), [])
   assert.equal(filterAccounts(accounts).length, 6)
 })
 
 test('summarizes active accounts that still need attention', () => {
-  assert.deepEqual(accountSummary(accounts), { total: 5, withoutRole: 1, researchersWithoutLink: 1, pics: 1 })
+  assert.deepEqual(accountSummary(accounts), { total: 5, withoutRole: 1, researchersWithoutLink: 1, pics: 1, disabled: 1 })
+})
+
+test('keeps the own account and the old demo accounts out of disable and enable', () => {
+  assert.equal(canChangeAccountStatus(accounts[1], 'me'), true)
+  assert.equal(canChangeAccountStatus(accounts[1], 'b'), false)
+  assert.equal(canChangeAccountStatus({ id: 'df010000-0000-4000-8000-000000000002' }, 'me'), false)
+  assert.equal(canChangeAccountStatus(undefined, 'me'), false)
 })
 
 test('offers only researchers that are free or already linked to this account', () => {

@@ -1120,6 +1120,25 @@ test('resets another account password through the create-account Edge Function',
   await assert.rejects(createDfriData(missing.client).resetAccountPassword(state, 'u1', 'baru1234'), /versi terbaru/)
 })
 
+test('disables and enables another account through the create-account Edge Function', async () => {
+  const state = { role: 'operator', auth: { user: { id: 'me' } }, researchers: [] }
+  const ok = fakeClient({ __invoke: { data: { id: 'u1', disabled: true }, error: null } })
+  const api = createDfriData(ok.client)
+  await api.setAccountDisabled(state, 'u1', true)
+  assert.deepEqual(ok.calls.at(-1), { invoke: 'create-account', options: { method: 'POST', body: { action: 'set_disabled', user_id: 'u1', disabled: true } } })
+  await api.setAccountDisabled(state, 'u1', false)
+  assert.equal(ok.calls.at(-1).options.body.disabled, false)
+  const count = ok.calls.length
+  await assert.rejects(api.setAccountDisabled(state, 'me', true), /sendiri tidak dapat dinonaktifkan/)
+  await assert.rejects(api.setAccountDisabled(state, '', true), /Pilih akun/)
+  await assert.rejects(api.setAccountDisabled({ ...state, role: 'pic' }, 'u1', true), /tidak dapat mengelola akun/)
+  assert.equal(ok.calls.length, count)
+  const refused = fakeClient({ __invoke: { data: null, error: { context: { json: async () => ({ error: 'Akun demo lama tetap nonaktif.' }) } } } })
+  await assert.rejects(createDfriData(refused.client).setAccountDisabled(state, 'u1', false), /demo lama/)
+  const missing = fakeClient({ __invoke: { data: null, error: { message: 'Failed to send a request' } } })
+  await assert.rejects(createDfriData(missing.client).setAccountDisabled(state, 'u1', true), /versi terbaru/)
+})
+
 test('saves an account role and researcher link with set_account_role', async () => {
   const calls = []
   const api = createDfriData({ rpc(name, params) { calls.push([name, params]); return { data: null, error: null } } })
