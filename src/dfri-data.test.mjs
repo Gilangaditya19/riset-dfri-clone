@@ -1101,6 +1101,25 @@ test('creates an account through the create-account Edge Function', async () => 
   await assert.rejects(createDfriData(missing.client).createAccount(state, { email: 'b@x.id', password: 'rahasia1', role: 'admin', display_name: 'B' }), /create-account/)
 })
 
+test('resets another account password through the create-account Edge Function', async () => {
+  const state = { role: 'admin', auth: { user: { id: 'me' } }, researchers: [] }
+  const ok = fakeClient({ __invoke: { data: { id: 'u1', email: 'ani@x.id' }, error: null } })
+  const api = createDfriData(ok.client)
+  assert.deepEqual(await api.resetAccountPassword(state, 'u1', 'baru1234'), { id: 'u1', email: 'ani@x.id' })
+  assert.deepEqual(ok.calls.at(-1), { invoke: 'create-account', options: { method: 'POST', body: { action: 'reset_password', user_id: 'u1', password: 'baru1234' } } })
+  const count = ok.calls.length
+  await assert.rejects(api.resetAccountPassword(state, 'me', 'baru1234'), /Pengaturan → Password/)
+  await assert.rejects(api.resetAccountPassword(state, 'u1', '123'), /minimal 6/)
+  await assert.rejects(api.resetAccountPassword(state, 'u1', 'x'.repeat(73)), /maksimal 72/)
+  await assert.rejects(api.resetAccountPassword(state, null, 'baru1234'), /Pilih akun/)
+  await assert.rejects(api.resetAccountPassword({ ...state, role: 'researcher' }, 'u1', 'baru1234'), /tidak dapat mengelola akun/)
+  assert.equal(ok.calls.length, count)
+  const refused = fakeClient({ __invoke: { data: null, error: { context: { json: async () => ({ error: 'Akun ini dinonaktifkan.' }) } } } })
+  await assert.rejects(createDfriData(refused.client).resetAccountPassword(state, 'u1', 'baru1234'), /dinonaktifkan/)
+  const missing = fakeClient({ __invoke: { data: null, error: { message: 'Failed to send a request' } } })
+  await assert.rejects(createDfriData(missing.client).resetAccountPassword(state, 'u1', 'baru1234'), /versi terbaru/)
+})
+
 test('saves an account role and researcher link with set_account_role', async () => {
   const calls = []
   const api = createDfriData({ rpc(name, params) { calls.push([name, params]); return { data: null, error: null } } })

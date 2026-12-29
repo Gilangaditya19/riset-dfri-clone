@@ -45,6 +45,34 @@ function RoleFields({ form, change, researcherOptions, researcherLabels, centers
   </>
 }
 
+// Data masuk yang baru dibuat atau diatur ulang; kata sandinya hanya tampil sekali di sini.
+function CredentialsBox({ credentials, onClose }) {
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText('Email: ' + credentials.email + '\nKata sandi: ' + credentials.password)
+      toast.success('Data masuk disalin.')
+    } catch {
+      toast.error('Gagal menyalin. Salin manual dari kotak ini.')
+    }
+  }
+  return <div className="account-created" role="status">
+    <p><strong>{credentials.title}</strong> Berikan data masuk ini kepada pemiliknya, lalu minta ia mengganti kata sandi di Pengaturan → Password. Kata sandi tidak dapat dilihat lagi setelah kotak ini ditutup.</p>
+    <dl><dt>Email</dt><dd>{credentials.email || 'Akun tanpa email'}</dd><dt>Kata sandi</dt><dd><code>{credentials.password}</code></dd></dl>
+    <div className="actions">
+      <button type="button" className="button" onClick={copy}><Copy size={16} /> Salin</button>
+      <button type="button" className="button" onClick={onClose}><X size={16} /> Tutup</button>
+    </div>
+  </div>
+}
+
+function PasswordInput({ value, onChange, help, label }) {
+  return <Field label={label} help={help}>
+    <div className="account-password">
+      <input type="text" value={value} minLength={6} maxLength={72} autoComplete="new-password" spellCheck={false} onChange={event => onChange(event.target.value)} required />
+      <button type="button" className="button" onClick={() => onChange(generatePassword())}><KeyRound size={16} /> Buat Acak</button>
+    </div></Field>
+}
+
 export default function AccountManagement({ state, api, write, saving }) {
   const role = state.role
   const userId = state.auth.user.id
@@ -60,6 +88,8 @@ export default function AccountManagement({ state, api, write, saving }) {
   const [newForm, setNewForm] = useState(emptyNewForm)
   const [newError, setNewError] = useState('')
   const [created, setCreated] = useState(null)
+  const [newPassword, setNewPassword] = useState('')
+  const [resetError, setResetError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -85,6 +115,8 @@ export default function AccountManagement({ state, api, write, saving }) {
     setForm(account ? { display_name: account.display_name, role: account.role ?? '', researcher_id: account.researcher_id ? String(account.researcher_id) : '',
       pusat_riset_id: account.pic_pusat_riset_id ? String(account.pic_pusat_riset_id) : '' } : emptyForm)
     setError('')
+    setNewPassword('')
+    setResetError('')
   }
   const change = (field, value) => setForm(current => applyChange(current, field, value, state.researchers))
   const changeNew = (field, value) => setNewForm(current => applyChange(current, field, value, state.researchers))
@@ -93,7 +125,7 @@ export default function AccountManagement({ state, api, write, saving }) {
     setNewError('')
     try {
       await write(dfri => dfri.createAccount(state, newForm))
-      setCreated({ name: newForm.display_name.trim(), email: newForm.email.trim().toLowerCase(), password: newForm.password })
+      setCreated({ title: 'Akun ' + newForm.display_name.trim() + ' dibuat.', email: newForm.email.trim().toLowerCase(), password: newForm.password })
       toast.success('Akun ' + newForm.display_name.trim() + ' dibuat.')
       setNewForm(emptyNewForm)
       reloadAccounts()
@@ -102,12 +134,18 @@ export default function AccountManagement({ state, api, write, saving }) {
       toast.error(err.message)
     }
   }
-  async function copyCredentials() {
+  async function resetPassword(event) {
+    event.preventDefault()
+    setResetError('')
+    if (!window.confirm('Ganti kata sandi akun ' + accountLabel(editing) + '? Kata sandi lamanya tidak berlaku lagi.')) return
     try {
-      await navigator.clipboard.writeText('Email: ' + created.email + '\nKata sandi: ' + created.password)
-      toast.success('Data masuk disalin.')
-    } catch {
-      toast.error('Gagal menyalin. Salin manual dari kotak ini.')
+      await write(dfri => dfri.resetAccountPassword(state, editingId, newPassword))
+      setCreated({ title: 'Kata sandi akun ' + accountLabel(editing) + ' diatur ulang.', email: editing.email, password: newPassword })
+      toast.success('Kata sandi ' + accountLabel(editing) + ' diatur ulang.')
+      edit(null)
+    } catch (err) {
+      setResetError(err.message)
+      toast.error(err.message)
     }
   }
   async function submit(event) {
@@ -129,7 +167,7 @@ export default function AccountManagement({ state, api, write, saving }) {
     {loadError && <p className="error" role="alert">{loadError}</p>}
     <div className="researchers-layout">
       <section className="card review-queue" aria-labelledby="account-form-heading">
-        {editing ? <form onSubmit={submit} aria-busy={saving}>
+        {editing ? <><form onSubmit={submit} aria-busy={saving}>
           <h2 id="account-form-heading">Atur Akun</h2>
           <p className="account-email">{editing.email || 'Akun tanpa email'}</p>
           {error && <p className="error" role="alert">{error}</p>}
@@ -138,24 +176,22 @@ export default function AccountManagement({ state, api, write, saving }) {
             <button type="submit" className="button primary" disabled={saving}><Save size={16} /> Simpan Akun</button>
             <button type="button" className="button" onClick={() => edit(null)} disabled={saving}><X size={16} /> Batal</button>
           </div>
-        </form> : <form onSubmit={create} aria-busy={saving}>
+        </form>
+        <form className="account-reset" onSubmit={resetPassword} aria-busy={saving} aria-labelledby="account-reset-heading">
+          <h3 id="account-reset-heading">Atur Ulang Kata Sandi</h3>
+          <p className="account-note">Untuk pemilik akun yang lupa kata sandinya. Kata sandi lama langsung tidak berlaku. Akun yang masuk lewat Tim Program juga dapat masuk dengan kata sandi ini.</p>
+          {resetError && <p className="error" role="alert">{resetError}</p>}
+          <PasswordInput label="Kata Sandi Baru" value={newPassword} onChange={setNewPassword} help="Minimal 6 karakter." />
+          <div className="actions">
+            <button type="submit" className="button" disabled={saving}><KeyRound size={16} /> Atur Ulang Kata Sandi</button>
+          </div>
+        </form></> : <form onSubmit={create} aria-busy={saving}>
           <h2 id="account-form-heading">Tambah Akun</h2>
-          {created && <div className="account-created" role="status">
-            <p><strong>Akun {created.name} dibuat.</strong> Berikan data masuk ini kepada pemiliknya, lalu minta ia mengganti kata sandi di Pengaturan → Password. Kata sandi tidak dapat dilihat lagi setelah kotak ini ditutup.</p>
-            <dl><dt>Email</dt><dd>{created.email}</dd><dt>Kata sandi</dt><dd><code>{created.password}</code></dd></dl>
-            <div className="actions">
-              <button type="button" className="button" onClick={copyCredentials}><Copy size={16} /> Salin</button>
-              <button type="button" className="button" onClick={() => setCreated(null)}><X size={16} /> Tutup</button>
-            </div>
-          </div>}
+          {created && <CredentialsBox credentials={created} onClose={() => setCreated(null)} />}
           {newError && <p className="error" role="alert">{newError}</p>}
           <Field label="Email" help="Dipakai untuk masuk. Email yang sama dengan akun Web Program juga bisa masuk lewat tombol Tim Program.">
             <input type="email" value={newForm.email} maxLength={254} autoComplete="off" onChange={event => changeNew('email', event.target.value)} required /></Field>
-          <Field label="Kata Sandi Awal" help="Minimal 6 karakter. Pemilik akun dapat menggantinya setelah masuk.">
-            <div className="account-password">
-              <input type="text" value={newForm.password} minLength={6} maxLength={72} autoComplete="new-password" spellCheck={false} onChange={event => changeNew('password', event.target.value)} required />
-              <button type="button" className="button" onClick={() => changeNew('password', generatePassword())}><KeyRound size={16} /> Buat Acak</button>
-            </div></Field>
+          <PasswordInput label="Kata Sandi Awal" value={newForm.password} onChange={value => changeNew('password', value)} help="Minimal 6 karakter. Pemilik akun dapat menggantinya setelah masuk." />
           <RoleFields form={newForm} change={changeNew} researcherOptions={freeResearchers} researcherLabels={researcherLabels} centers={state.centers ?? []} />
           <div className="actions">
             <button type="submit" className="button primary" disabled={saving}><UserPlus size={16} /> Tambah Akun</button>
