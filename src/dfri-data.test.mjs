@@ -369,7 +369,7 @@ test('loads Supabase rows and derives the UI role from the authenticated profile
   assert.equal(state.transactions[0].amount, '300000')
   assert.deepEqual(state.transactions[0].review, { reviewer: 'Ketua Demo', note: 'Periksa bukti', timestamp: rejected.verified_at })
   assert.equal(state.transactions[1].review, undefined)
-  await assert.rejects(api.load({ id: 'unknown' }), /Profil akun/)
+  await assert.rejects(api.load({ id: 'unknown' }), /belum diberi role/)
   for (const [user, role] of [[finance, 'finance'], [researcherUser, 'researcher'], [{ id: 'program' }, 'program'], [{ id: 'admin' }, 'admin']]) {
     assert.equal((await api.load(user)).role, role)
   }
@@ -385,7 +385,7 @@ test('sends only allowed columns for inserts and verification; the server sets r
   await assert.rejects(api.saveTransaction(state, input, null, 'PENDING'), /Pilih periset/)
   await api.saveTransaction(state, { ...input, researcher_id: '2' }, null, 'PENDING')
   assert.deepEqual(calls.at(-1).insert, { ...input, budget_item_id: 1, description: 'Uji coba', recipient_name: 'Periset Fiktif', status: 'PENDING', periset_id: 3, researcher_id: 2 })
-  await assert.rejects(api.reviewTransaction(state, 8, 'APPROVED', ''), /Peran ini tidak dapat/)
+  await assert.rejects(api.reviewTransaction({ ...state, role: 'program' }, 8, 'APPROVED', ''), /Peran ini tidak dapat/)
   const { client: writer, calls: updates } = fakeClient({ transactions: { id: 8 } })
   await createDfriData(writer).reviewTransaction({ ...state, role: 'ketua' }, 8, 'REJECTED', ' Periksa bukti ')
   assert.deepEqual(updates[0].update, { status: 'REJECTED', reviewer_note: 'Periksa bukti' })
@@ -496,7 +496,7 @@ test('writes proposal metadata to the same records used by budgets and transacti
   assert.equal(writer.calls.at(-1).update.pusat_riset_id, 5)
   await assert.rejects(api.saveProposal(state, { ...values, program_project_id: 'PROGRAM-03', pusat_riset_id: '7' }, 3), /Pilih pusat riset/)
   await assert.rejects(api.deleteProposal({ ...state, researchers: [] }, 3), /masih memiliki transaksi/)
-  await assert.rejects(api.saveProposal({ ...state, role: 'ketua' }, values), /Peran ini tidak dapat/)
+  await assert.rejects(api.saveProposal({ ...state, role: 'program' }, values), /Peran ini tidak dapat/)
   await api.deleteProposal({ ...state, transactions: [], researchers: [] }, 3)
   assert.equal(writer.calls.at(-1).delete, true)
 })
@@ -542,7 +542,7 @@ test('requires an existing proposal and research center when creating or editing
   await assert.rejects(api.saveResearcher(state, values), /Pilih pusat riset/)
   await assert.rejects(api.saveResearcher(state, { ...values, pusat_riset_id: '7' }, 2), /Pilih pusat riset/)
   await assert.rejects(api.saveResearcher(state, { ...values, pusat_riset_id: '5' }), /Pilih proposal/)
-  await assert.rejects(api.saveResearcher({ ...state, role: 'ketua' }, { ...values, pusat_riset_id: '5' }), /Peran ini tidak dapat/)
+  await assert.rejects(api.saveResearcher({ ...state, role: 'program' }, { ...values, pusat_riset_id: '5' }), /Peran ini tidak dapat/)
   assert.equal(writer.calls.length, 0)
   await api.saveResearcher(state, { ...values, pusat_riset_id: '5', proposal_id: '3', pagu: '0' }, 2)
   assert.deepEqual(writer.calls.at(-1).update, { name: 'Periset', pusat_riset_id: 5, proposal_id: 3, pagu: 0 })
@@ -612,7 +612,7 @@ test('deduplicates linked centers and protects proposals and centers in use', as
   const api = createDfriData(writer.client)
   await assert.rejects(api.deleteCenter(state, 5), /masih digunakan oleh periset/)
   await assert.rejects(api.deleteProposal(state, 3), /masih digunakan oleh periset/)
-  await assert.rejects(api.deleteResearcher({ ...state, role: 'ketua' }, 2), /Peran ini tidak dapat/)
+  await assert.rejects(api.deleteResearcher({ ...state, role: 'program' }, 2), /Peran ini tidak dapat/)
   await assert.rejects(createDfriData(fakeClient({}, { error: { code: '23503' } }).client)
     .deleteProposal({ ...state, researchers: [] }, 3), /masih digunakan oleh periset atau transaksi/)
   assert.equal(writer.calls.length, 0)
@@ -685,7 +685,7 @@ test('manages centers and reports in-use and duplicate constraints clearly', asy
   await api.deleteCenter(state, 6)
   assert.equal(writer.calls.at(-1).delete, true)
   await assert.rejects(api.deleteCenter(state, 5), /masih digunakan/)
-  await assert.rejects(api.saveCenter({ ...state, role: 'ketua' }, 'Pusat Baru'), /Peran ini tidak dapat/)
+  await assert.rejects(api.saveCenter({ ...state, role: 'program' }, 'Pusat Baru'), /Peran ini tidak dapat/)
   const conflict = code => createDfriData(fakeClient({}, { error: { code, message: 'conflict' } }).client)
   await assert.rejects(conflict('23505').saveCenter(state, 'Pusat Demo'), /sudah digunakan/)
   await assert.rejects(conflict('23503').deleteCenter(state, 6), /masih digunakan/)
@@ -933,7 +933,7 @@ test('saves and submits an SPPD realization through the database function', asyn
   assert.equal(calls[1][1].p_submit, true)
   assert.equal(calls[1][1].p_version, 6)
 
-  await assert.rejects(api.saveSppdRealization({ ...state, role: 'ketua' }, 4, values), /Hanya operator/)
+  await assert.rejects(api.saveSppdRealization({ ...state, role: 'program' }, 4, values), /Hanya operator/)
   await assert.rejects(api.saveSppdRealization({ ...state, role: 'researcher' }, 4, values), /Hanya operator/)
   await assert.rejects(api.saveSppdRealization(state, 5, values), /sudah disetujui/)
   await assert.rejects(api.saveSppdRealization({ ...state, sppdRealizations: [{ sppd_request_id: 4, status: 'PENDING', version: 1 }] }, 4, values), /sedang diverifikasi/)
@@ -951,7 +951,7 @@ test('withdraws only a pending SPPD realization', async () => {
   await api.withdrawSppdRealization(state, 4)
   assert.deepEqual(calls, [['withdraw_sppd_realization', { p_sppd_request_id: 4, p_version: 3 }]])
   await assert.rejects(api.withdrawSppdRealization(state, 5), /menunggu verifikasi/)
-  await assert.rejects(api.withdrawSppdRealization({ ...state, role: 'ketua' }, 4), /Hanya operator/)
+  await assert.rejects(api.withdrawSppdRealization({ ...state, role: 'program' }, 4), /Hanya operator/)
 })
 
 test('uploads SPPD documents per type and removes the row before the file', async () => {
@@ -966,7 +966,7 @@ test('uploads SPPD documents per type and removes the row before the file', asyn
   await assert.rejects(api.uploadSppdDocument(state, 5, 'KWITANSI', file), /sudah disetujui/)
   await assert.rejects(api.uploadSppdDocument(state, 4, 'FOTO', file), /jenis dokumen/)
   await assert.rejects(api.uploadSppdDocument(state, 4, 'TIKET', { ...file, type: 'text/plain' }), /PDF, JPG/)
-  await assert.rejects(api.uploadSppdDocument({ ...state, role: 'ketua' }, 4, 'TIKET', file), /Hanya operator/)
+  await assert.rejects(api.uploadSppdDocument({ ...state, role: 'program' }, 4, 'TIKET', file), /Hanya operator/)
 
   const rejected = fakeClient({ sppd_documents: { error: { code: '42501', message: 'new row violates row-level security policy' } } })
   await assert.rejects(createDfriData(rejected.client).uploadSppdDocument(state, 4, 'TIKET', file), { code: '42501' })
@@ -1044,5 +1044,33 @@ test('syncing Tim Program calls the Edge Function and shows its error message', 
   await assert.rejects(createDfriData(failed.client).syncTimProgram(state), /Koneksi belum diatur/)
   const missing = fakeClient({ __invoke: { data: null, error: { message: 'Failed to send a request' } } })
   await assert.rejects(createDfriData(missing.client).syncTimProgram(state), /sync-tim-program/)
-  await assert.rejects(createDfriData(ok.client).syncTimProgram({ ...state, role: 'ketua' }), /Peran ini tidak dapat/)
+  await assert.rejects(createDfriData(ok.client).syncTimProgram({ ...state, role: 'program' }), /Peran ini tidak dapat/)
+})
+
+test('lists accounts through the database function and explains a missing migration', async () => {
+  const rows = [{ id: 'u1', email: 'a@x', display_name: null, role: null, disabled: false, researcher_id: '4' }]
+  const api = createDfriData({ rpc(name) { assert.equal(name, 'list_accounts'); return { data: rows, error: null } } })
+  const accounts = await api.listAccounts({ role: 'ketua' })
+  assert.equal(accounts[0].researcher_id, 4)
+  assert.equal(accounts[0].display_name, '')
+  const missing = createDfriData({ rpc() { return { data: null, error: { code: 'PGRST202', message: 'not found' } } } })
+  await assert.rejects(missing.listAccounts({ role: 'admin' }), /belum dipasang/)
+  for (const role of ['program', 'researcher']) await assert.rejects(api.listAccounts({ role }), /tidak dapat mengelola akun/)
+})
+
+test('saves an account role and researcher link with set_account_role', async () => {
+  const calls = []
+  const api = createDfriData({ rpc(name, params) { calls.push([name, params]); return { data: null, error: null } } })
+  const state = { role: 'finance', auth: { user: { id: 'me' } }, researchers: [{ id: 4, profile_id: null }, { id: 5, profile_id: 'other' }] }
+  await api.saveAccount(state, 'u1', { role: 'researcher', display_name: ' Ani ', researcher_id: '4' })
+  assert.deepEqual(calls[0], ['set_account_role', { p_user: 'u1', p_role: 'researcher', p_display_name: 'Ani', p_researcher_id: 4 }])
+  await api.saveAccount(state, 'u1', { role: 'operator', display_name: 'Ani', researcher_id: '4' })
+  assert.equal(calls[1][1].p_researcher_id, null)
+  await assert.rejects(api.saveAccount(state, 'u1', { role: 'researcher', display_name: 'Ani', researcher_id: '5' }), /akun lain/)
+  await assert.rejects(api.saveAccount(state, 'u1', { role: 'researcher', display_name: 'Ani', researcher_id: '9' }), /tidak ditemukan/)
+  await assert.rejects(api.saveAccount(state, 'me', { role: 'admin', display_name: 'Saya' }), /akun Anda sendiri/)
+  await assert.rejects(api.saveAccount({ ...state, role: 'program' }, 'u1', { role: 'admin', display_name: 'X' }), /tidak dapat mengelola akun/)
+  const failing = createDfriData({ rpc() { return { data: null, error: { code: 'P0001', message: 'Akun tidak ditemukan atau sudah dinonaktifkan.' } } } })
+  await assert.rejects(failing.saveAccount(state, 'u1', { role: 'admin', display_name: 'X' }), /dinonaktifkan/)
+  assert.equal(calls.length, 2)
 })

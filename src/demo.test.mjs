@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { FINANCE_ACTS_AS_OPERATOR, available, budgetItems, canAccessRoute, canManagePurchases, canManageResearchData, canManageSppdRekap, canManageTransactions, canReviewTransactions, canViewPurchases, canViewSppdRekap, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
+import { available, budgetItems, canAccessRoute, canManageAccounts, canManagePurchases, canManageResearchData, canManageSppdRekap, canManageTransactions, canReviewTransactions, canViewPurchases, canViewSppd, canViewSppdRekap, hasFullAccess, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
 import { budgetSummary, deleteProposal as deleteResearcher, migrateState, proposalBudgetItems, saveProposal as saveResearcher } from './demo.mjs'
 import { cashBalance } from './transaction-ledger.mjs'
 
@@ -44,75 +44,51 @@ test('rejects invalid amounts, unassigned budget items and approved transaction 
   assert.throws(() => saveTransaction(state, proposal, input, 1, 'PENDING'), /tidak dapat diedit/)
 })
 
-test('only allows each role its own routes and actions', () => {
-  const state = seed()
-  assert.equal(canAccessRoute('ketua', '/verifikasi/2'), true)
-  assert.equal(canAccessRoute('operator', '/verifikasi/2'), false)
-  assert.equal(canAccessRoute('ketua', '/proposals/1/transactions/create'), false)
-  assert.equal(canAccessRoute('ketua', '/proposals'), true)
-  assert.equal(canAccessRoute('ketua', '/proposals/1'), true)
-  assert.equal(canAccessRoute('ketua', '/reports/charts'), true)
-  assert.equal(canAccessRoute('operator', '/reports/charts'), true)
-  assert.equal(canAccessRoute('finance', '/transactions/approvals'), true)
-  assert.equal(canAccessRoute('finance', '/transactions/rpd'), true)
-  assert.equal(canAccessRoute('finance', '/rpd'), true)
-  assert.equal(canAccessRoute('finance', '/periset'), FINANCE_ACTS_AS_OPERATOR)
-  assert.equal(canAccessRoute('operator', '/transactions/rpd'), true)
-  assert.equal(canAccessRoute('researcher', '/transactions/rpd'), false)
-  assert.equal(canAccessRoute('finance', '/periset'), FINANCE_ACTS_AS_OPERATOR)
+test('admin, operator, Ketua Divisi, and Tim Keuangan share full access', () => {
+  const full = ['admin', 'operator', 'ketua', 'finance']
+  const paths = ['/dashboard', '/verifikasi/2', '/periset', '/periset/1', '/proposals/1/transactions/create', '/rpd', '/sppd',
+    '/transactions/approvals', '/transactions/rpd', '/transactions/sppd', '/purchases', '/reports/charts', '/reports/realization', '/accounts']
+  for (const role of full) {
+    assert.equal(hasFullAccess(role), true)
+    for (const path of paths) assert.equal(canAccessRoute(role, path), true, role + ' ' + path)
+    for (const can of [canManageResearchData, canManagePurchases, canViewPurchases, canViewSppd, canViewSppdRekap, canManageSppdRekap, canManageTransactions, canReviewTransactions, canManageAccounts]) {
+      assert.equal(can(role), true, role + ' ' + can.name)
+    }
+  }
+  assert.equal(hasFullAccess('ketua_divisi'), true)
+})
+
+test('Tim Program and Periset keep their limited access', () => {
   assert.equal(canAccessRoute('program', '/proposals/1'), true)
-  assert.equal(canAccessRoute('program', '/dashboard'), false)
-  assert.equal(canAccessRoute('researcher', '/proposals/2'), true)
-  assert.equal(canAccessRoute('researcher', '/proposals/2/transactions'), false)
-  assert.equal(canAccessRoute('researcher', '/rpd'), true)
-  assert.equal(canAccessRoute('researcher', '/sppd'), true)
-  assert.equal(canAccessRoute('program', '/sppd'), false)
-  assert.equal(canAccessRoute('ketua', '/sppd'), false)
-  assert.equal(canAccessRoute('operator', '/sppd'), true)
-  assert.equal(canAccessRoute('finance', '/sppd'), true)
-  for (const role of ['operator', 'ketua', 'finance', 'admin']) {
-    assert.equal(canAccessRoute(role, '/transactions/sppd'), true)
-    assert.equal(canViewSppdRekap(role), true)
+  assert.equal(canAccessRoute('program', '/reports/charts'), true)
+  for (const path of ['/dashboard', '/sppd', '/transactions/sppd', '/reports/realization', '/accounts', '/periset']) assert.equal(canAccessRoute('program', path), false, path)
+  for (const path of ['/proposals', '/proposals/2', '/rpd', '/sppd', '/settings/profile', '/user-guide']) assert.equal(canAccessRoute('researcher', path), true, path)
+  for (const path of ['/proposals/2/transactions', '/transactions/rpd', '/transactions/sppd', '/reports/realization', '/accounts', '/dashboard']) assert.equal(canAccessRoute('researcher', path), false, path)
+  for (const role of ['program', 'researcher', null, undefined, 'pic']) {
+    assert.equal(hasFullAccess(role), false)
+    for (const can of [canManageResearchData, canManagePurchases, canViewPurchases, canViewSppdRekap, canManageSppdRekap, canManageTransactions, canReviewTransactions, canManageAccounts]) {
+      assert.equal(can(role), false, role + ' ' + can.name)
+    }
   }
-  for (const role of ['operator', 'ketua', 'finance', 'admin']) assert.equal(canAccessRoute(role, '/reports/realization'), true)
-  for (const role of ['researcher', 'program']) assert.equal(canAccessRoute(role, '/reports/realization'), false)
-  for (const role of ['researcher', 'program']) {
-    assert.equal(canAccessRoute(role, '/transactions/sppd'), false)
-    assert.equal(canViewSppdRekap(role), false)
-  }
-  assert.deepEqual(['operator', 'finance', 'admin', 'ketua', 'researcher', 'program'].map(canManageSppdRekap), [true, true, true, false, false, false])
-  assert.equal(canAccessRoute('finance', '/periset/1'), FINANCE_ACTS_AS_OPERATOR)
-  assert.equal(canAccessRoute('admin', '/periset'), true)
-  assert.equal(canManageResearchData('admin'), true)
-  assert.equal(canManageResearchData('program'), false)
-  assert.equal(canManagePurchases('operator'), true)
-  assert.equal(canManagePurchases('admin'), true)
-  assert.equal(canManagePurchases('finance'), FINANCE_ACTS_AS_OPERATOR)
-  assert.equal(canManageResearchData('finance'), FINANCE_ACTS_AS_OPERATOR)
-  assert.equal(canManagePurchases('program'), false)
-  assert.equal(canManageResearchData('ketua'), false)
-  assert.equal(canViewPurchases('finance'), true)
-  assert.equal(canViewPurchases('researcher'), false)
-  assert.equal(canManageTransactions('finance'), true)
-  assert.equal(canManageTransactions('researcher'), false)
-  assert.equal(canReviewTransactions('finance'), true)
-  assert.equal(canReviewTransactions('program'), false)
+  assert.equal(canViewSppd('researcher'), true)
+  assert.equal(canViewSppd('program'), false)
   assert.equal(canAccessRoute(null, '/reports/charts'), false)
-  assert.throws(() => reviewTransaction(state, 2, 'APPROVED', '', 'operator'), /Peran ini tidak dapat/)
-  assert.throws(() => saveTransaction(state, proposal, input, null, 'PENDING', 'ketua'), /Peran ini hanya/)
+  const state = seed()
+  assert.throws(() => reviewTransaction(state, 2, 'APPROVED', '', 'program'), /Peran ini tidak dapat/)
+  assert.throws(() => saveTransaction(state, proposal, input, null, 'PENDING', 'program'), /Peran ini hanya/)
   assert.throws(() => saveTransaction(state, proposal, input, null, 'APPROVED', 'operator'), /Peran ini hanya/)
 })
 
-test('Tim Keuangan and administrators can process transactions and review decisions', () => {
+test('every full-access role can process transactions and review decisions', () => {
   const state = seed()
-  for (const role of ['finance', 'admin']) {
+  const reviewers = { operator: 'Operator Demo', ketua: 'Ketua Divisi Demo', finance: 'Tim Keuangan Demo', admin: 'Administrator Demo' }
+  for (const role of Object.keys(reviewers)) {
     const submitted = saveTransaction(state, proposal, input, null, 'PENDING', role)
     const row = submitted.transactions[0]
     assert.equal(row.status, 'PENDING')
     const approved = reviewTransaction(submitted, row.id, 'APPROVED', '', role)
-    assert.equal(approved.transactions[0].review.reviewer, role === 'finance' ? 'Tim Keuangan Demo' : 'Administrator Demo')
+    assert.equal(approved.transactions[0].review.reviewer, reviewers[role])
   }
-  assert.throws(() => saveTransaction(state, proposal, input, null, 'PENDING', 'program'), /Peran ini hanya/)
 })
 
 test('only pending transactions can be approved and rejection requires a note', () => {
@@ -126,7 +102,7 @@ test('only pending transactions can be approved and rejection requires a note', 
 test('Ketua Divisi can reject an approved transaction once with a new review note', () => {
   const state = seed()
   const approved = reviewTransaction(state, 2, 'APPROVED', '', 'ketua')
-  assert.throws(() => reviewTransaction(approved, 2, 'REJECTED', 'Ubah data', 'operator'), /Peran ini tidak dapat/)
+  assert.throws(() => reviewTransaction(approved, 2, 'REJECTED', 'Ubah data', 'program'), /Peran ini tidak dapat/)
   assert.throws(() => reviewTransaction(approved, 2, 'REJECTED', '  ', 'ketua'), /wajib diisi/)
   const now = new Date('2026-01-20T12:00:00Z')
   const rejected = reviewTransaction(approved, 2, 'REJECTED', ' Ubah data ', 'ketua', now)
@@ -159,8 +135,8 @@ test('adds and edits a researcher, preserves legacy transactions, and protects l
   assert.equal(migrated.proposals.length, 2)
   assert.equal(migrateState({ ...migrated, proposals: [] }).proposals.length, 0)
   assert.throws(() => saveResearcher(migrated, { ...researcher, total_fund: 0 }, null, 'operator'), /lebih dari nol/)
-  assert.throws(() => saveResearcher(migrated, researcher, null, 'ketua'), /Peran ini tidak dapat/)
-  assert.equal(canAccessRoute('ketua', '/periset'), false)
+  assert.throws(() => saveResearcher(migrated, researcher, null, 'program'), /Peran ini tidak dapat/)
+  assert.equal(canAccessRoute('program', '/periset'), false)
   const state = saveResearcher(migrated, researcher, null, 'operator')
   const row = state.proposals.at(-1)
   assert.equal(row.researcher_name, 'Periset Fiktif')
@@ -168,7 +144,7 @@ test('adds and edits a researcher, preserves legacy transactions, and protects l
   assert.equal(edited.proposals.at(-1).title, 'Revisi')
   assert.equal(proposalBudgetItems(edited.proposals.at(-1))[0].amount, '600000')
   assert.throws(() => deleteResearcher(edited, 1, 'operator'), /memiliki transaksi/)
-  assert.throws(() => deleteResearcher(edited, row.id, 'ketua'), /Peran ini tidak dapat/)
+  assert.throws(() => deleteResearcher(edited, row.id, 'program'), /Peran ini tidak dapat/)
   assert.equal(deleteResearcher(edited, row.id, 'operator').proposals.length, 2)
 })
 

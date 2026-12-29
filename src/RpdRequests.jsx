@@ -159,8 +159,7 @@ function RpdRequestCard({ request, researcher, proposal, centerName, api, state,
 export default function RpdRequests({ state, api, write, saving }) {
   const researcherView = state.role === 'researcher'
   const reviewerView = canManageResearchData(state.role)
-  // Tim Keuangan browses and exports every researcher's RPD read-only, like operators but without editing or reviewing.
-  const browseView = reviewerView || state.role === 'finance'
+  const browseView = reviewerView
   const ownResearcher = state.researchers.find(row => row.profile_id === state.auth.user.id)
   const proposal = ownResearcher && state.proposals.find(row => row.id === ownResearcher.proposal_id)
   const centerName = ownResearcher && state.centers.find(row => row.id === ownResearcher.pusat_riset_id)?.name

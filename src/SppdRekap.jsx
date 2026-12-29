@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { CalendarDays, CheckCircle2, ExternalLink, FileText, MapPin, Plane, RotateCcw, Save, Send, Upload, Users, Wallet } from 'lucide-react'
-import { canManageSppdRekap, canReviewTransaction, canReviewTransactions, rupiah } from './demo.mjs'
+import { canManageSppdRekap, canReviewTransaction, canReviewTransactions, hasFullAccess, rupiah } from './demo.mjs'
 import { researcherBudget } from './dfri-data.mjs'
 import { researcherOptionLabels } from './researcher-filter.mjs'
 import RupiahInput from './RupiahInput.jsx'
@@ -59,7 +59,7 @@ function DocumentGroup({ type, documents, api, canManage, busy, currentUserId, i
 
 function RealizationPanel({ request, realization, documents, researcher, proposal, state, api, write, saving, today }) {
   const userId = state.auth.user.id
-  const isAdmin = state.role === 'admin'
+  const isAdmin = hasFullAccess(state.role)
   const locked = isRealizationLocked(realization)
   const canManage = canManageSppdRekap(state.role) && request.status === 'APPROVED'
   const editable = canManage && !locked

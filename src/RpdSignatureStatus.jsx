@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { AlertTriangle, CheckCircle2, ExternalLink, FileSignature, Printer, Trash2, Upload } from 'lucide-react'
-import { canManageRpdSignatures, rupiah } from './demo.mjs'
+import { canManageRpdSignatures, hasFullAccess, rupiah } from './demo.mjs'
 import { rpdSignatures } from './rpd.mjs'
 import { purchaseDocumentAccept } from './purchase-rekap.mjs'
 import { formatTimelineTime } from './request-timeline.mjs'
@@ -182,7 +182,7 @@ export default function RpdSignatureStatus({ state, api, write, saving }) {
           <td><SignatureToggle label={'TTD Ketua Tim Periset RPD #' + row.request.id} signer={signatures.proposer} signed={row.leaderSigned} signedAt={row.leaderSignedAt}
             disabled={!canManage || busy || saving} onChange={value => toggle(row, 'leader_signed', value)} /></td>
           <td><SignedDocuments row={row} api={api} available={documentsAvailable} canManage={canManage} busy={busy || saving}
-            currentUserId={state.auth?.user?.id} isAdmin={state.role === 'admin'} onUpload={uploadDocument} onRemove={removeDocument} /></td>
+            currentUserId={state.auth?.user?.id} isAdmin={hasFullAccess(state.role)} onUpload={uploadDocument} onRemove={removeDocument} /></td>
           <td><span className={'status ' + (row.complete ? 'approved' : 'pending')}>{row.complete ? <CheckCircle2 size={12} aria-hidden="true" /> : <FileSignature size={12} aria-hidden="true" />} {row.progress}</span></td>
         </tr>
       })}</tbody>
