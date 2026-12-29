@@ -70,3 +70,20 @@ export function normalizeAccountInput(input) {
   if (role === 'pic' && (!input.pusat_riset_id || !Number.isSafeInteger(center) || center <= 0)) throw new Error('Pilih pusat riset yang dipegang PIC.')
   return { role, display_name, researcher_id: researcher, pusat_riset_id: center }
 }
+
+// Tambah Akun: email dan kata sandi awal, lalu data yang sama dengan form Atur.
+export function normalizeNewAccountInput(input, minPasswordLength) {
+  const email = String(input.email ?? '').trim().toLowerCase()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Error('Isi email yang valid.')
+  const password = String(input.password ?? '')
+  if (password.length < minPasswordLength) throw new Error(`Kata sandi awal minimal ${minPasswordLength} karakter.`)
+  if (password.length > 72) throw new Error('Kata sandi awal maksimal 72 karakter.')
+  return { email, password, ...normalizeAccountInput(input) }
+}
+
+// Kata sandi awal acak tanpa huruf yang mudah tertukar (0/O, 1/l/I).
+const passwordAlphabet = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+export function generatePassword(length = 12) {
+  const bytes = crypto.getRandomValues(new Uint8Array(length))
+  return Array.from(bytes, byte => passwordAlphabet[byte % passwordAlphabet.length]).join('')
+}

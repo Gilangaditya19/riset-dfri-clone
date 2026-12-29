@@ -1,14 +1,48 @@
 import React, { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
-import { RefreshCcw, Save, UserCog, X } from 'lucide-react'
-import { accountLabel, accountRoles, accountSummary, filterAccounts, linkableResearchers, roleLabel } from './accounts.mjs'
+import { Copy, KeyRound, RefreshCcw, Save, UserCog, UserPlus, X } from 'lucide-react'
+import { accountLabel, accountRoles, accountSummary, filterAccounts, generatePassword, linkableResearchers, roleLabel } from './accounts.mjs'
 import { researcherOptionLabels } from './researcher-filter.mjs'
 
 const emptyForm = { display_name: '', role: '', researcher_id: '', pusat_riset_id: '' }
+const emptyNewForm = { email: '', password: '', ...emptyForm }
 const dateTime = value => value ? new Date(value).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : 'Belum pernah'
 
 function Field({ label, help, children }) {
   return <label className="field"><span>{label}</span>{children}{help && <small>{help}</small>}</label>
+}
+
+// Perubahan satu field form akun; role baru melepas tautan periset atau pusat riset yang tidak berlaku lagi.
+function applyChange(current, field, value, researchers) {
+  const next = { ...current, [field]: value }
+  if (field === 'role' && value !== 'researcher') next.researcher_id = ''
+  if (field === 'role' && value !== 'pic') next.pusat_riset_id = ''
+  if (field === 'researcher_id' && value && !current.display_name.trim()) {
+    next.display_name = researchers.find(row => String(row.id) === value)?.name ?? ''
+  }
+  return next
+}
+
+// Nama tampilan, role, dan tautan periset atau pusat riset: sama untuk Tambah Akun dan Atur Akun.
+function RoleFields({ form, change, researcherOptions, researcherLabels, centers }) {
+  return <>
+    <Field label="Nama Tampilan" help="Ditampilkan di menu akun dan riwayat verifikasi."><input value={form.display_name} maxLength={120} onChange={event => change('display_name', event.target.value)} required /></Field>
+    <Field label="Role"><select value={form.role} onChange={event => change('role', event.target.value)} required>
+      <option value="">Pilih role</option>
+      {accountRoles.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    </select></Field>
+    {form.role === 'researcher' && <Field label="Data Periset" help={researcherOptions.length ? 'Akun periset hanya melihat proposal, RPD, dan SPPD dari data periset ini.' : 'Semua data periset sudah ditautkan ke akun lain. Tambahkan periset di Data Periset.'}>
+      <select value={form.researcher_id} onChange={event => change('researcher_id', event.target.value)}>
+        <option value="">Belum ditautkan</option>
+        {researcherOptions.map(row => <option key={row.id} value={row.id}>{researcherLabels.get(row.id)}</option>)}
+      </select></Field>}
+    {form.role === 'researcher' && !form.researcher_id && <p className="purchase-warning" role="status">Tanpa tautan, akun periset belum dapat melihat proposal atau membuat ajuan.</p>}
+    {form.role === 'pic' && <Field label="Pusat Riset" help="PIC mengelola periset pusat riset ini, memverifikasi transaksi, RPD, dan SPPD-nya, serta mengelola pembeliannya. Dashboard seluruh pusat riset hanya dapat dilihat. Satu pusat riset boleh memiliki lebih dari satu PIC.">
+      <select value={form.pusat_riset_id} onChange={event => change('pusat_riset_id', event.target.value)} required>
+        <option value="">Pilih pusat riset</option>
+        {centers.map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
+      </select></Field>}
+  </>
 }
 
 export default function AccountManagement({ state, api, write, saving }) {
@@ -23,6 +57,9 @@ export default function AccountManagement({ state, api, write, saving }) {
   const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [error, setError] = useState('')
+  const [newForm, setNewForm] = useState(emptyNewForm)
+  const [newError, setNewError] = useState('')
+  const [created, setCreated] = useState(null)
 
   useEffect(() => {
     let active = true
@@ -36,8 +73,9 @@ export default function AccountManagement({ state, api, write, saving }) {
 
   const researcherLabels = researcherOptionLabels(state.researchers, state.centers ?? [])
   const editing = accounts?.find(account => account.id === editingId)
-  const researcherOptions = linkableResearchers(state.researchers, editingId)
-    .slice().sort((a, b) => researcherLabels.get(a.id).localeCompare(researcherLabels.get(b.id), 'id'))
+  const sortResearchers = rows => rows.slice().sort((a, b) => researcherLabels.get(a.id).localeCompare(researcherLabels.get(b.id), 'id'))
+  const researcherOptions = sortResearchers(linkableResearchers(state.researchers, editingId))
+  const freeResearchers = sortResearchers(linkableResearchers(state.researchers, null))
   const listed = accounts ? filterAccounts(accounts, { query, role: roleFilter }) : []
   const summary = accounts && accountSummary(accounts)
   const centerNames = new Map((state.centers ?? []).map(center => [center.id, center.name]))
@@ -48,16 +86,29 @@ export default function AccountManagement({ state, api, write, saving }) {
       pusat_riset_id: account.pic_pusat_riset_id ? String(account.pic_pusat_riset_id) : '' } : emptyForm)
     setError('')
   }
-  function change(field, value) {
-    setForm(current => {
-      const next = { ...current, [field]: value }
-      if (field === 'role' && value !== 'researcher') next.researcher_id = ''
-      if (field === 'role' && value !== 'pic') next.pusat_riset_id = ''
-      if (field === 'researcher_id' && value && !current.display_name.trim()) {
-        next.display_name = state.researchers.find(row => String(row.id) === value)?.name ?? ''
-      }
-      return next
-    })
+  const change = (field, value) => setForm(current => applyChange(current, field, value, state.researchers))
+  const changeNew = (field, value) => setNewForm(current => applyChange(current, field, value, state.researchers))
+  async function create(event) {
+    event.preventDefault()
+    setNewError('')
+    try {
+      await write(dfri => dfri.createAccount(state, newForm))
+      setCreated({ name: newForm.display_name.trim(), email: newForm.email.trim().toLowerCase(), password: newForm.password })
+      toast.success('Akun ' + newForm.display_name.trim() + ' dibuat.')
+      setNewForm(emptyNewForm)
+      reloadAccounts()
+    } catch (err) {
+      setNewError(err.message)
+      toast.error(err.message)
+    }
+  }
+  async function copyCredentials() {
+    try {
+      await navigator.clipboard.writeText('Email: ' + created.email + '\nKata sandi: ' + created.password)
+      toast.success('Data masuk disalin.')
+    } catch {
+      toast.error('Gagal menyalin. Salin manual dari kotak ini.')
+    }
   }
   async function submit(event) {
     event.preventDefault()
@@ -74,7 +125,7 @@ export default function AccountManagement({ state, api, write, saving }) {
   }
 
   return <>
-    <header className="page-heading"><div><h1>Kelola Akun</h1><p>Atur role setiap akun, tautkan akun periset ke data periset, dan pilih pusat riset untuk PIC.</p></div></header>
+    <header className="page-heading"><div><h1>Kelola Akun</h1><p>Tambah akun, atur role setiap akun, tautkan akun periset ke data periset, dan pilih pusat riset untuk PIC.</p></div></header>
     {loadError && <p className="error" role="alert">{loadError}</p>}
     <div className="researchers-layout">
       <section className="card review-queue" aria-labelledby="account-form-heading">
@@ -82,35 +133,36 @@ export default function AccountManagement({ state, api, write, saving }) {
           <h2 id="account-form-heading">Atur Akun</h2>
           <p className="account-email">{editing.email || 'Akun tanpa email'}</p>
           {error && <p className="error" role="alert">{error}</p>}
-          <Field label="Nama Tampilan" help="Ditampilkan di menu akun dan riwayat verifikasi."><input value={form.display_name} maxLength={120} onChange={event => change('display_name', event.target.value)} required /></Field>
-          <Field label="Role"><select value={form.role} onChange={event => change('role', event.target.value)} required>
-            <option value="">Pilih role</option>
-            {accountRoles.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select></Field>
-          {form.role === 'researcher' && <Field label="Data Periset" help={researcherOptions.length ? 'Akun periset hanya melihat proposal, RPD, dan SPPD dari data periset ini.' : 'Semua data periset sudah ditautkan ke akun lain. Tambahkan periset di Data Periset.'}>
-            <select value={form.researcher_id} onChange={event => change('researcher_id', event.target.value)}>
-              <option value="">Belum ditautkan</option>
-              {researcherOptions.map(row => <option key={row.id} value={row.id}>{researcherLabels.get(row.id)}</option>)}
-            </select></Field>}
-          {form.role === 'researcher' && !form.researcher_id && <p className="purchase-warning" role="status">Tanpa tautan, akun periset belum dapat melihat proposal atau membuat ajuan.</p>}
-          {form.role === 'pic' && <Field label="Pusat Riset" help="PIC mengelola periset pusat riset ini, memverifikasi transaksi, RPD, dan SPPD-nya, serta mengelola pembeliannya. Dashboard seluruh pusat riset hanya dapat dilihat. Satu pusat riset boleh memiliki lebih dari satu PIC.">
-            <select value={form.pusat_riset_id} onChange={event => change('pusat_riset_id', event.target.value)} required>
-              <option value="">Pilih pusat riset</option>
-              {(state.centers ?? []).map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
-            </select></Field>}
+          <RoleFields form={form} change={change} researcherOptions={researcherOptions} researcherLabels={researcherLabels} centers={state.centers ?? []} />
           <div className="actions">
             <button type="submit" className="button primary" disabled={saving}><Save size={16} /> Simpan Akun</button>
             <button type="button" className="button" onClick={() => edit(null)} disabled={saving}><X size={16} /> Batal</button>
           </div>
-        </form> : <>
-          <h2 id="account-form-heading">Menambah Akun</h2>
-          <ol className="account-steps">
-            <li>Buat akun di Supabase Dashboard: <strong>Authentication → Users → Add user</strong>, isi email dan kata sandi awal.</li>
-            <li>Muat ulang daftar ini. Akun baru muncul paling atas dengan status <strong>Belum ada role</strong>.</li>
-            <li>Pilih <strong>Atur</strong>, isi nama tampilan, pilih role, lalu pilih data periset yang ditautkan (periset) atau pusat riset yang dipegang (PIC).</li>
-          </ol>
-          <p className="account-note">Administrator, Operator, Ketua Divisi, dan Tim Keuangan memiliki akses penuh yang sama. Role akun Anda sendiri hanya dapat diubah oleh akun berakses penuh lain.</p>
-        </>}
+        </form> : <form onSubmit={create} aria-busy={saving}>
+          <h2 id="account-form-heading">Tambah Akun</h2>
+          {created && <div className="account-created" role="status">
+            <p><strong>Akun {created.name} dibuat.</strong> Berikan data masuk ini kepada pemiliknya, lalu minta ia mengganti kata sandi di Pengaturan → Password. Kata sandi tidak dapat dilihat lagi setelah kotak ini ditutup.</p>
+            <dl><dt>Email</dt><dd>{created.email}</dd><dt>Kata sandi</dt><dd><code>{created.password}</code></dd></dl>
+            <div className="actions">
+              <button type="button" className="button" onClick={copyCredentials}><Copy size={16} /> Salin</button>
+              <button type="button" className="button" onClick={() => setCreated(null)}><X size={16} /> Tutup</button>
+            </div>
+          </div>}
+          {newError && <p className="error" role="alert">{newError}</p>}
+          <Field label="Email" help="Dipakai untuk masuk. Email yang sama dengan akun Web Program juga bisa masuk lewat tombol Tim Program.">
+            <input type="email" value={newForm.email} maxLength={254} autoComplete="off" onChange={event => changeNew('email', event.target.value)} required /></Field>
+          <Field label="Kata Sandi Awal" help="Minimal 6 karakter. Pemilik akun dapat menggantinya setelah masuk.">
+            <div className="account-password">
+              <input type="text" value={newForm.password} minLength={6} maxLength={72} autoComplete="new-password" spellCheck={false} onChange={event => changeNew('password', event.target.value)} required />
+              <button type="button" className="button" onClick={() => changeNew('password', generatePassword())}><KeyRound size={16} /> Buat Acak</button>
+            </div></Field>
+          <RoleFields form={newForm} change={changeNew} researcherOptions={freeResearchers} researcherLabels={researcherLabels} centers={state.centers ?? []} />
+          <div className="actions">
+            <button type="submit" className="button primary" disabled={saving}><UserPlus size={16} /> Tambah Akun</button>
+            <button type="button" className="button" onClick={() => { setNewForm(emptyNewForm); setNewError('') }} disabled={saving}><X size={16} /> Kosongkan</button>
+          </div>
+          <p className="account-note">Administrator, Operator, Ketua Divisi, dan Tim Keuangan memiliki akses penuh yang sama. Untuk mengubah akun yang sudah ada, pilih <strong>Atur</strong> di Daftar Akun. Role akun Anda sendiri hanya dapat diubah oleh akun berakses penuh lain.</p>
+        </form>}
       </section>
       <section className="card review-queue" aria-labelledby="account-list-heading">
         <h2 id="account-list-heading">Daftar Akun</h2>

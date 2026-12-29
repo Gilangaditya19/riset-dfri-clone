@@ -6,7 +6,7 @@ import { normalizeSppdInput } from './sppd.mjs'
 import { SPPD_DOCUMENT_TYPES, normalizeRealizationInput } from './sppd-rekap.mjs'
 import { researcherDeleteBlockers, researcherDeleteMessage } from './researcher-delete.mjs'
 import { compressImage } from './image-compress.mjs'
-import { mapAccount, normalizeAccountInput } from './accounts.mjs'
+import { mapAccount, normalizeAccountInput, normalizeNewAccountInput } from './accounts.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
 export const minPasswordLength = 6
@@ -639,6 +639,21 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       }
       await result(client.rpc('set_account_role', { p_user: accountId, p_role: values.role,
         p_display_name: values.display_name, p_researcher_id: values.researcher_id, p_pusat_riset_id: values.pusat_riset_id }))
+    },
+    async createAccount(state, input) {
+      if (!canManageAccounts(state.role)) throw new Error('Peran ini tidak dapat mengelola akun.')
+      const values = normalizeNewAccountInput(input, minPasswordLength)
+      if (values.researcher_id !== null) {
+        const researcher = state.researchers.find(row => row.id === values.researcher_id)
+        if (!researcher) throw new Error('Data periset yang dipilih tidak ditemukan. Muat ulang halaman.')
+        if (researcher.profile_id) throw new Error('Data periset ini sudah ditautkan ke akun lain.')
+      }
+      const { data, error } = await client.functions.invoke('create-account', { method: 'POST', body: values })
+      if (error) {
+        const body = await error.context?.json?.().catch(() => null)
+        throw new Error(body?.error ?? 'Akun gagal dibuat. Pastikan Edge Function create-account sudah dipasang.')
+      }
+      return data
     },
     async syncTimProgram(state) {
       requireOperator(state)
