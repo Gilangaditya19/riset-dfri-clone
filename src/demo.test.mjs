@@ -62,8 +62,8 @@ test('Tim Program and Periset keep their limited access', () => {
   assert.equal(canAccessRoute('program', '/proposals/1'), true)
   assert.equal(canAccessRoute('program', '/reports/charts'), true)
   for (const path of ['/dashboard', '/sppd', '/transactions/sppd', '/reports/realization', '/accounts', '/periset']) assert.equal(canAccessRoute('program', path), false, path)
-  for (const path of ['/proposals', '/proposals/2', '/rpd', '/sppd', '/settings/profile', '/user-guide']) assert.equal(canAccessRoute('researcher', path), true, path)
-  for (const path of ['/proposals/2/transactions', '/transactions/rpd', '/transactions/sppd', '/reports/realization', '/accounts', '/dashboard']) assert.equal(canAccessRoute('researcher', path), false, path)
+  for (const path of ['/dashboard', '/proposals', '/proposals/2', '/rpd', '/sppd', '/settings/profile', '/user-guide']) assert.equal(canAccessRoute('researcher', path), true, path)
+  for (const path of ['/proposals/2/transactions', '/transactions/rpd', '/transactions/sppd', '/reports/realization', '/accounts']) assert.equal(canAccessRoute('researcher', path), false, path)
   for (const role of ['program', 'researcher', null, undefined]) {
     assert.equal(hasFullAccess(role), false)
     for (const can of [canManageResearchData, canManageRpd, canManagePurchases, canViewPurchases, canViewSppdRekap, canManageSppdRekap, canManageTransactions, canReviewTransactions, canManageAccounts]) {

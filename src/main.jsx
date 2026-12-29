@@ -9,7 +9,7 @@ import { STANDARD_RAB_ITEMS, budgetItemForJenis, defaultRabItems, nextStandardRa
 import GooeyNav from './gooey-nav/GooeyNav.jsx'
 import { activeNavIndex, isNavRoute } from './nav-route.mjs'
 import { ActionToaster, useActionConfirmation } from './action-toast.jsx'
-import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows, fundedCenters, researchCenterBudgets, proposalBudgetBreakdown, researcherBudgetRows, stateForResearchBudget, stateForResearchScope } from './dashboard-budget.mjs'
+import { budgetPercent, budgetProposalOptions, dashboardBudget, filterBudgetRows, fundedCenters, researchCenterBudgets, proposalBudgetBreakdown, researcherBudgetRows, stateForOwnResearch, stateForResearchBudget, stateForResearchScope } from './dashboard-budget.mjs'
 import { BudgetReportResults } from './budget-report.mjs'
 import { fiscalYearOptions, stateForFiscalYear } from './fiscal-year.mjs'
 import { chartsReportPath } from './report-charts.mjs'
@@ -219,7 +219,7 @@ function Workspace({ api, user }) {
     document.documentElement.dataset.theme = theme
   }, [theme])
   useEffect(() => {
-    const home = ['program', 'researcher'].includes(role) ? '/proposals' : '/dashboard'
+    const home = role === 'program' ? '/proposals' : '/dashboard'
     if (role && (path === '/' || path === '/login' || !canAccessRoute(role, path))) go(home, true)
   }, [role, path])
   const signout = async () => {
@@ -244,7 +244,7 @@ function Workspace({ api, user }) {
       heading = 'Detail Pengajuan'
       page = <ReviewDetail key={path} proposal={research} trx={submission} {...props} />
     }
-  } else if (path === '/dashboard') page = <Dashboard state={state} />
+  } else if (path === '/dashboard') page = role === 'researcher' ? <ResearcherDashboard state={state} /> : <Dashboard state={state} />
   else if (path === '/periset') page = <Researchers {...props} />
   else if (path === '/accounts') page = <Suspense fallback={<RocketLoader />}><AccountManagement state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/rpd') page = <Suspense fallback={<RocketLoader />}><RpdRequests state={state} api={api} write={write} saving={saving} /></Suspense>
@@ -444,8 +444,8 @@ function Shell({ path, heading, state, signout, role, notificationTransactions, 
       submenu: <div className="popover">{links.map(([name, href]) => <Link key={href} to={href} className={isNavRoute(path, href) ? 'selected' : ''} aria-current={path === href ? 'page' : undefined}><Icon size={15} aria-hidden="true" />{name}</Link>)}</div>,
     }] : []
   })
-  const items = isProgram || isResearcher
-    ? [navLink('Daftar Proposal', '/proposals', path), ...groups]
+  const items = isProgram ? [navLink('Daftar Proposal', '/proposals', path), ...groups]
+    : isResearcher ? [navLink('Dashboard', '/dashboard', path), navLink('Daftar Proposal', '/proposals', path), ...groups]
     : [navLink('Dashboard', '/dashboard', path), ...groups]
   const navigation = <GooeyNav items={items} activeIndex={activeNavIndex(path, items)} label="Navigasi utama" className="site-nav" theme="light"
     color="#1e3a7b" activeTextColor="#fff" colors={['#1e3a7b', '#a7202b', '#c64152']} size="sm" spread={21} />
@@ -463,7 +463,7 @@ function Shell({ path, heading, state, signout, role, notificationTransactions, 
       </div>
     </details>
   </>
-  return <SiteFrame brandPath={isProgram || isResearcher ? '/proposals' : '/dashboard'} navigation={navigation} account={account}>
+  return <SiteFrame brandPath={isProgram ? '/proposals' : '/dashboard'} navigation={navigation} account={account}>
     <main className={path === '/dashboard' ? 'dashboard-page' : path === '/user-guide' ? 'guide-page' : path === '/kwitanku' ? 'kwitanku-page' : path.startsWith('/settings/') ? 'settings-page' : ''} aria-label={heading}>
       {path === '/kwitanku' && <PageHeading title="Kwitanku" subtitle="Buat kwitansi Excel dari invoice atau hitung PPN dan DPP." />}
       {children}
@@ -785,6 +785,65 @@ function CenterBudgetPicker({ centers, selected, researcherId, researcherLabels,
       <small>Dana didapat periset = jumlah pagu periset yang dipilih, bukan total pagu proposal. Transaksi proposal tanpa periset tidak termasuk. Pusat mengikuti data periset saat ini.</small>
     </div>}
   </section>
+}
+// Dashboard akun periset: pagu, realisasi, sisa, grafik, dan aktivitas hanya dari data periset miliknya sendiri.
+function ResearcherDashboard({ state }) {
+  const own = stateForOwnResearch(state, state.auth.user.id)
+  const [currentYear] = useState(() => new Date().getFullYear())
+  const ownYears = own.proposals.map(proposal => Number(proposal.fiscal_year)).filter(Number.isSafeInteger)
+  const years = fiscalYearOptions(ownYears, currentYear)
+  const [fiscalYear, setFiscalYear] = useState(() => String(ownYears.includes(currentYear) || !ownYears.length ? currentYear : Math.max(...ownYears)))
+  const year = years.includes(Number(fiscalYear)) ? Number(fiscalYear) : years[0]
+  const yearState = stateForFiscalYear(own, year)
+  const { totals, pendingSubmissions } = dashboardBudget(yearState)
+  const name = own.researchers[0]?.name ?? state.auth.user.name
+  const stats = [
+    ['Pagu Saya', 'ceiling', Wallet, yearState.proposals.length + ' Proposal', totals.ceiling, 'Pagu yang dialokasikan untuk Anda di Data Periset.'],
+    ['Total Terealisasi', 'realized', ChartNoAxesCombined, budgetPercent(totals.realized, totals.ceiling) + ' Serapan', totals.realized, 'Transaksi Kredit atas nama Anda yang sudah disetujui.'],
+    ['Sisa Anggaran', 'remaining', ClipboardList, budgetPercent(totals.remaining, totals.ceiling) + ' Tersedia', totals.remaining, 'Pagu Anda dikurangi total terealisasi.'],
+    [labels.PENDING, 'pending', History, pendingSubmissions.count + ' Pengajuan', pendingSubmissions.credit + pendingSubmissions.debit, 'Belum masuk total terealisasi sampai disetujui.'],
+  ]
+  return <><DashboardIntro eyebrow="Dashboard Periset" title={'Selamat Datang, ' + state.auth.user.name} description="Pantau pagu, realisasi, dan sisa anggaran Anda. Angka dan grafik di sini hanya dihitung dari transaksi atas nama Anda.">
+    <div className="dashboard-intro-actions">
+      <Field label="Tahun Anggaran"><select aria-label="Tahun Anggaran" value={year} onChange={event => setFiscalYear(event.target.value)}>{years.map(value => <option key={value} value={value}>{value}</option>)}</select></Field>
+      <Link className="button" to="/rpd"><ClipboardList size={16} /> Ajuan RPD</Link>
+    </div>
+  </DashboardIntro>
+    {!own.researchers.length ? <section className="card empty" role="status">Akun Anda belum ditautkan ke data periset, jadi anggaran Anda belum dapat ditampilkan. Hubungi admin agar akun Anda ditautkan di Kelola Akun.</section> : <>
+      <p className="budget-scope" role="status"><Users size={15} aria-hidden="true" /> Ringkasan anggaran untuk <strong>{name}</strong></p>
+      <section className="dashboard-stats" aria-label={'Ringkasan anggaran ' + name}>
+        {stats.map(([label, key, Icon, badge, amount, note]) => <div className="card stat-card" key={key}>
+          <div className="stat-card-top"><span className="stat-icon"><Icon size={19} aria-hidden="true" /></span>{badge && <span className={'budget-pill budget-pill--' + key}>{badge}</span>}</div>
+          <span>{label}</span><strong>{rupiah(amount)}</strong>
+          {key === 'pending' && <small>Kredit {rupiah(pendingSubmissions.credit)} · Debet {rupiah(pendingSubmissions.debit)}</small>}
+          <small>{note}</small>
+        </div>)}
+      </section>
+      <Suspense fallback={<section className="card report-empty" role="status">Memuat grafik anggaran…</section>}><BudgetTrendChart state={yearState} fiscalYear={year} scopeLabel={name} /></Suspense>
+      {!yearState.proposals.length && <p className="card empty">Anda belum memiliki pagu pada Tahun Anggaran {year}.</p>}
+      {yearState.proposals.map(p => {
+        const rows = yearState.transactions.filter(trx => trx.proposal_id === p.id)
+        const budget = budgetSummary(p, rows)
+        return <section className="card dashboard-card" key={p.id}>
+          <div className="card-title"><div><h2><Link to={'/proposals/' + p.id}>{p.title}</Link></h2><code className="code-pill">{p.contract_number || '—'}</code></div></div>
+          <div className="budget-usage-grid"><div className="budget-usage-progress">
+            <div className="metric">
+              <div className="metric-line"><span>Transaksi disetujui</span><b>{budgetPercent(budget.realized, budget.ceiling)}</b></div>
+              <div className="metric-line"><span><strong>{rupiah(budget.realized)}</strong> / pagu Anda {rupiah(budget.ceiling)}</span></div>
+              <progress aria-label="Transaksi disetujui dibandingkan dengan pagu Anda" max={Math.max(budget.ceiling, 1)} value={Math.min(budget.realized, Math.max(budget.ceiling, 1))} />
+            </div>
+          </div>
+          <div className="budget-usage-status">
+            <div><span>Sisa pagu Anda</span><strong>{rupiah(budget.remaining)}</strong></div>
+            <div><span>Pengajuan menunggu verifikasi</span><strong>{rupiah(budget.pending)}</strong></div>
+          </div></div>
+          <h3><History size={16} /> Aktivitas Terakhir</h3>
+          <TransactionRows proposal={p} rows={rows.slice(0, 5)} readOnly />
+          {rows.length > 5 && <details><summary>Transaksi lainnya ({rows.length - 5})</summary><TransactionRows proposal={p} rows={rows.slice(5)} readOnly /></details>}
+        </section>
+      })}
+    </>}
+  </>
 }
 function Dashboard({ state }) {
   const manage = canManageTransactions(state.role)
@@ -1172,7 +1231,7 @@ function Guide() {
       <div className="card"><Shield size={24} aria-hidden="true" /><h3>Administrator, Operator, Ketua Divisi, Tim Keuangan</h3><p>Keempat peran ini memiliki akses penuh yang sama: mengelola proposal, pusat riset, periset, transaksi, RPD, SPPD, dan pembelian, memverifikasi pengajuan, membuka semua laporan, serta mengatur role akun di <strong>Manajemen Riset → Kelola Akun</strong>. Akun tidak dapat memverifikasi transaksi yang diajukannya sendiri dan tidak dapat mengubah role-nya sendiri.</p></div>
       <div className="card"><ClipboardList size={24} aria-hidden="true" /><h3>Tim Program</h3><p>Dapat melihat daftar dan detail proposal serta <strong>Laporan Diagram</strong>, tanpa mengubah data.</p></div>
       <div className="card"><Building2 size={24} aria-hidden="true" /><h3>PIC Pusat Riset</h3><p>Memegang periset di satu pusat riset (satu pusat dapat memiliki lebih dari satu PIC). Untuk periset di pusatnya, PIC dapat mengelola <strong>Data Periset</strong>, memverifikasi transaksi di <strong>Verifikasi Pembayaran</strong>, membuat dan memverifikasi ajuan RPD, memverifikasi ajuan SPPD, serta mencatat pembelian di <strong>Rekap Pembelian</strong>. Persetujuan cukup dari PIC atau operator. Dashboard dan daftar proposal seluruh pusat riset dapat dilihat tanpa diubah. Pusat riset PIC diatur di <strong>Kelola Akun</strong>.</p></div>
-      <div className="card"><CircleUserRound size={24} aria-hidden="true" /><h3>Periset</h3><p>Dapat melihat proposal yang ditautkan ke akunnya dan membuat ajuan Rencana Penarikan Dana (RPD) berisi rincian barang serta ajuan SPPD. Ajuan dapat disimpan sebagai draf, dikirim untuk verifikasi, dan perubahan setelah diajukan atau disetujui akan meminta verifikasi ulang. Akun periset harus ditautkan ke data periset di <strong>Kelola Akun</strong>.</p></div>
+      <div className="card"><CircleUserRound size={24} aria-hidden="true" /><h3>Periset</h3><p>Dapat melihat proposal yang ditautkan ke akunnya dan membuat ajuan Rencana Penarikan Dana (RPD) berisi rincian barang serta ajuan SPPD. Ajuan dapat disimpan sebagai draf, dikirim untuk verifikasi, dan perubahan setelah diajukan atau disetujui akan meminta verifikasi ulang. Dashboard periset hanya menampilkan pagu, realisasi, sisa anggaran, grafik, dan transaksi atas namanya sendiri. Akun periset harus ditautkan ke data periset di <strong>Kelola Akun</strong>.</p></div>
       <div className="card"><Users size={24} aria-hidden="true" /><h3>Akun baru</h3><p>Akun dibuat di Supabase Dashboard (<strong>Authentication → Users → Add user</strong>). Setelah itu akun muncul di <strong>Kelola Akun</strong> dengan status <em>Belum ada role</em>; pilih <strong>Atur</strong> untuk memberi nama tampilan, role, dan data periset yang ditautkan (untuk periset) atau pusat riset yang dipegang (untuk PIC). Akun tanpa role belum dapat membuka aplikasi.</p></div>
     </div> },
     { title: 'Proposal & Pusat Riset', Icon: ClipboardList, content: <div className="card"><ol>

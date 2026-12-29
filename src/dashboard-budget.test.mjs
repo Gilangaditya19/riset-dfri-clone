@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { budgetPercent, budgetProposalOptions, budgetTrendData, dashboardBudget, filterBudgetRows, fundedCenters, proposalBudgetBreakdown, researchCenterBudgets, researcherBudgetRows, stateForOrganization, stateForResearchBudget, stateForResearchScope } from './dashboard-budget.mjs'
+import { budgetPercent, budgetProposalOptions, budgetTrendData, dashboardBudget, filterBudgetRows, fundedCenters, proposalBudgetBreakdown, researchCenterBudgets, researcherBudgetRows, stateForOrganization, stateForOwnResearch, stateForResearchBudget, stateForResearchScope } from './dashboard-budget.mjs'
 
 const proposals = [
   { id: 1, researcher_name: 'Ratna Sari', title: 'Propulsi Mikro', total_fund: '1000' },
@@ -250,4 +250,29 @@ test('funded centers list only centers with linked proposals and total their fun
     { id: 1, name: 'Pusat Riset Roket', proposalCount: 2, totalFund: 3000 },
     { id: 2, name: 'Pusat Riset Avionik', proposalCount: 1, totalFund: 2000 },
   ])
+})
+
+test('limits the researcher dashboard to the researcher linked to the account', () => {
+  const state = {
+    centers: [],
+    proposals: [{ id: 1, total_fund: '900', fiscal_year: 2026 }, { id: 2, total_fund: '500', fiscal_year: 2026 }],
+    researchers: [{ id: 10, proposal_id: 1, pagu: '300', profile_id: 'me' }, { id: 11, proposal_id: 1, pagu: '600', profile_id: 'other' }],
+    transactions: [
+      { id: 1, proposal_id: 1, researcher_id: 10, amount: '100', status: 'APPROVED', transaction_kind: 'CREDIT' },
+      { id: 2, proposal_id: 1, researcher_id: 10, amount: '50', status: 'PENDING', transaction_kind: 'CREDIT' },
+      { id: 3, proposal_id: 1, researcher_id: 10, amount: '70', status: 'DRAFT', transaction_kind: 'CREDIT' },
+      { id: 4, proposal_id: 1, researcher_id: null, amount: '200', status: 'APPROVED', transaction_kind: 'CREDIT' },
+      { id: 5, proposal_id: 1, researcher_id: 11, amount: '400', status: 'APPROVED', transaction_kind: 'CREDIT' },
+    ],
+  }
+  const own = stateForOwnResearch(state, 'me')
+  assert.deepEqual(own.proposals.map(proposal => [proposal.id, proposal.total_fund]), [[1, '300']])
+  assert.deepEqual(own.researchers.map(researcher => researcher.id), [10])
+  assert.deepEqual(own.transactions.map(transaction => transaction.id), [1, 2])
+  const { totals, pendingSubmissions } = dashboardBudget(own)
+  assert.deepEqual(totals, { ceiling: 300, realized: 100, remaining: 200, pending: 50 })
+  assert.equal(pendingSubmissions.count, 1)
+  const none = stateForOwnResearch(state, 'nobody')
+  assert.deepEqual([none.proposals, none.researchers, none.transactions], [[], [], []])
+  assert.deepEqual(stateForOwnResearch(state, undefined).researchers, [])
 })
