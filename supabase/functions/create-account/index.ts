@@ -9,6 +9,12 @@
 // kata sandi baru, misalnya saat pemiliknya lupa. Kata sandi sendiri diganti di Pengaturan → Password, bukan di sini.
 // Akun yang dinonaktifkan tidak dapat diberi kata sandi baru.
 //
+// Nonaktifkan / Aktifkan (body { action: 'set_disabled', user_id, disabled }): akun nonaktif diblokir (ban) di
+// Supabase Auth sehingga tidak dapat masuk, termasuk lewat Tim Program, dan tidak dapat memperbarui sesinya;
+// sesi yang sudah terbuka berakhir saat access token-nya kedaluwarsa (paling lama 1 jam). Profil, role, tautan
+// periset, dan riwayatnya tetap disimpan, jadi akun dapat diaktifkan lagi. Akun sendiri dan akun demo lama
+// (202612120011_disable_demo_accounts.sql) tidak dapat diubah di sini.
+//
 // Pasang dengan Verify JWT dimatikan (sama seperti login-tim-program): fungsi ini memeriksa sendiri sesi
 // pemanggil lewat can_sync_tim_program (akses penuh) dan set_account_role. Tidak butuh secret tambahan.
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -25,21 +31,47 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const validPassword = (password: string) => password.length >= 6 && password.length <= 72
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+const demoAccounts = ['df010000-0000-4000-8000-000000000001', 'df010000-0000-4000-8000-000000000002']
+const isBanned = (user: { banned_until?: string | null }) => Boolean(user.banned_until && new Date(user.banned_until) > new Date())
+
+// Akun lain yang dituju: bukan akun pemanggil, ada, dan bukan akun anonim. Mengembalikan Response bila ditolak.
 // deno-lint-ignore no-explicit-any
-async function resetPassword(service: any, request: Request, input: Record<string, unknown>) {
-  const userId = typeof input.user_id === 'string' ? input.user_id : ''
-  const password = typeof input.password === 'string' ? input.password : ''
-  if (!uuidPattern.test(userId)) return reply(400, { error: 'Pilih akun yang akan diatur ulang kata sandinya.' })
-  if (!validPassword(password)) return reply(400, { error: 'Kata sandi baru 6 sampai 72 karakter.' })
+async function findTarget(service: any, request: Request, userId: unknown, ownMessage: string) {
+  if (typeof userId !== 'string' || !uuidPattern.test(userId)) return reply(400, { error: 'Pilih akun yang akan diatur.' })
   const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
   const { data: me } = await service.auth.getUser(token)
   if (!me?.user) return reply(401, { error: 'Sesi Anda sudah berakhir. Masuk lagi lalu coba lagi.' })
-  if (me.user.id === userId) return reply(400, { error: 'Ganti kata sandi akun Anda sendiri di Pengaturan → Password.' })
-
-  const { data: target, error: findError } = await service.auth.admin.getUserById(userId)
+  if (me.user.id === userId) return reply(400, { error: ownMessage })
+  const { data: target, error } = await service.auth.admin.getUserById(userId)
   const user = target?.user
-  if (findError || !user || user.is_anonymous) return reply(404, { error: 'Akun tidak ditemukan. Muat ulang daftar akun.' })
-  if (user.deleted_at || (user.banned_until && new Date(user.banned_until) > new Date())) {
+  if (error || !user || user.is_anonymous) return reply(404, { error: 'Akun tidak ditemukan. Muat ulang daftar akun.' })
+  return user
+}
+
+// deno-lint-ignore no-explicit-any
+async function setDisabled(service: any, request: Request, input: Record<string, unknown>) {
+  if (typeof input.disabled !== 'boolean') return reply(400, { error: 'Data akun tidak valid. Muat ulang halaman lalu coba lagi.' })
+  const user = await findTarget(service, request, input.user_id, 'Akun Anda sendiri tidak dapat dinonaktifkan. Minta akun berakses penuh lain.')
+  if (user instanceof Response) return user
+  if (demoAccounts.includes(user.id)) return reply(400, { error: 'Akun demo lama tetap nonaktif.' })
+  if (user.deleted_at) return reply(400, { error: 'Akun ini sudah dihapus dan tidak dapat diaktifkan lagi.' })
+  if (isBanned(user) === input.disabled) return reply(200, { id: user.id, disabled: input.disabled })
+  const { error } = await service.auth.admin.updateUserById(user.id, { ban_duration: input.disabled ? '876000h' : 'none' })
+  if (error) {
+    console.error('Changing account status failed', user.id, error)
+    return reply(500, { error: 'Status akun gagal diubah. Coba lagi beberapa saat.' })
+  }
+  return reply(200, { id: user.id, disabled: input.disabled })
+}
+
+// deno-lint-ignore no-explicit-any
+async function resetPassword(service: any, request: Request, input: Record<string, unknown>) {
+  const password = typeof input.password === 'string' ? input.password : ''
+  if (!validPassword(password)) return reply(400, { error: 'Kata sandi baru 6 sampai 72 karakter.' })
+  const user = await findTarget(service, request, input.user_id, 'Ganti kata sandi akun Anda sendiri di Pengaturan → Password.')
+  if (user instanceof Response) return user
+  const userId = user.id
+  if (user.deleted_at || isBanned(user)) {
     return reply(400, { error: 'Akun ini dinonaktifkan, jadi kata sandinya tidak dapat diatur ulang.' })
   }
   const { error } = await service.auth.admin.updateUserById(userId, { password })
@@ -71,6 +103,7 @@ Deno.serve(async request => {
     auth: { persistSession: false, autoRefreshToken: false },
   })
   if (input?.action === 'reset_password') return resetPassword(service, request, input)
+  if (input?.action === 'set_disabled') return setDisabled(service, request, input)
 
   const email = typeof input?.email === 'string' ? input.email.trim().toLowerCase() : ''
   const password = typeof input?.password === 'string' ? input.password : ''

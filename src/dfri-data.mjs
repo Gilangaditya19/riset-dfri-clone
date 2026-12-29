@@ -669,6 +669,17 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       }
       return data
     },
+    async setAccountDisabled(state, accountId, disabled) {
+      if (!canManageAccounts(state.role)) throw new Error('Peran ini tidak dapat mengelola akun.')
+      if (!accountId) throw new Error('Pilih akun yang akan diatur.')
+      if (accountId === state.auth.user.id) throw new Error('Akun Anda sendiri tidak dapat dinonaktifkan. Minta akun berakses penuh lain.')
+      const { data, error } = await client.functions.invoke('create-account', { method: 'POST', body: { action: 'set_disabled', user_id: accountId, disabled: Boolean(disabled) } })
+      if (error) {
+        const body = await error.context?.json?.().catch(() => null)
+        throw new Error(body?.error ?? 'Status akun gagal diubah. Pastikan Edge Function create-account versi terbaru sudah dipasang.')
+      }
+      return data
+    },
     async syncTimProgram(state) {
       requireOperator(state)
       const { data, error } = await client.functions.invoke('sync-tim-program', { method: 'POST' })
