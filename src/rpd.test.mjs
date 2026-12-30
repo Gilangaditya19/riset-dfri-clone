@@ -461,3 +461,12 @@ test('verification marks: purchasable and modal/bahan per item', () => {
   const normalized = normalizeRpdItems(items)
   assert.deepEqual(normalized.map(item => [item.purchasable, item.category]), [[undefined, undefined], [false, 'modal'], [undefined, undefined]])
 })
+
+test('rejected items are left out of RPD/HPS exports and renumbered', () => {
+  const base = { item_name: 'A', technical_specification: 's', brand_type: 'b', justification: 'j', quantity: 2, unit: 'pcs', estimated_unit_price: 1000, origin: 'domestic', receiving_location: 'L' }
+  const request = { id: 1, researcher_id: 1, proposal_id: 1, status: 'APPROVED', items: [
+    { ...base, item_id: 'a', purchasable: false }, { ...base, item_id: 'b', item_name: 'B' }, { ...base, item_id: 'c', item_name: 'C', purchasable: true }] }
+  const rows = rpdExportRows([request], [], [], [])
+  assert.deepEqual(rows.map(row => [row.item_number, row.item_name]), [[1, 'B'], [2, 'C']])
+  assert.deepEqual(rpdExportRows([{ ...request, items: [request.items[0]] }], [], [], []), [])
+})

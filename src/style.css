@@ -300,6 +300,7 @@ td.empty{text-align:center;color:var(--muted);padding:26px}
 .rpd-items-table tr.rpd-item-excluded td:not(.rpd-item-review){color:var(--muted)}
 .rpd-items-table tr.rpd-item-excluded td.rpd-price{text-decoration:line-through}
 .rpd-review-hint,.rpd-item-unmarked{margin:0;color:var(--muted)}
+.rpd-rejected-note{margin:0 0 8px;padding:8px 12px;border-radius:8px;background:#fee2e2;color:#991b1b;font-weight:600}
 .rpd-items-table tfoot th,.rpd-items-table tfoot td{font-weight:700;background:var(--panel);border-top:2px solid var(--border)}
 .rpd-items-table tfoot td:nth-child(3){text-align:right}
 .rpd-estimated-total{display:flex;justify-content:flex-end;align-items:center;gap:14px;padding:12px 16px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}

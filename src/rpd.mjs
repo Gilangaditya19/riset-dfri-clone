@@ -63,7 +63,8 @@ export function rpdExportRows(requests, researchers, proposals, centers) {
     const researcher = researchers.find(row => row.id === request.researcher_id)
     const proposal = proposals.find(row => row.id === request.proposal_id)
     const center = centers.find(row => row.id === researcher?.pusat_riset_id)
-    return request.items.map((item, index) => ({
+    // Barang yang ditolak saat verifikasi (tidak dapat dibeli) tidak ikut diekspor; nomor urut dihitung ulang.
+    return request.items.filter(isRpdItemPurchasable).map((item, index) => ({
       request_id: request.id,
       status: request.status,
       updated_at: request.updated_at,
