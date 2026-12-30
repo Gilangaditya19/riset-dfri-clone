@@ -6,6 +6,7 @@ const operator = { id: 'op', email: 'operator-fixture@example.test' }
 const ketua = { id: 'head', email: 'ketua-fixture@example.test' }
 const finance = { id: 'finance', email: 'finance-fixture@example.test' }
 const researcherUser = { id: 'researcher', email: 'researcher-fixture@example.test' }
+const program = { id: 'program', email: 'program-fixture@example.test' }
 const profiles = [
   { id: operator.id, role: 'operator', display_name: 'Operator Demo' },
   { id: ketua.id, role: 'ketua_divisi', display_name: 'Ketua Demo' },
@@ -740,7 +741,7 @@ test('RPD signature details: center head, signing city and researcher NIP are sa
   assert.deepEqual(own.calls[0].update, { phone: '0812', nip: null })
 })
 
-test('loads RPD signature status for operators and keeps working without the table', async () => {
+test('loads RPD signature status for operators and researchers and keeps working without the table', async () => {
   const status = { rpd_request_id: '12', head_signed: true, head_signed_at: '2026-12-20T03:00:00Z', leader_signed: false, leader_signed_at: null, version: '2' }
   const { client, calls } = fakeClient({ profiles, periset, transactions: [], rpd_signature_status: [status] })
   const state = await createDfriData(client).load(operator)
@@ -753,8 +754,12 @@ test('loads RPD signature status for operators and keeps working without the tab
   assert.deepEqual(financeState.rpdSignatureStatuses, [{ ...status, rpd_request_id: 12, version: 2 }])
 
   const researcherState = await createDfriData(fakeClient({ profiles, periset, transactions: [], rpd_signature_status: [status] }).client).load(researcherUser)
-  assert.equal(researcherState.rpdSignatureAvailable, false)
-  assert.deepEqual(researcherState.rpdSignatureStatuses, [])
+  assert.equal(researcherState.rpdSignatureAvailable, true)
+  assert.deepEqual(researcherState.rpdSignatureStatuses, [{ ...status, rpd_request_id: 12, version: 2 }])
+
+  const programState = await createDfriData(fakeClient({ profiles, periset, transactions: [], rpd_signature_status: [status] }).client).load(program)
+  assert.equal(programState.rpdSignatureAvailable, false)
+  assert.deepEqual(programState.rpdSignatureStatuses, [])
 
   const missing = fakeClient({ profiles, periset, transactions: [],
     rpd_signature_status: { error: { code: 'PGRST205', message: 'Could not find public.rpd_signature_status' } } })
@@ -788,15 +793,18 @@ test('records RPD signatures only for approved requests with a version check', a
   await assert.rejects(createDfriData(stale.client).updateRpdSignatureStatus(state, 12, { head_signed: false }), /sudah berubah/)
 })
 
-test('loads signed RPD documents for staff and keeps working without the table', async () => {
+test('loads signed RPD documents for staff and researchers and keeps working without the table', async () => {
   const document = { id: '5', rpd_request_id: '12', storage_path: 'op/file.pdf', original_name: 'rpd-ttd.pdf', mime_type: 'application/pdf', size_bytes: '2048', created_by: operator.id, created_at: '2026-12-23T03:00:00Z' }
   const state = await createDfriData(fakeClient({ profiles, periset, transactions: [], rpd_signed_documents: [document] }).client).load(finance)
   assert.equal(state.rpdSignedDocumentsAvailable, true)
   assert.deepEqual(state.rpdSignedDocuments, [{ ...document, id: 5, rpd_request_id: 12, size_bytes: 2048 }])
 
   const researcherState = await createDfriData(fakeClient({ profiles, periset, transactions: [], rpd_signed_documents: [document] }).client).load(researcherUser)
-  assert.equal(researcherState.rpdSignedDocumentsAvailable, false)
-  assert.deepEqual(researcherState.rpdSignedDocuments, [])
+  assert.equal(researcherState.rpdSignedDocumentsAvailable, true)
+  assert.deepEqual(researcherState.rpdSignedDocuments, [{ ...document, id: 5, rpd_request_id: 12, size_bytes: 2048 }])
+  const programState = await createDfriData(fakeClient({ profiles, periset, transactions: [], rpd_signed_documents: [document] }).client).load(program)
+  assert.equal(programState.rpdSignedDocumentsAvailable, false)
+  assert.deepEqual(programState.rpdSignedDocuments, [])
 
   const missing = await createDfriData(fakeClient({ profiles, periset, transactions: [],
     rpd_signed_documents: { error: { code: 'PGRST205', message: 'Could not find public.rpd_signed_documents' } } }).client).load(operator)
@@ -819,8 +827,10 @@ test('uploads a signed RPD document to its own folder and removes the file if th
   await assert.rejects(api.uploadRpdSignedDocument(state, 13, file), /sudah disetujui/)
   await assert.rejects(api.uploadRpdSignedDocument(state, 12, { ...file, type: 'text/plain' }), /PDF, JPG/)
   await assert.rejects(api.uploadRpdSignedDocument(state, 12, { ...file, size: 11 * 1024 * 1024 }), /maksimal 10 MB/)
-  await assert.rejects(api.uploadRpdSignedDocument({ ...state, role: 'program' }, 12, file), /Tim Keuangan/)
-  await assert.rejects(api.uploadRpdSignedDocument({ ...state, role: 'researcher' }, 12, file), /Tim Keuangan/)
+  await assert.rejects(api.uploadRpdSignedDocument({ ...state, role: 'program' }, 12, file), /pengelola atau periset/)
+  await assert.rejects(api.uploadRpdSignedDocument({ ...state, role: 'pic' }, 12, file), /pengelola atau periset/)
+  const researcherPath = await api.uploadRpdSignedDocument({ ...state, role: 'researcher', auth: { user: { id: researcherUser.id } } }, 12, file)
+  assert.match(researcherPath, /^researcher\/[^/]+\.pdf$/)
   await api.uploadRpdSignedDocument({ ...state, role: 'finance' }, 12, file)
 
   const rejected = fakeClient({ rpd_signed_documents: { error: { code: '42501', message: 'new row violates row-level security policy' } } })
@@ -842,7 +852,12 @@ test('removes a signed RPD document row before its file and signs links on deman
   assert.equal(calls[2].expires, 3600)
 
   await assert.rejects(api.removeRpdSignedDocument(state, 6), /tidak ditemukan/)
-  await assert.rejects(api.removeRpdSignedDocument({ ...state, role: 'researcher' }, 5), /Tim Keuangan/)
+  await assert.rejects(api.removeRpdSignedDocument({ ...state, role: 'program' }, 5), /pengelola atau periset/)
+  await assert.rejects(api.removeRpdSignedDocument({ ...state, role: 'researcher', auth: { user: { id: researcherUser.id } } }, 5), /diunggahnya sendiri/)
+  const own = { id: 7, rpd_request_id: 12, storage_path: 'researcher/own.pdf', created_by: researcherUser.id }
+  const ownClient = fakeClient({ rpd_signed_documents: [{ id: 7 }] })
+  await createDfriData(ownClient.client).removeRpdSignedDocument({ role: 'researcher', auth: { user: { id: researcherUser.id } }, rpdSignedDocuments: [own] }, 7)
+  assert.deepEqual(ownClient.calls[1], { bucket: 'rpd-signed-documents', remove: ['researcher/own.pdf'] })
   const denied = fakeClient({ rpd_signed_documents: [] })
   await assert.rejects(createDfriData(denied.client).removeRpdSignedDocument(state, 5), /pengunggah atau admin/)
   assert.equal(denied.calls.some(call => call.remove), false)
