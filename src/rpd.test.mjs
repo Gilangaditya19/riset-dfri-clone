@@ -433,18 +433,18 @@ test('RPD signature block uses the center head as approver and the team leader a
   assert.throws(() => normalizeNip('NIP-123'), /NIP harus/)
 })
 
-test('a number in the Satuan column becomes the price when the price is empty', () => {
+test('a number in the Satuan column is copied to the price when the price is empty', () => {
   const headers = ['No', 'Nama Barang', 'Jumlah', 'Satuan', 'Harga Perkiraan Sendiri [Rp]']
   const [moved, priced, unit] = parseRpdImportRows(headers, [
     { rowNumber: 14, values: [1, 'Raspberry Pi 4', 2, 2050200, 2562750] },
     { rowNumber: 15, values: [2, 'Kabel', 1, 'Rp 15.000', null] },
     { rowNumber: 16, values: [3, 'Baut', 4, 'pcs', null] },
   ], 'Pusat Riset', false)
-  assert.deepEqual([moved.unit, moved.estimated_unit_price, moved.estimated_total, moved.price_from_unit], ['', 2050200, 4100400, true])
-  assert.deepEqual([priced.unit, priced.estimated_unit_price, priced.price_from_unit], ['', 15000, true])
+  assert.deepEqual([moved.unit, moved.estimated_unit_price, moved.estimated_total, moved.price_from_unit], ['2050200', 2050200, 4100400, true])
+  assert.deepEqual([priced.unit, priced.estimated_unit_price, priced.price_from_unit], ['Rp 15.000', 15000, true])
   assert.deepEqual([unit.unit, unit.estimated_unit_price, unit.price_from_unit], ['pcs', '', undefined])
 
   const [kept] = parseRpdImportRows(['Nama Barang', 'Jumlah', 'Satuan', 'Harga Satuan'],
     [{ rowNumber: 2, values: ['Sensor', 1, '2050200', 1800000] }], 'Pusat Riset', false)
-  assert.deepEqual([kept.unit, kept.estimated_unit_price, kept.price_from_unit], ['', 1800000, undefined])
+  assert.deepEqual([kept.unit, kept.estimated_unit_price, kept.price_from_unit], ['2050200', 1800000, undefined])
 })

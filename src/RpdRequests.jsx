@@ -555,7 +555,7 @@ export default function RpdRequests({ state, api, write, saving }) {
       ({ ...createItem(values), origin: values.origin, file: importedFiles.get(sourceRow) ?? null })))
     toast.success(
       'Sheet "' + sheet.worksheet.name + '": ' + parsedItems.length + ' barang dan ' + images.size + ' gambar berhasil diimpor.' +
-      (pricesFromUnit ? ' ' + pricesFromUnit + ' perkiraan harga satuan diambil dari angka di kolom Satuan.' : '') +
+      (pricesFromUnit ? ' ' + pricesFromUnit + ' perkiraan harga satuan disalin dari angka di kolom Satuan.' : '') +
       (missingFields.length ? ' Lengkapi: ' + missingFields.join(', ') + '.' : '') +
       (fractionalPrices ? ' Ubah ' + fractionalPrices + ' harga satuan ke rupiah bulat sebelum menyimpan.' : ''),
     )
