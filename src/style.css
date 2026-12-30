@@ -530,9 +530,11 @@ form{display:grid;gap:15px}
 @media print{
   @page{size:A4 landscape;margin:10mm}
   body{background:#fff!important}
-  body *{visibility:hidden!important}
-  .rpd-print-area,.rpd-print-area *{visibility:visible!important}
-  .rpd-print-area{display:block!important;position:absolute;top:0;left:0;width:100%;margin:0;padding:0;color:#111;background:#fff}
+  /* Cetak RPD: elemen di luar .rpd-print-area dihapus dari tata letak (display:none, bukan visibility:hidden)
+     sehingga tidak menyisakan halaman kosong; induknya dijadikan blok polos. Halaman lain tercetak biasa. */
+  body:has(.rpd-print-area) *:not(:has(.rpd-print-area)):not(.rpd-print-area):not(.rpd-print-area *){display:none!important}
+  html:has(.rpd-print-area),body:has(.rpd-print-area),body:has(.rpd-print-area) :has(.rpd-print-area){display:block!important;position:static!important;margin:0!important;padding:0!important;border:0!important;width:auto!important;max-width:none!important;height:auto!important;min-height:0!important;overflow:visible!important;background:#fff!important;box-shadow:none!important;transform:none!important}
+  .rpd-print-area{display:block!important;position:static;width:100%;margin:0;padding:0;color:#111;background:#fff}
   .rpd-print-area *{color:#111!important;box-shadow:none!important}
   .rpd-print-request{break-after:page;page-break-after:always}
   .rpd-print-request:last-child{break-after:auto;page-break-after:auto}
