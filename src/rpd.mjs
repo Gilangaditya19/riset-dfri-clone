@@ -184,7 +184,9 @@ const signatureDate = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 
 // Signature block of an RPD document: the center head approves, the team leader proposes.
 export function rpdSignatures({ request, researcher, proposal, center }, today = new Date()) {
   const submitted = request?.submitted_at ?? (request?.status && request.status !== 'DRAFT' ? request.updated_at : null)
-  const approver = { role: 'Menyetujui,', title: center ? 'Kepala ' + center.name : 'Kepala Pusat Riset', name: center?.head_name || '', nip: center?.head_nip || '' }
+  // Jabatan lengkap dari profil Kepala Pusat Riset (mis. Plt.) menggantikan "Kepala <pusat riset>".
+  const approver = { role: 'Menyetujui,', title: center?.head_title || (center ? 'Kepala ' + center.name : 'Kepala Pusat Riset'),
+    name: center?.head_name || '', nip: center?.head_nip || '', rank: center?.head_rank || '' }
   const proposer = { role: 'Pengusul,', name: researcher?.name || proposal?.researcher_name || '', nip: researcher?.nip || '' }
   const missing = [
     !approver.name && 'nama Kepala Pusat Riset',

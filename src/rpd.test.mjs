@@ -421,7 +421,9 @@ test('RPD signature block uses the center head as approver and the team leader a
   assert.equal(signatures.place, 'Rumpin')
   // Submission date in Jakarta time, not the later review date.
   assert.equal(signatures.date, '2 Desember 2026')
-  assert.deepEqual(signatures.approver, { role: 'Menyetujui,', title: 'Kepala Pusat Riset Teknologi Penerbangan', name: 'Dr. Fadilah', nip: '197007231989111001' })
+  assert.deepEqual(signatures.approver, { role: 'Menyetujui,', title: 'Kepala Pusat Riset Teknologi Penerbangan', name: 'Dr. Fadilah', nip: '197007231989111001', rank: '' })
+  const acting = rpdSignatures({ request: null, center: { ...center, head_title: 'Plt. Kepala Pusat Riset Teknologi Penerbangan', head_rank: 'Pembina (IV/a)' } })
+  assert.deepEqual([acting.approver.title, acting.approver.rank], ['Plt. Kepala Pusat Riset Teknologi Penerbangan', 'Pembina (IV/a)'])
   assert.deepEqual(signatures.proposer, { role: 'Pengusul,', name: 'Dr. Dony, S.T., M.T.', nip: '19820527200801007' })
   assert.deepEqual(signatures.missing, [])
 

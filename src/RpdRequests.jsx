@@ -147,6 +147,7 @@ function RpdSignatureBlock({ signatures }) {
       <p>{approver.role}</p><p>{approver.title}</p>
       <div className="rpd-signature-space" />
       <p className="rpd-signature-name">{approver.name || '(....................................)'}</p>
+      {approver.rank && <p>{approver.rank}</p>}
       <p>NIP. {approver.nip || '....................'}</p>
     </div>
     <div>
@@ -154,6 +155,7 @@ function RpdSignatureBlock({ signatures }) {
       <p>{proposer.role}</p><p aria-hidden="true">&nbsp;</p>
       <div className="rpd-signature-space" />
       <p className="rpd-signature-name">{proposer.name || '(....................................)'}</p>
+      {approver.rank && <p aria-hidden="true">&nbsp;</p>}
       <p>NIP. {proposer.nip || '....................'}</p>
     </div>
   </section>
@@ -531,6 +533,7 @@ export default function RpdRequests({ state, api, write, saving }) {
             [approver.title, ''],
             ['', ''], ['', ''], ['', ''],
             [approver.name || '(....................................)', proposer.name || '(....................................)', 'name'],
+            ...(approver.rank ? [[approver.rank, '']] : []),
             ['NIP. ' + (approver.nip || '....................'), 'NIP. ' + (proposer.nip || '....................')],
           ]
           worksheet.addRow([])
