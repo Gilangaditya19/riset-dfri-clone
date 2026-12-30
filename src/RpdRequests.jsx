@@ -9,6 +9,7 @@ import {
 } from './rpd.mjs'
 import { findRpdImportSheets, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
 import { excelImageToFile, rasterizeImage } from './rpd-image.mjs'
+import { waitForPrintImages } from './print-ready.mjs'
 import RupiahInput from './RupiahInput.jsx'
 import { MAX_IMAGE_INPUT_BYTES } from './image-compress.mjs'
 import { researcherOptionLabels } from './researcher-filter.mjs'
@@ -82,7 +83,7 @@ function RpdImage({ api, path, alt = 'Gambar barang RPD' }) {
     return () => { active = false }
   }, [api, path])
   if (!path) return '—'
-  if (result?.path !== path) return <span>Memuat gambar…</span>
+  if (result?.path !== path) return <span className="rpd-image-loading">Memuat gambar…</span>
   if (result.error) return <span className="error" role="alert">{result.error}</span>
   return <a href={result.url} target="_blank" rel="noreferrer"><img className="rpd-item-image" src={result.url} alt={alt} /></a>
 }
@@ -267,6 +268,8 @@ export default function RpdRequests({ state, api, write, saving }) {
     center: ownResearcher && state.centers.find(row => row.id === ownResearcher.pusat_riset_id) })
   const [contactSaving, setContactSaving] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [printing, setPrinting] = useState(false)
+  const printArea = useRef(null)
   const [exportingHps, setExportingHps] = useState(false)
   const [importing, setImporting] = useState(false)
   const [importChoice, setImportChoice] = useState(null)
@@ -340,6 +343,19 @@ export default function RpdRequests({ state, api, write, saving }) {
     setSelectedPdfRequestIds(current => checked
       ? [...new Set([...current, ...visibleIds])]
       : current.filter(id => !visibleIds.includes(id)))
+  }
+
+  // Cetak PDF setelah gambar barang dan sketsa di area cetak selesai dimuat.
+  async function printPdf() {
+    if (printing) return
+    setPrinting(true)
+    try {
+      const ready = await waitForPrintImages(printArea.current)
+      if (!ready) toast.error('Sebagian gambar belum termuat. PDF tetap dibuat; cetak ulang bila gambar belum muncul.')
+      window.print()
+    } finally {
+      setPrinting(false)
+    }
   }
 
   async function exportExcel(isHps = false) {
@@ -804,8 +820,8 @@ export default function RpdRequests({ state, api, write, saving }) {
   return <div className="rpd-page">
     <header className="page-heading"><div><h1>Data RPD Periset</h1><p>{managerView || researcherView ? 'Rencana Penarikan Dana · Kelola daftar barang dan pantau verifikasi ajuan.' : isKapus(state.role) ? 'Rencana Penarikan Dana · Tandai barang dan verifikasi ajuan RPD periset pusat riset Anda.' : 'Rencana Penarikan Dana · Lihat dan ekspor ajuan RPD periset (hanya baca).'}</p></div>
       <div className="rpd-page-actions">
-        <button type="button" className="button" onClick={() => window.print()} disabled={!printRequestDetails.length}>
-          <Printer size={16} /> Ekspor PDF Terpilih ({printRequestDetails.length})
+        <button type="button" className="button" onClick={printPdf} disabled={!printRequestDetails.length || printing}>
+          <Printer size={16} /> {printing ? 'Menyiapkan PDF…' : 'Ekspor PDF Terpilih (' + printRequestDetails.length + ')'}
         </button>
         <button type="button" className="button" onClick={() => exportExcel()} disabled={!requests.length || exporting || exportingHps}>
           <FileSpreadsheet size={16} /> {exporting ? 'Mengekspor…' : 'Ekspor Excel'}
@@ -986,7 +1002,7 @@ export default function RpdRequests({ state, api, write, saving }) {
           </div>
         </form>
       </section>}
-    <section className="rpd-print-area" aria-hidden="true">
+    <section className="rpd-print-area" aria-hidden="true" ref={printArea}>
       {printRequestDetails.map(({ request, researcher, proposal, center, centerName }) => <article className="rpd-print-request" key={request.id}>
         <header className="rpd-print-brand">
           <img src="/kwitanku/brin_logo_official.svg" alt="Logo BRIN" />
