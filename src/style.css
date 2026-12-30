@@ -279,6 +279,7 @@ td.empty{text-align:center;color:var(--muted);padding:26px}
 .rpd-print-table td:nth-child(7) .rpd-item-image{margin:1mm 0 0;max-height:24mm}
 .rpd-print-table tr{break-inside:avoid;page-break-inside:avoid}
 .rpd-print-table tfoot th,.rpd-print-table tfoot td{font-weight:700;border-top:2px solid #222}
+.rpd-print-table tr:last-child td{border-bottom:1px solid #222}
 .rpd-print-table tfoot td:nth-child(3){text-align:right}
 .rpd-print-table a{color:#0563c1;text-decoration:underline}
 .rpd-print-table .rpd-item-image{max-width:100%;max-height:28mm;margin:auto}
@@ -537,6 +538,8 @@ form{display:grid;gap:15px}
   .rpd-print-area{display:block!important;position:static;width:100%;margin:0;padding:0;color:#111;background:#fff}
   .rpd-print-area *{color:#111!important;box-shadow:none!important}
   .rpd-print-request{break-after:page;page-break-after:always}
+  /* Baris Total hanya di akhir tabel, tidak diulang di setiap halaman seperti tfoot biasa; judul kolom tetap diulang. */
+  .rpd-print-table tfoot{display:table-row-group}
   .rpd-print-request:last-child{break-after:auto;page-break-after:auto}
 }
 .tim-program-sync{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:16px}
