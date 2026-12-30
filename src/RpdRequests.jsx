@@ -4,8 +4,8 @@ import ExcelJS from 'exceljs'
 import { Download, FileSpreadsheet, Plus, Printer, Save, Send, Trash2, Upload } from 'lucide-react'
 import { canManageRpd, isPic, managesResearcher, rupiah } from './demo.mjs'
 import {
-  createRpdId, normalizeRpdItems, rpdExportRows, rpdItemsTotal, rpdHpsItemAmounts, rpdHpsOrigin,
-  rpdSignatures, RPD_HPS_ORIGINS, RPD_RECEIVING_LOCATIONS,
+  createRpdId, isRpdItemPurchasable, normalizeRpdItems, rpdExportRows, rpdItemMarks, rpdItemsTotal, rpdHpsItemAmounts, rpdHpsOrigin,
+  rpdPurchasableTotal, rpdSignatures, RPD_HPS_ORIGINS, RPD_ITEM_CATEGORIES, RPD_RECEIVING_LOCATIONS,
 } from './rpd.mjs'
 import { findRpdImportSheets, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
 import { excelImageToFile, rasterizeImage } from './rpd-image.mjs'
@@ -49,6 +49,7 @@ function createItem(item = {}) {
     origin: rpdHpsOrigin(item.origin),
     receiving_location: item.receiving_location ?? '',
     reference_url: item.reference_url ?? '',
+    ...rpdItemMarks(item),
     file: null,
   }
 }
@@ -70,17 +71,49 @@ function RpdImage({ api, path }) {
   return <a href={result.url} target="_blank" rel="noreferrer"><img className="rpd-item-image" src={result.url} alt="Gambar barang RPD" /></a>
 }
 
-function RpdItemTable({ items, api }) {
+// Hasil verifikasi satu barang: dapat dibeli atau tidak, dan jenis modal/bahan.
+function RpdItemMarks({ item }) {
+  const marks = rpdItemMarks(item)
+  if (!('purchasable' in marks) && !marks.category) return <span className="rpd-item-unmarked">Belum ditandai</span>
+  return <span className="rpd-item-marks">
+    {'purchasable' in marks && <span className={'status ' + (marks.purchasable ? 'approved' : 'rejected')}>{marks.purchasable ? 'Dapat dibeli' : 'Tidak dapat dibeli'}</span>}
+    {marks.category && <span className="status rpd-item-category">{RPD_ITEM_CATEGORIES[marks.category]}</span>}
+  </span>
+}
+
+// onMarkChange diisi saat operator/admin/PIC memverifikasi: kolom Verifikasi berisi centang dan pilihan jenis.
+function RpdItemTable({ items, api, onMarkChange, disabled }) {
+  const reviewing = Boolean(onMarkChange)
+  const showMarks = reviewing || items.some(item => Object.keys(rpdItemMarks(item)).length)
+  const excluded = items.some(item => !isRpdItemPurchasable(item))
+  const labels = ['No', ...(showMarks ? ['Verifikasi'] : []), 'Nama Barang', 'Gambar Barang', 'Spesifikasi Teknis', 'Merek dan Tipe', 'Justifikasi/Urgensi Kebutuhan', 'Jumlah', 'Satuan', 'Perkiraan Harga Satuan (Rp)', 'Perkiraan Harga Total', 'Lokasi Penerimaan Barang', 'Link Referensi Barang']
+  const leading = showMarks ? 9 : 8
   return <div className="table-scroll rpd-items-scroll"><table className="rpd-items-table">
-    <thead><tr>{['No', 'Nama Barang', 'Gambar Barang', 'Spesifikasi Teknis', 'Merek dan Tipe', 'Justifikasi/Urgensi Kebutuhan', 'Jumlah', 'Satuan', 'Perkiraan Harga Satuan (Rp)', 'Perkiraan Harga Total', 'Lokasi Penerimaan Barang', 'Link Referensi Barang'].map(label => <th key={label}>{label}</th>)}</tr></thead>
-    <tbody>{items.map((item, index) => <tr key={item.item_id}>
-      <td>{index + 1}</td><td>{item.item_name}<small>{RPD_HPS_ORIGINS[rpdHpsOrigin(item.origin)]?.label ?? 'Asal belum ditentukan'}</small></td><td><RpdImage api={api} path={item.image_path} /></td>
+    <thead><tr>{labels.map(label => <th key={label}>{label}</th>)}</tr></thead>
+    <tbody>{items.map((item, index) => <tr key={item.item_id} className={isRpdItemPurchasable(item) ? undefined : 'rpd-item-excluded'}>
+      <td className="rpd-cell-center">{index + 1}</td>
+      {showMarks && <td className="rpd-item-review">{reviewing ? <>
+        <label className="rpd-item-check">
+          <input type="checkbox" checked={isRpdItemPurchasable(item)} disabled={disabled}
+            onChange={event => onMarkChange(item.item_id, { purchasable: event.target.checked })} />
+          Dapat dibeli
+        </label>
+        <select aria-label={'Jenis barang ' + item.item_name} value={item.category ?? ''} disabled={disabled}
+          onChange={event => onMarkChange(item.item_id, { category: event.target.value || null })}>
+          <option value="">Jenis: belum dipilih</option>
+          {Object.entries(RPD_ITEM_CATEGORIES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </> : <RpdItemMarks item={item} />}</td>}
+      <td>{item.item_name}<small>{RPD_HPS_ORIGINS[rpdHpsOrigin(item.origin)]?.label ?? 'Asal belum ditentukan'}</small></td><td><RpdImage api={api} path={item.image_path} /></td>
       <td>{item.technical_specification}</td><td>{item.brand_type}</td><td>{item.justification}</td>
-      <td>{item.quantity}</td><td>{item.unit}</td><td>{rupiah(item.estimated_unit_price)}</td>
-      <td>{rupiah(Math.round(Number(item.quantity) * Number(item.estimated_unit_price)))}</td>
+      <td className="rpd-cell-center">{item.quantity}</td><td className="rpd-cell-center">{item.unit}</td><td className="rpd-price">{rupiah(item.estimated_unit_price)}</td>
+      <td className="rpd-price">{rupiah(Math.round(Number(item.quantity) * Number(item.estimated_unit_price)))}</td>
       <td>{item.receiving_location}</td><td>{item.reference_url ? <a href={item.reference_url} target="_blank" rel="noreferrer">Buka referensi</a> : '—'}</td>
     </tr>)}</tbody>
-    <tfoot><tr><td colSpan={8}></td><th scope="row">Total</th><td>{rupiah(rpdItemsTotal(items))}</td><td colSpan={2}></td></tr></tfoot>
+    <tfoot>
+      <tr><td colSpan={leading}></td><th scope="row">Total</th><td>{rupiah(rpdItemsTotal(items))}</td><td colSpan={2}></td></tr>
+      {excluded && <tr><td colSpan={leading}></td><th scope="row">Total dapat dibeli</th><td>{rupiah(rpdPurchasableTotal(items))}</td><td colSpan={2}></td></tr>}
+    </tfoot>
   </table></div>
 }
 
@@ -108,13 +141,38 @@ function RpdSignatureBlock({ signatures }) {
 function RpdRequestCard({ request, researcher, proposal, centerName, api, state, write, saving, researcherView, reviewerView, pdfSelected, onPdfSelectionChange, onEdit, onDelete }) {
   const [note, setNote] = useState('')
   const [pending, setPending] = useState(false)
+  // Tanda barang yang belum disimpan; dibuang bila ajuan berubah (versi baru).
+  const [markDraft, setMarkDraft] = useState({ version: request.version, marks: {} })
+  const marks = markDraft.version === request.version ? markDraft.marks : {}
+  const marksChanged = Object.keys(marks).length > 0
+  const reviewing = reviewerView && request.status === 'PENDING'
+  const shownItems = reviewing ? request.items.map(item => ({ ...item, ...marks[item.item_id] })) : request.items
+  const canApprove = shownItems.some(isRpdItemPurchasable)
+  function changeMark(itemId, patch) {
+    setMarkDraft(current => {
+      const base = current.version === request.version ? current.marks : {}
+      return { version: request.version, marks: { ...base, [itemId]: { ...base[itemId], ...patch } } }
+    })
+  }
   async function review(status) {
     if (pending || saving) return
     setPending(true)
     try {
-      await write(client => client.reviewRpdRequest(state, request.id, status, note))
+      await write(client => client.reviewRpdRequest(state, request.id, status, note, marks))
       toast.success(status === 'APPROVED' ? 'Ajuan RPD disetujui.' : 'Ajuan RPD dikembalikan untuk perbaikan.')
       setNote('')
+    } catch (err) {
+      toast.error(err.message)
+    } finally {
+      setPending(false)
+    }
+  }
+  async function saveMarks() {
+    if (pending || saving || !marksChanged) return
+    setPending(true)
+    try {
+      await write(client => client.saveRpdItemMarks(state, request.id, marks))
+      toast.success('Tanda barang RPD disimpan.')
     } catch (err) {
       toast.error(err.message)
     } finally {
@@ -145,12 +203,15 @@ function RpdRequestCard({ request, researcher, proposal, centerName, api, state,
       <div><dt>Nama Ketua Tim Periset</dt><dd>{researcher?.name || proposal?.researcher_name || '—'}</dd></div>
       <div><dt>Kontak</dt><dd>{researcher?.phone || 'Belum diisi'}</dd></div>
     </dl>
-    <RpdItemTable items={request.items} api={api} />
-    {reviewerView && request.status === 'PENDING' && <div className="rpd-review-controls">
+    <RpdItemTable items={shownItems} api={api} onMarkChange={reviewing ? changeMark : undefined} disabled={saving || pending} />
+    {reviewing && <p className="rpd-review-hint">Hapus centang <strong>Dapat dibeli</strong> untuk barang yang tidak dapat dibeli; barang itu tetap tercatat di ajuan tetapi tidak masuk Rekap Pembelian. Pilih jenis <strong>Modal</strong> atau <strong>Bahan</strong> untuk setiap barang. Tanda tersimpan saat ajuan disetujui atau dikembalikan, atau dengan <strong>Simpan Tanda</strong>.</p>}
+    {reviewing && <div className="rpd-review-controls">
       <Field label="Catatan verifikasi (wajib jika dikembalikan)"><textarea value={note} onChange={event => setNote(event.target.value)} maxLength={2000} /></Field>
       <div className="actions">
+        <button type="button" className="button" onClick={saveMarks} disabled={saving || pending || !marksChanged}>Simpan Tanda</button>
         <button type="button" className="button danger-text" onClick={() => review('REJECTED')} disabled={saving || pending || !note.trim()}>Kembalikan untuk Perbaikan</button>
-        <button type="button" className="button primary" onClick={() => review('APPROVED')} disabled={saving || pending}>Setujui Ajuan</button>
+        <button type="button" className="button primary" onClick={() => review('APPROVED')} disabled={saving || pending || !canApprove}
+          title={canApprove ? undefined : 'Tandai minimal satu barang dapat dibeli.'}>Setujui Ajuan</button>
       </div>
     </div>}
   </section>

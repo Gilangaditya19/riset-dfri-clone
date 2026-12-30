@@ -24,6 +24,10 @@ test('creates purchase snapshots only from approved RPD and skips existing items
   }])
   assert.equal(purchaseItemsForRequest(request, [{ rpd_item_id: 'item-1' }]).length, 0)
   assert.throws(() => purchaseItemsForRequest({ ...request, status: 'PENDING' }), /disetujui/)
+  const marked = { ...request, items: [item, { ...item, item_id: 'item-2', purchasable: false }] }
+  assert.deepEqual(purchaseItemsForRequest(marked).map(row => row.rpd_item_id), ['item-1'])
+  assert.equal(missingApprovedPurchaseCount(marked, []), 1)
+  assert.equal(rpdPurchaseGroups([marked], [], 2)[0].itemCount, 1)
 })
 
 test('detects missing approved RPD items and changed request snapshots', () => {

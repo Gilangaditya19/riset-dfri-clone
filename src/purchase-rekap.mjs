@@ -1,3 +1,5 @@
+import { isRpdItemPurchasable } from './rpd.mjs'
+
 export const PURCHASE_STATUSES = {
   BELUM_DIBELI: 'Akan Dibeli',
   SUDAH_DIBELI: 'Sudah Dibeli',
@@ -24,7 +26,7 @@ export const maxPurchaseDocumentSize = 10 * 1024 * 1024
 export function approvedRpdItems(rpdRequests) {
   return rpdRequests
     .filter(request => request.status === 'APPROVED')
-    .flatMap(request => request.items.map(item => ({ request, item })))
+    .flatMap(request => request.items.filter(isRpdItemPurchasable).map(item => ({ request, item })))
 }
 
 export function purchaseRows(purchases, rpdRequests, researchers, proposals) {
@@ -66,7 +68,7 @@ export function purchaseItemsForRequest(request, existingPurchases = []) {
   if (request?.status !== 'APPROVED') throw new Error('Hanya ajuan RPD yang disetujui yang dapat masuk rekap pembelian.')
   if (!Array.isArray(request.items) || !request.items.length) throw new Error('Ajuan RPD ini tidak memiliki barang.')
   const existing = new Set(existingPurchases.map(purchase => purchase.rpd_item_id))
-  return request.items.filter(item => !existing.has(item.item_id)).map(item => ({
+  return request.items.filter(item => isRpdItemPurchasable(item) && !existing.has(item.item_id)).map(item => ({
     rpd_request_id: request.id,
     researcher_id: request.researcher_id,
     proposal_id: request.proposal_id,
@@ -79,7 +81,7 @@ export function purchaseItemsForRequest(request, existingPurchases = []) {
 export function missingApprovedPurchaseCount(request, purchases) {
   if (request?.status !== 'APPROVED') return 0
   const existing = new Set(purchases.filter(purchase => purchase.rpd_request_id === request.id).map(purchase => purchase.rpd_item_id))
-  return request.items.filter(item => !existing.has(item.item_id)).length
+  return request.items.filter(item => isRpdItemPurchasable(item) && !existing.has(item.item_id)).length
 }
 
 export function purchaseReferenceUrl(value) {
@@ -114,7 +116,8 @@ export function rpdPurchaseGroups(rpdRequests, purchases, researcherId) {
     .sort((a, b) => b.id - a.id)
     .map(request => {
       const active = purchases.filter(purchase => purchase.rpd_request_id === request.id && !isCancelledPurchase(purchase.status))
-      const items = Array.isArray(request.items) ? request.items : []
+      // Barang yang ditandai tidak dapat dibeli saat verifikasi tidak ikut dibelanjakan.
+      const items = Array.isArray(request.items) ? request.items.filter(isRpdItemPurchasable) : []
       return {
         request,
         itemCount: items.length,

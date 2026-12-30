@@ -1,6 +1,6 @@
 import { approvedTotal, canManageAccounts, canManagePurchases, canManageResearchData, canManageResearchers, canManageRpd, canManageRpdSignatures, canUploadRpdSignedDocuments, canReviewSppd, canVerifyTransaction, managesResearcher, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, isPic, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
 import { isDebit } from './transaction-ledger.mjs'
-import { createRpdId, normalizeNip, normalizeRpdItems } from './rpd.mjs'
+import { applyRpdItemMarks, createRpdId, isRpdItemPurchasable, normalizeNip, normalizeRpdItems } from './rpd.mjs'
 import { validatePurchaseDocument } from './purchase-rekap.mjs'
 import { normalizeSppdInput } from './sppd.mjs'
 import { SPPD_DOCUMENT_TYPES, normalizeRealizationInput } from './sppd-rekap.mjs'
@@ -389,14 +389,28 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       }
       await requireChanged(client.from('rpd_requests').delete().eq('id', id).eq('status', 'DRAFT'))
     },
-    async reviewRpdRequest(state, id, status, note) {
+    async reviewRpdRequest(state, id, status, note, marks) {
       if (!canManageRpd(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat memverifikasi ajuan RPD.')
       const request = state.rpdRequests.find(row => row.id === id)
       if (!request || request.status !== 'PENDING') throw new Error('Ajuan RPD sudah berubah. Muat ulang lalu coba lagi.')
       if (!['APPROVED', 'REJECTED'].includes(status)) throw new Error('Keputusan verifikasi tidak valid.')
       const reviewer_note = String(note ?? '').trim()
       if (status === 'REJECTED' && !reviewer_note) throw new Error('Isi catatan jika menolak ajuan.')
-      await requireChanged(client.from('rpd_requests').update({ status, reviewer_note })
+      const changes = { status, reviewer_note }
+      if (marks && Object.keys(marks).length) changes.items = applyRpdItemMarks(request.items, marks)
+      const reviewedItems = changes.items ?? request.items
+      if (status === 'APPROVED' && Array.isArray(reviewedItems) && !reviewedItems.some(isRpdItemPurchasable)) {
+        throw new Error('Tandai minimal satu barang dapat dibeli sebelum menyetujui ajuan RPD.')
+      }
+      await requireChanged(client.from('rpd_requests').update(changes)
+        .eq('id', id).eq('status', 'PENDING').eq('version', request.version))
+    },
+    // Simpan tanda barang (dapat dibeli, modal/bahan) tanpa memutuskan verifikasi.
+    async saveRpdItemMarks(state, id, marks) {
+      if (!canManageRpd(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat menandai barang RPD.')
+      const request = state.rpdRequests.find(row => row.id === id)
+      if (!request || request.status !== 'PENDING') throw new Error('Ajuan RPD sudah berubah. Muat ulang lalu coba lagi.')
+      await requireChanged(client.from('rpd_requests').update({ items: applyRpdItemMarks(request.items, marks) })
         .eq('id', id).eq('status', 'PENDING').eq('version', request.version))
     },
     async saveSppdRequest(state, input, id) {
