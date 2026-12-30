@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  PURCHASE_TABS, cancellationsByItem, cleanCancellationNote, purchaseCancellationRows, purchaseTabCounts,
   missingApprovedPurchaseCount, purchaseItemsForRequest, purchaseReferenceUrl, purchaseRows, rpdPurchaseGroups,
   purchaseSummary, validatePurchaseDocument,
 } from './purchase-rekap.mjs'
@@ -40,6 +41,28 @@ test('detects missing approved RPD items and changed request snapshots', () => {
   assert.equal(row.requestChanged, false)
   const changed = purchaseRows([purchase], [{ ...request, items: [{ ...item, quantity: 3 }] }], [], [])[0]
   assert.equal(changed.requestChanged, true)
+})
+
+test('groups items into the four purchase tabs with seller cancellations as history', () => {
+  assert.deepEqual(PURCHASE_TABS.map(tab => tab.label), ['Akan Dibeli', 'Sudah Dibeli', 'Dibatalkan Penjual', 'Tidak Jadi Dibeli'])
+  const rows = [
+    { id: 1, status: 'BELUM_DIBELI' }, { id: 2, status: 'SUDAH_DIBELI' }, { id: 3, status: 'BELUM_DIBELI' }, { id: 4, status: 'DIBATALKAN' },
+  ]
+  const cancellations = [
+    { id: 10, purchase_item_id: 1, cancelled_at: '2026-12-20T01:00:00Z' },
+    { id: 11, purchase_item_id: 1, cancelled_at: '2026-12-28T01:00:00Z' },
+    { id: 12, purchase_item_id: 2, cancelled_at: '2026-12-25T01:00:00Z' },
+    { id: 13, purchase_item_id: 99, cancelled_at: '2026-12-29T01:00:00Z' },
+  ]
+  const history = purchaseCancellationRows(cancellations, rows)
+  assert.deepEqual(history.map(row => row.id), [11, 12, 10])
+  assert.equal(history[0].row, rows[0])
+  assert.deepEqual(cancellationsByItem(history).get(1).map(row => row.id), [11, 10])
+  assert.deepEqual(purchaseTabCounts(rows, history), { BELUM_DIBELI: 2, SUDAH_DIBELI: 1, DIBATALKAN_PENJUAL: 3, DIBATALKAN: 1 })
+  assert.equal(cleanCancellationNote('  Stok habis  '), 'Stok habis')
+  assert.equal(cleanCancellationNote('   '), null)
+  assert.equal(cleanCancellationNote(undefined), null)
+  assert.throws(() => cleanCancellationNote('x'.repeat(501)), /500 karakter/)
 })
 
 test('summarizes pending and purchased totals', () => {

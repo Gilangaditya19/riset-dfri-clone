@@ -366,6 +366,14 @@ td.empty{text-align:center;color:var(--muted);padding:26px}
 .purchase-status.sudah_dibeli{background:#dcfce7;color:#166534}
 .purchase-status.dibatalkan{background:#fee2e2;color:#991b1b}
 .purchase-status.dibatalkan_penjual{background:#ffedd5;color:#9a3412}
+.purchase-badges{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.purchase-cancel-note{margin:0;padding:8px 10px;border:1px solid #fed7aa;border-radius:8px;background:#fff7ed;color:#9a3412}
+.purchase-cancel-form{display:grid;gap:10px;padding:12px;border:1px solid #fed7aa;border-radius:12px;background:var(--panel)}
+.purchase-cancel-form p{margin:0;color:var(--muted)}
+.purchase-cancel-form textarea{min-height:70px;resize:vertical;font:inherit}
+.purchase-tabs-bar{grid-template-columns:minmax(0,1fr) minmax(220px,.6fr)}
+.purchase-tabs{align-self:end}
+.purchase-tab-count{display:inline-block;min-width:20px;margin-left:4px;padding:0 6px;border-radius:999px;background:var(--panel);font-size:12px;text-align:center}
 .rpd-sign-filters{display:grid;grid-template-columns:minmax(0,1.4fr);grid-auto-flow:column;grid-auto-columns:minmax(140px,.6fr);gap:14px;align-items:end}
 .rpd-sign-page .purchase-stats{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
 .rpd-sign-table{min-width:1180px}

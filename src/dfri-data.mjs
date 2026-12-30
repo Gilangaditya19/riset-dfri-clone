@@ -1,7 +1,7 @@
 import { approvedTotal, canManageAccounts, canManagePurchases, canManageResearchData, canManageResearchers, canManageRpd, canManageRpdSignatures, canReviewRpd, canReviewSppd, canUploadRpdSignedDocuments, canVerifyTransaction, canViewRpdSignatures, reviewsResearcher, managesResearcher, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, isPic, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
 import { isDebit } from './transaction-ledger.mjs'
 import { applyRpdItemMarks, createRpdId, isRpdItemPurchasable, normalizeNip, normalizeRpdItems } from './rpd.mjs'
-import { validatePurchaseDocument } from './purchase-rekap.mjs'
+import { cleanCancellationNote, validatePurchaseDocument } from './purchase-rekap.mjs'
 import { normalizeSppdInput } from './sppd.mjs'
 import { SPPD_DOCUMENT_TYPES, normalizeRealizationInput } from './sppd-rekap.mjs'
 import { researcherDeleteBlockers, researcherDeleteMessage } from './researcher-delete.mjs'
@@ -76,10 +76,20 @@ async function loadPurchases(client) {
     const [items, documents] = await Promise.all([
       allRows(client, 'purchase_items', false), allRows(client, 'purchase_documents', false),
     ])
-    return { items, documents, available: true }
+    return { items, documents, available: true, ...await loadPurchaseCancellations(client) }
   } catch (error) {
     if (!['PGRST205', '42P01'].includes(error.code) || !/\b(purchase_items|purchase_documents)\b/i.test(error.message)) throw error
-    return { items: [], documents: [], available: false }
+    return { items: [], documents: [], available: false, cancellations: [], cancellationsAvailable: false }
+  }
+}
+
+// Riwayat Dibatalkan Penjual (migrasi 202612300006). Tanpa tabel ini Rekap Pembelian tetap berjalan tanpa tab riwayat.
+async function loadPurchaseCancellations(client) {
+  try {
+    return { cancellations: await allRows(client, 'purchase_cancellations', false), cancellationsAvailable: true }
+  } catch (error) {
+    if (!['PGRST205', '42P01'].includes(error.code) || !/\bpurchase_cancellations\b/i.test(error.message)) throw error
+    return { cancellations: [], cancellationsAvailable: false }
   }
 }
 
@@ -276,7 +286,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap, timProgram, fundingTypes] = await Promise.all([
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
         allRows(client, 'researchers', true), allRows(client, 'rpd_requests', false),
-        canViewPurchases(profile.role) ? loadPurchases(client) : { items: [], documents: [], available: false },
+        canViewPurchases(profile.role) ? loadPurchases(client) : { items: [], documents: [], available: false, cancellations: [], cancellationsAvailable: false },
         canViewRpdSignatures(profile.role) ? loadRpdSignatureStatuses(client) : { rows: [], available: false },
         canViewRpdSignatures(profile.role) ? loadRpdSignedDocuments(client) : { rows: [], available: false },
         canViewSppd(profile.role) || canViewSppdRekap(role) ? loadSppdRequests(client) : { rows: [], available: false },
@@ -328,7 +338,11 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         purchaseAvailable: purchases.available,
         purchaseItems: purchases.items.map(row => ({ ...row, id: Number(row.id), rpd_request_id: Number(row.rpd_request_id),
           researcher_id: Number(row.researcher_id), proposal_id: Number(row.proposal_id) })),
-        purchaseDocuments: purchases.documents.map(row => ({ ...row, id: Number(row.id), purchase_item_id: Number(row.purchase_item_id) })),
+        purchaseDocuments: purchases.documents.map(row => ({ ...row, id: Number(row.id), purchase_item_id: Number(row.purchase_item_id),
+          cancellation_id: row.cancellation_id == null ? null : Number(row.cancellation_id) })),
+        purchaseCancellationsAvailable: purchases.cancellationsAvailable,
+        purchaseCancellations: purchases.cancellations.map(row => ({ ...row, id: Number(row.id), purchase_item_id: Number(row.purchase_item_id),
+          cancelled_by_name: row.cancelled_by ? profileName(row.cancelled_by) : null })),
         centers: centers.map(row => ({ ...row, id: Number(row.id), head_profile_id: row.head_profile_id ?? null,
           head_account_name: row.head_profile_id ? profileName(row.head_profile_id) : null })).sort((a, b) => a.name.localeCompare(b.name, 'id')) }
     },
@@ -591,16 +605,32 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
     },
     async updatePurchaseStatus(state, id, status) {
       if (!canManagePurchases(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat mengubah status pembelian.')
-      if (!['BELUM_DIBELI', 'SUDAH_DIBELI', 'DIBATALKAN', 'DIBATALKAN_PENJUAL'].includes(status)) throw new Error('Status pembelian tidak valid.')
+      if (!['BELUM_DIBELI', 'SUDAH_DIBELI', 'DIBATALKAN'].includes(status)) throw new Error('Status pembelian tidak valid.')
       const previous = state.purchaseItems.find(row => row.id === Number(id))
       if (!previous) throw new Error('Barang pembelian tidak ditemukan.')
       await requireChanged(client.from('purchase_items').update({ status })
         .eq('id', previous.id).eq('status', previous.status).eq('version', previous.version))
     },
-    async uploadPurchaseDocument(state, purchaseItemId, documentType, file) {
+    // Barang sudah dibeli ditandai dibatalkan penjual: riwayat dicatat, invoicenya ikut pindah, barang kembali ke Akan Dibeli.
+    async cancelPurchaseBySeller(state, id, note) {
+      if (!canManagePurchases(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat mengubah status pembelian.')
+      const previous = state.purchaseItems.find(row => row.id === Number(id))
+      if (!previous) throw new Error('Barang pembelian tidak ditemukan.')
+      if (previous.status !== 'SUDAH_DIBELI') throw new Error('Hanya barang yang sudah dibeli yang dapat ditandai dibatalkan penjual.')
+      const { data, error } = await client.rpc('cancel_purchase_by_seller', {
+        p_purchase_item_id: previous.id, p_version: previous.version, p_note: cleanCancellationNote(note),
+      })
+      if (error) throw Object.assign(new Error(error.message), { code: error.code })
+      return Number(data)
+    },
+    async uploadPurchaseDocument(state, purchaseItemId, documentType, file, cancellationId = null) {
       if (!canManagePurchases(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat mengunggah dokumen pembelian.')
       if (!['INVOICE', 'TANDA_TERIMA'].includes(documentType)) throw new Error('Pilih jenis dokumen yang valid.')
       if (!state.purchaseItems.some(row => row.id === Number(purchaseItemId))) throw new Error('Barang pembelian tidak ditemukan.')
+      if (cancellationId != null && (documentType !== 'INVOICE' || !(state.purchaseCancellations ?? [])
+        .some(row => row.id === Number(cancellationId) && row.purchase_item_id === Number(purchaseItemId)))) {
+        throw new Error('Pembatalan barang tidak ditemukan.')
+      }
       file = await prepareImage(file)
       const extension = validatePurchaseDocument(file)
       const path = state.auth.user.id + '/' + createRpdId() + '.' + extension
@@ -611,6 +641,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       try {
         await result(client.from('purchase_documents').insert({
           purchase_item_id: Number(purchaseItemId),
+          ...(cancellationId != null ? { cancellation_id: Number(cancellationId) } : {}),
           document_type: documentType,
           storage_path: data.path,
           original_name: file.name,

@@ -3,11 +3,53 @@ import { isRpdItemPurchasable } from './rpd.mjs'
 export const PURCHASE_STATUSES = {
   BELUM_DIBELI: 'Akan Dibeli',
   SUDAH_DIBELI: 'Sudah Dibeli',
-  DIBATALKAN: 'Dihapus / Dibatalkan Operator',
-  DIBATALKAN_PENJUAL: 'Dibatalkan Penjual',
+  DIBATALKAN: 'Tidak Jadi Dibeli',
 }
 
+// Tab Rekap Pembelian. Dibatalkan Penjual berisi riwayat pembatalan, bukan status barang:
+// barangnya sendiri kembali ke Akan Dibeli dengan tanda pernah dibatalkan.
+export const PURCHASE_TABS = [
+  { key: 'BELUM_DIBELI', label: 'Akan Dibeli' },
+  { key: 'SUDAH_DIBELI', label: 'Sudah Dibeli' },
+  { key: 'DIBATALKAN_PENJUAL', label: 'Dibatalkan Penjual' },
+  { key: 'DIBATALKAN', label: 'Tidak Jadi Dibeli' },
+]
+
+// DIBATALKAN_PENJUAL masih dikenali untuk data lama sebelum migrasi 202612300006.
 export const isCancelledPurchase = status => ['DIBATALKAN', 'DIBATALKAN_PENJUAL'].includes(status)
+
+export const maxCancellationNoteLength = 500
+export function cleanCancellationNote(note) {
+  const clean = String(note ?? '').trim()
+  if (clean.length > maxCancellationNoteLength) throw new Error('Catatan pembatalan maksimal ' + maxCancellationNoteLength + ' karakter.')
+  return clean || null
+}
+
+// Riwayat pembatalan penjual untuk barang yang ditampilkan, terbaru lebih dulu.
+export function purchaseCancellationRows(cancellations, rows) {
+  const rowById = new Map(rows.map(row => [row.id, row]))
+  return cancellations
+    .filter(cancellation => rowById.has(cancellation.purchase_item_id))
+    .map(cancellation => ({ ...cancellation, row: rowById.get(cancellation.purchase_item_id) }))
+    .sort((a, b) => String(b.cancelled_at).localeCompare(String(a.cancelled_at)) || b.id - a.id)
+}
+
+export function cancellationsByItem(cancellationRows) {
+  const byItem = new Map()
+  for (const cancellation of cancellationRows) {
+    byItem.set(cancellation.purchase_item_id, [...(byItem.get(cancellation.purchase_item_id) ?? []), cancellation])
+  }
+  return byItem
+}
+
+export function purchaseTabCounts(rows, cancellationRows) {
+  return {
+    BELUM_DIBELI: rows.filter(row => row.status === 'BELUM_DIBELI').length,
+    SUDAH_DIBELI: rows.filter(row => row.status === 'SUDAH_DIBELI').length,
+    DIBATALKAN_PENJUAL: cancellationRows.length,
+    DIBATALKAN: rows.filter(row => isCancelledPurchase(row.status)).length,
+  }
+}
 
 export const PURCHASE_DOCUMENT_TYPES = {
   INVOICE: 'Invoice',
