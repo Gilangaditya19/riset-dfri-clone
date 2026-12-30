@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { AlertTriangle, CheckCircle2, ExternalLink, FileSignature, Printer, Trash2, Upload } from 'lucide-react'
-import { canManageRpdSignatures, hasFullAccess, rupiah } from './demo.mjs'
+import { canManageRpdSignatures, canUploadRpdSignedDocuments, hasFullAccess, rupiah } from './demo.mjs'
 import { rpdSignatures } from './rpd.mjs'
 import { purchaseDocumentAccept } from './purchase-rekap.mjs'
 import { formatTimelineTime } from './request-timeline.mjs'
@@ -30,7 +30,7 @@ function SignatureToggle({ label, signer, signed, signedAt, disabled, onChange }
   </div>
 }
 
-function SignedDocuments({ row, api, available, canManage, busy, currentUserId, isAdmin, onUpload, onRemove }) {
+function SignedDocuments({ row, api, available, canUpload, busy, currentUserId, isAdmin, onUpload, onRemove }) {
   const input = useRef(null)
   async function open(document) {
     const tab = window.open('', '_blank')
@@ -52,10 +52,10 @@ function SignedDocuments({ row, api, available, canManage, busy, currentUserId, 
       </button>
       <small className="rpd-sign-meta">Diunggah {dateTime(document.created_at)}</small>
       {document.outdated && <small className="rpd-sign-outdated"><AlertTriangle size={12} aria-hidden="true" /> Sebelum persetujuan terakhir</small>}
-      {canManage && (isAdmin || document.created_by === currentUserId) && <button type="button" className="button danger-text rpd-sign-doc-delete" disabled={busy}
+      {canUpload && (isAdmin || document.created_by === currentUserId) && <button type="button" className="button danger-text rpd-sign-doc-delete" disabled={busy}
         onClick={() => onRemove(row, document)} aria-label={'Hapus ' + document.original_name}><Trash2 size={13} aria-hidden="true" /></button>}
     </li>)}</ul> : <small className="rpd-sign-meta">Belum ada dokumen.</small>}
-    {canManage && <>
+    {canUpload && <>
       <input ref={input} type="file" hidden accept={purchaseDocumentAccept} onChange={event => {
         const file = event.target.files?.[0]
         event.target.value = ''
@@ -70,16 +70,23 @@ function SignedDocuments({ row, api, available, canManage, busy, currentUserId, 
 
 export default function RpdSignatureStatus({ state, api, write, saving }) {
   const canManage = canManageRpdSignatures(state.role)
+  const canUpload = canUploadRpdSignedDocuments(state.role)
+  const isResearcher = state.role === 'researcher'
+  const userId = state.auth?.user?.id
   const [query, setQuery] = useState('')
   const [head, setHead] = useState('')
   const [leader, setLeader] = useState('')
   const [documentFilter, setDocumentFilter] = useState('')
   const [centerId, setCenterId] = useState('')
   const [pendingId, setPendingId] = useState(null)
+  // Periset hanya melihat RPD periset yang ditautkan ke akunnya.
+  const rpdRequests = useMemo(() => isResearcher
+    ? state.rpdRequests.filter(request => state.researchers.some(row => row.id === request.researcher_id && row.profile_id === userId))
+    : state.rpdRequests, [isResearcher, state.rpdRequests, state.researchers, userId])
   const rows = useMemo(() => rpdSignatureRows({
-    rpdRequests: state.rpdRequests, signatureStatuses: state.rpdSignatureStatuses ?? [], signedDocuments: state.rpdSignedDocuments ?? [],
+    rpdRequests, signatureStatuses: state.rpdSignatureStatuses ?? [], signedDocuments: state.rpdSignedDocuments ?? [],
     researchers: state.researchers, proposals: state.proposals, centers: state.centers,
-  }), [state.rpdRequests, state.rpdSignatureStatuses, state.rpdSignedDocuments, state.researchers, state.proposals, state.centers])
+  }), [rpdRequests, state.rpdSignatureStatuses, state.rpdSignedDocuments, state.researchers, state.proposals, state.centers])
   const documentsAvailable = Boolean(state.rpdSignedDocumentsAvailable)
   const filtered = filterRpdSignatureRows(rows, { head, leader, document: documentsAvailable ? documentFilter : '', centerId, query })
   const summary = rpdSignatureSummary(rows)
@@ -105,11 +112,11 @@ export default function RpdSignatureStatus({ state, api, write, saving }) {
   }
 
   async function uploadDocument(row, file) {
-    if (pendingId || saving || !canManage) return
+    if (pendingId || saving || !canUpload) return
     setPendingId(row.request.id)
     try {
       await write(client => client.uploadRpdSignedDocument(state, row.request.id, file))
-      toast.success('Dokumen bertanda tangan RPD #' + row.request.id + ' diunggah.' + (row.complete ? '' : ' Centang TTD yang sudah ada pada dokumen tersebut.'))
+      toast.success('Dokumen bertanda tangan RPD #' + row.request.id + ' diunggah.' + (row.complete ? '' : canManage ? ' Centang TTD yang sudah ada pada dokumen tersebut.' : ' Operator akan memeriksa dan mencatat TTD-nya.'))
     } catch (err) {
       toast.error(err.message)
     } finally {
@@ -118,7 +125,7 @@ export default function RpdSignatureStatus({ state, api, write, saving }) {
   }
 
   async function removeDocument(row, document) {
-    if (pendingId || saving || !canManage) return
+    if (pendingId || saving || !canUpload) return
     if (!window.confirm('Hapus dokumen "' + document.original_name + '" dari RPD #' + row.request.id + '?')) return
     setPendingId(row.request.id)
     try {
@@ -138,7 +145,9 @@ export default function RpdSignatureStatus({ state, api, write, saving }) {
 
   return <div className="purchase-page rpd-sign-page">
     <header className="page-heading">
-      <div><h1>Pengajuan RPD</h1><p>RPD yang sudah disetujui beserta status tanda tangan Kepala Pusat Riset (Menyetujui) dan Ketua Tim Periset (Pengusul) pada blok TTD di bawah RPD.</p></div>
+      <div><h1>Pengajuan RPD</h1><p>{isResearcher
+        ? 'RPD Anda yang sudah disetujui. Cetak RPD di Data RPD, mintakan tanda tangan Kepala Pusat Riset, lalu unggah dokumen bertanda tangan dengan Unggah Dokumen TTD. Centang TTD dicatat operator setelah dokumen diperiksa.'
+        : 'RPD yang sudah disetujui beserta status tanda tangan Kepala Pusat Riset (Menyetujui) dan Ketua Tim Periset (Pengusul) pada blok TTD di bawah RPD.'}</p></div>
       <a className="button" href="/rpd" onClick={openRpdPage}><Printer size={16} aria-hidden="true" /> Cetak RPD di Data RPD</a>
     </header>
     <section className="dashboard-stats purchase-stats" aria-label="Ringkasan tanda tangan RPD">
@@ -160,10 +169,10 @@ export default function RpdSignatureStatus({ state, api, write, saving }) {
       {documentsAvailable && <label className="field"><span>Dokumen TTD</span><select value={documentFilter} onChange={event => setDocumentFilter(event.target.value)}>
         {Object.entries(DOCUMENT_FILTERS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>}
-      <label className="field"><span>Pusat riset</span><select value={centerId} onChange={event => setCenterId(event.target.value)}>
+      {!isResearcher && <label className="field"><span>Pusat riset</span><select value={centerId} onChange={event => setCenterId(event.target.value)}>
         <option value="">Semua pusat riset</option>
         {centerOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select></label>
+      </select></label>}
     </section>
     {filtered.length ? <div className="table-scroll"><table className="rpd-sign-table">
       <thead><tr><th>RPD</th><th>Periset &amp; Proposal</th><th>Barang</th><th>Menyetujui — Kepala Pusat Riset</th><th>Pengusul — Ketua Tim Periset</th><th>Dokumen TTD</th><th>Status</th></tr></thead>
@@ -181,8 +190,8 @@ export default function RpdSignatureStatus({ state, api, write, saving }) {
             disabled={!canManage || busy || saving} onChange={value => toggle(row, 'head_signed', value)} /></td>
           <td><SignatureToggle label={'TTD Ketua Tim Periset RPD #' + row.request.id} signer={signatures.proposer} signed={row.leaderSigned} signedAt={row.leaderSignedAt}
             disabled={!canManage || busy || saving} onChange={value => toggle(row, 'leader_signed', value)} /></td>
-          <td><SignedDocuments row={row} api={api} available={documentsAvailable} canManage={canManage} busy={busy || saving}
-            currentUserId={state.auth?.user?.id} isAdmin={hasFullAccess(state.role)} onUpload={uploadDocument} onRemove={removeDocument} /></td>
+          <td><SignedDocuments row={row} api={api} available={documentsAvailable} canUpload={canUpload} busy={busy || saving}
+            currentUserId={userId} isAdmin={hasFullAccess(state.role)} onUpload={uploadDocument} onRemove={removeDocument} /></td>
           <td><span className={'status ' + (row.complete ? 'approved' : 'pending')}>{row.complete ? <CheckCircle2 size={12} aria-hidden="true" /> : <FileSignature size={12} aria-hidden="true" />} {row.progress}</span></td>
         </tr>
       })}</tbody>

@@ -1,4 +1,4 @@
-import { approvedTotal, canManageAccounts, canManagePurchases, canManageResearchData, canManageResearchers, canManageRpd, canManageRpdSignatures, canReviewSppd, canVerifyTransaction, managesResearcher, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, isPic, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
+import { approvedTotal, canManageAccounts, canManagePurchases, canManageResearchData, canManageResearchers, canManageRpd, canManageRpdSignatures, canUploadRpdSignedDocuments, canReviewSppd, canVerifyTransaction, managesResearcher, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, isPic, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
 import { isDebit } from './transaction-ledger.mjs'
 import { createRpdId, normalizeNip, normalizeRpdItems } from './rpd.mjs'
 import { validatePurchaseDocument } from './purchase-rekap.mjs'
@@ -274,8 +274,8 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
         allRows(client, 'researchers', true), allRows(client, 'rpd_requests', false),
         canViewPurchases(profile.role) ? loadPurchases(client) : { items: [], documents: [], available: false },
-        canManageRpdSignatures(profile.role) ? loadRpdSignatureStatuses(client) : { rows: [], available: false },
-        canManageRpdSignatures(profile.role) ? loadRpdSignedDocuments(client) : { rows: [], available: false },
+        canUploadRpdSignedDocuments(profile.role) ? loadRpdSignatureStatuses(client) : { rows: [], available: false },
+        canUploadRpdSignedDocuments(profile.role) ? loadRpdSignedDocuments(client) : { rows: [], available: false },
         canViewSppd(profile.role) || canViewSppdRekap(role) ? loadSppdRequests(client) : { rows: [], available: false },
         canViewSppdRekap(role) ? loadSppdRekap(client) : { realizations: [], documents: [], available: false },
         role !== 'researcher' ? loadTimProgramPeople(client) : { rows: [], available: false },
@@ -461,7 +461,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       if (!row) throw new Error('Status tanda tangan sudah berubah atau Anda tidak memiliki akses. Muat ulang lalu coba lagi.')
     },
     async uploadRpdSignedDocument(state, requestId, file) {
-      if (!canManageRpdSignatures(state.role)) throw new Error('Hanya operator, Tim Keuangan, atau admin yang dapat mengunggah dokumen RPD bertanda tangan.')
+      if (!canUploadRpdSignedDocuments(state.role)) throw new Error('Dokumen RPD bertanda tangan hanya dapat diunggah oleh pengelola atau periset pemilik RPD.')
       const id = Number(requestId)
       if (!Number.isSafeInteger(id) || id <= 0 || !state.rpdRequests.some(row => row.id === id && row.status === 'APPROVED')) {
         throw new Error('Dokumen bertanda tangan hanya dapat diunggah untuk RPD yang sudah disetujui.')
@@ -483,9 +483,10 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       return data.path
     },
     async removeRpdSignedDocument(state, documentId) {
-      if (!canManageRpdSignatures(state.role)) throw new Error('Hanya operator, Tim Keuangan, atau admin yang dapat menghapus dokumen RPD bertanda tangan.')
+      if (!canUploadRpdSignedDocuments(state.role)) throw new Error('Dokumen RPD bertanda tangan hanya dapat dihapus oleh pengelola atau periset pengunggahnya.')
       const document = (state.rpdSignedDocuments ?? []).find(row => row.id === Number(documentId))
       if (!document) throw new Error('Dokumen RPD bertanda tangan tidak ditemukan.')
+      if (!canManageRpdSignatures(state.role) && document.created_by !== state.auth.user.id) throw new Error('Periset hanya dapat menghapus dokumen yang diunggahnya sendiri.')
       await requireChanged(client.from('rpd_signed_documents').delete().eq('id', document.id),
         'Dokumen tidak dapat dihapus. Hanya pengunggah atau admin yang dapat menghapusnya.')
       const { error } = await client.storage.from('rpd-signed-documents').remove([document.storage_path])

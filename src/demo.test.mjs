@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { available, budgetItems, canAccessRoute, canManageAccounts, canManagePurchases, canManageResearchData, canManageResearchers, canManageRpd, canReviewSppd, canVerifyTransaction, managesResearcher, picManagesResearcher, canManageSppdRekap, canManageTransactions, canReviewTransactions, canViewPurchases, canViewSppd, canViewSppdRekap, hasFullAccess, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
+import { available, budgetItems, canAccessRoute, canManageAccounts, canManagePurchases, canManageResearchData, canManageResearchers, canManageRpd, canManageRpdSignatures, canUploadRpdSignedDocuments, canReviewSppd, canVerifyTransaction, managesResearcher, picManagesResearcher, canManageSppdRekap, canManageTransactions, canReviewTransactions, canViewPurchases, canViewSppd, canViewSppdRekap, hasFullAccess, proposals, reviewTransaction, saveTransaction, seed } from './demo.mjs'
 import { budgetSummary, deleteProposal as deleteResearcher, migrateState, proposalBudgetItems, saveProposal as saveResearcher } from './demo.mjs'
 import { cashBalance } from './transaction-ledger.mjs'
 
@@ -62,8 +62,8 @@ test('Tim Program and Periset keep their limited access', () => {
   assert.equal(canAccessRoute('program', '/proposals/1'), true)
   assert.equal(canAccessRoute('program', '/reports/charts'), true)
   for (const path of ['/dashboard', '/sppd', '/transactions/sppd', '/reports/realization', '/accounts', '/periset']) assert.equal(canAccessRoute('program', path), false, path)
-  for (const path of ['/dashboard', '/proposals', '/proposals/2', '/rpd', '/sppd', '/settings/profile', '/settings/password', '/settings/appearance', '/user-guide']) assert.equal(canAccessRoute('researcher', path), true, path)
-  for (const path of ['/proposals/2/transactions', '/transactions/rpd', '/transactions/sppd', '/reports/realization', '/accounts']) assert.equal(canAccessRoute('researcher', path), false, path)
+  for (const path of ['/dashboard', '/proposals', '/proposals/2', '/rpd', '/sppd', '/settings/profile', '/settings/password', '/settings/appearance', '/user-guide', '/transactions/rpd']) assert.equal(canAccessRoute('researcher', path), true, path)
+  for (const path of ['/proposals/2/transactions', '/transactions/approvals', '/purchases', '/transactions/sppd', '/reports/realization', '/accounts']) assert.equal(canAccessRoute('researcher', path), false, path)
   for (const role of ['program', 'researcher', null, undefined]) {
     assert.equal(hasFullAccess(role), false)
     for (const can of [canManageResearchData, canManageRpd, canManagePurchases, canViewPurchases, canViewSppdRekap, canManageSppdRekap, canManageTransactions, canReviewTransactions, canManageAccounts]) {
@@ -71,6 +71,10 @@ test('Tim Program and Periset keep their limited access', () => {
     }
   }
   assert.equal(canViewSppd('researcher'), true)
+  assert.equal(canUploadRpdSignedDocuments('researcher'), true)
+  assert.equal(canManageRpdSignatures('researcher'), false)
+  for (const role of ['program', 'pic', null]) assert.equal(canUploadRpdSignedDocuments(role), false, role)
+  for (const role of ['admin', 'operator', 'ketua', 'finance']) assert.equal(canUploadRpdSignedDocuments(role), true, role)
   assert.equal(canViewSppd('program'), false)
   assert.equal(canManageRpd('operator'), true)
   assert.equal(canAccessRoute(null, '/reports/charts'), false)

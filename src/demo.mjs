@@ -32,7 +32,7 @@ export function canAccessRoute(role, path) {
   if (role === 'pic') return ['/dashboard', '/proposals', '/periset', '/rpd', '/sppd', '/purchases', '/transactions/approvals', '/user-guide', ...settingsPaths].includes(path)
     || proposalDetails || /^\/verifikasi\/[1-9]\d*$/.test(path)
   if (role === 'program') return ['/proposals', '/user-guide', chartsReportPath].includes(path) || proposalDetails
-  if (role === 'researcher') return ['/dashboard', '/proposals', '/user-guide', '/rpd', '/sppd', ...settingsPaths].includes(path) || proposalDetails
+  if (role === 'researcher') return ['/dashboard', '/proposals', '/user-guide', '/rpd', '/sppd', '/transactions/rpd', ...settingsPaths].includes(path) || proposalDetails
   return false
 }
 export const canManageResearchData = hasFullAccess
@@ -42,6 +42,8 @@ export const canReviewSppd = canManageRpd
 export const canManagePurchases = canManageRpd
 export const canViewPurchases = canManageRpd
 export const canManageRpdSignatures = hasFullAccess
+// Periset mengunggah dokumen RPD bertanda tangan untuk RPD miliknya; centang TTD tetap oleh pengelola.
+export const canUploadRpdSignedDocuments = role => hasFullAccess(role) || role === 'researcher'
 export const canViewSppd = role => role === 'researcher' || isPic(role) || hasFullAccess(role)
 export const canViewSppdRekap = hasFullAccess
 export const canManageSppdRekap = hasFullAccess
