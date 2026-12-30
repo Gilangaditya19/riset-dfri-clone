@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import toast from 'react-hot-toast'
+import KapusProfile from './KapusProfile.jsx'
 import { ArrowLeft, Bell, BookOpen, Building2, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, RefreshCcw, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
 import { approvedTotal, available, budgetSummary, canAccessRoute, canManageResearchData, canManageResearchers, canManageTransactions, canReviewTransaction, canVerifyTransaction, dateLabel, hasFullAccess, isPic, managesResearcher, picManagesResearcher, proposalBudgetItems, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
@@ -1075,7 +1076,7 @@ function ProposalList({ state, write, saving, role }) {
     <div className="pagination"><button className="button" disabled aria-label="Halaman sebelumnya"><ChevronLeft size={15} /></button><span className="button primary" aria-current="page">1</span><button className="button" disabled aria-label="Halaman berikutnya"><ChevronRight size={15} /></button></div></section>
     {operator && <section className="card proposal-management"><h2>Kelola Pusat Riset</h2>
       <button className="button" type="button" onClick={() => setCenterEditor('new')}><Plus size={16} /> Tambah Pusat Riset</button>
-      <Table headers={['Kode', 'Pusat Riset', 'Kepala Pusat Riset (TTD RPD)', 'Aksi']}>{state.centers.map(c => <tr key={c.id}><td>{c.kode ? <code>{c.kode}</code> : '—'}</td><td>{c.name}</td><td>{c.head_name || '—'}<small>{c.head_nip ? 'NIP. ' + c.head_nip : 'NIP belum diisi'}{c.signature_city && ' · ' + c.signature_city}</small></td><td><div className="actions"><button className="button" onClick={() => setCenterEditor(c.id)}>Edit Pusat Riset</button><button className="button danger-text" disabled={saving} onClick={async () => {
+      <Table headers={['Kode', 'Pusat Riset', 'Kepala Pusat Riset (TTD RPD)', 'Aksi']}>{state.centers.map(c => <tr key={c.id}><td>{c.kode ? <code>{c.kode}</code> : '—'}</td><td>{c.name}</td><td>{c.head_name || '—'}<small>{c.head_nip ? 'NIP. ' + c.head_nip : 'NIP belum diisi'}{c.signature_city && ' · ' + c.signature_city}</small><small>{c.head_profile_id ? 'Akun: ' + (c.head_account_name || 'Ketua Divisi') : 'Belum ditautkan ke akun Ketua Divisi'}</small></td><td><div className="actions"><button className="button" onClick={() => setCenterEditor(c.id)}>Edit Pusat Riset</button><button className="button danger-text" disabled={saving} onClick={async () => {
         if (await confirmAction({ title: 'Hapus pusat riset ini?', detail: c.name, label: 'Hapus', destructive: true }) && await change(api => api.deleteCenter(state, c.id), 'Pusat riset dihapus.')) {
           if (centerFilter === String(c.id)) setCenterFilter('')
           if (centerEditor === c.id) setCenterEditor(null)
@@ -1084,7 +1085,8 @@ function ProposalList({ state, write, saving, role }) {
       {centerEditor !== null && <form key={centerEditor} onSubmit={async e => {
         e.preventDefault()
         const data = new FormData(e.currentTarget)
-        const input = { name: data.get('center_name'), kode: data.get('center_kode'), head_name: data.get('head_name'), head_nip: data.get('head_nip'), signature_city: data.get('signature_city') }
+        const input = { name: data.get('center_name'), kode: data.get('center_kode'), head_name: data.get('head_name'), head_nip: data.get('head_nip'), signature_city: data.get('signature_city'),
+          ...(data.has('head_profile_id') && { head_profile_id: data.get('head_profile_id'), head_title: data.get('head_title'), head_rank: data.get('head_rank') }) }
         if (await change(api => api.saveCenter(state, input, centerEditor === 'new' ? null : centerEditor), 'Pusat riset disimpan.', true)) setCenterEditor(null)
       }}><Field label="Nama Pusat Riset"><input name="center_name" required maxLength={120} defaultValue={centers.get(centerEditor)} /></Field>
         <Field label="Kode Pusat Riset" help="Dari tim keuangan, misalnya CFC.1 sampai CFC.4, atau ORPA untuk pegawai di luar periset yang juga berbelanja atau melakukan perjalanan dinas. Periset di pusat ini otomatis diberi kode ini + nomor urut (CFC.2.1, CFC.2.2, ...). Mengganti kode menomori ulang kode otomatis periset di pusat ini."><input name="center_kode" maxLength={30} defaultValue={editedCenter?.kode ?? ''} placeholder="CFC.1" style={{ textTransform: 'uppercase' }} /></Field>
@@ -1092,6 +1094,19 @@ function ProposalList({ state, write, saving, role }) {
           <Field label="Nama Kepala Pusat Riset" help="Beserta gelar, untuk blok 'Menyetujui' di dokumen RPD."><input name="head_name" maxLength={150} defaultValue={editedCenter?.head_name ?? ''} placeholder="Dr. Nama Kepala, M.Sc" /></Field>
           <Field label="NIP Kepala Pusat Riset"><input name="head_nip" inputMode="numeric" pattern="[0-9 ]{8,40}" maxLength={40} defaultValue={editedCenter?.head_nip ?? ''} /></Field>
           <Field label="Kota Tanda Tangan" help="Contoh: Rumpin"><input name="signature_city" maxLength={80} defaultValue={editedCenter?.signature_city ?? ''} /></Field>
+          {state.kapusAccounts && <>
+            <Field label="Jabatan lengkap (opsional)" help="Kosongkan untuk memakai &quot;Kepala &lt;nama pusat riset&gt;&quot;."><input name="head_title" maxLength={200} defaultValue={editedCenter?.head_title ?? ''} /></Field>
+            <Field label="Pangkat / golongan (opsional)"><input name="head_rank" maxLength={100} defaultValue={editedCenter?.head_rank ?? ''} /></Field>
+            <Field label="Akun Kepala Pusat Riset" help="Akun Ketua Divisi yang dapat memperbarui data ini dari Settings → Profile.">
+              <select name="head_profile_id" defaultValue={editedCenter?.head_profile_id ?? ''}>
+                <option value="">Belum ditautkan</option>
+                {state.kapusAccounts.map(account => {
+                  const other = state.centers.find(row => row.head_profile_id === account.id && row.id !== editedCenter?.id)
+                  return <option key={account.id} value={account.id} disabled={Boolean(other)}>{account.name || 'Tanpa nama'}{other ? ' — Kepala ' + other.name : ''}</option>
+                })}
+              </select>
+            </Field>
+          </>}
         </div>
         <div className="form-actions"><button type="button" className="button" onClick={() => setCenterEditor(null)}>Batal</button><button className="button primary" disabled={saving}>Simpan Pusat Riset</button></div></form>}
     </section>}
@@ -1282,7 +1297,8 @@ function Guide() {
     </div> },
     { title: 'Jenis Anggaran, Proposal & Pusat Riset', Icon: ClipboardList, content: <div className="card"><ol>
       <li>Di <strong>Manajemen Riset → Jenis Anggaran</strong>, pastikan jenis anggaran Tahun Anggaran itu sudah ada. Setiap tahun punya daftarnya sendiri: tambahkan kode (misalnya BKU, RIIM), ubah nama, hapus yang belum dipakai proposal, atau pilih <strong>Salin dari TA sebelumnya</strong>.</li>
-      <li>Di <strong>Manajemen Riset → Daftar Proposal → Kelola Pusat Riset</strong>, tambah atau edit pusat riset. Isi nama, <strong>Kode Pusat Riset</strong> dari tim keuangan (misalnya CFC.1 sampai CFC.4, atau ORPA untuk pegawai di luar periset), serta nama, NIP, dan kota tanda tangan Kepala Pusat Riset untuk blok "Menyetujui" pada dokumen RPD.</li>
+      <li>Di <strong>Manajemen Riset → Daftar Proposal → Kelola Pusat Riset</strong>, tambah atau edit pusat riset. Isi nama, <strong>Kode Pusat Riset</strong> dari tim keuangan (misalnya CFC.1 sampai CFC.4, atau ORPA untuk pegawai di luar periset), serta nama, NIP, dan kota tanda tangan Kepala Pusat Riset untuk blok "Menyetujui" pada dokumen RPD. Jabatan lengkap (misalnya Plt.) dan pangkat/golongan bersifat opsional; pilih juga <strong>Akun Kepala Pusat Riset</strong> bila Kapus punya akun Ketua Divisi.</li>
+      <li>Kepala Pusat Riset yang memakai akun <strong>Ketua Divisi</strong> dapat mengisi datanya sendiri di <strong>Settings → Profile → Profil Kepala Pusat Riset</strong>: pilih pusat riset yang dipimpin, lalu isi nama beserta gelar, NIP, jabatan, pangkat/golongan, kota tanda tangan, serta No. HP dan surel. Satu akun memimpin satu pusat riset. No. HP dan surel tidak tercetak dan tidak terlihat oleh periset.</li>
       <li>Pilih <strong>Tambah Proposal</strong>. Isi <strong>Judul Proposal</strong>, <strong>Pelaksana</strong>, tahun anggaran, <strong>Jenis Anggaran</strong> tahun itu, <strong>ID Proyek Tim Program</strong> bila ada, jenis, status, dan periode. Centang minimal satu <strong>Pusat Riset yang Didanai</strong>.</li>
       <li>Di <strong>Rincian Pos RAB</strong>, pilih jenis belanja setiap pos dan isi pagunya; pilih <strong>Tambah Pos</strong> untuk menambah baris. Pilih <strong>Semua Jenis Belanja</strong> bila pagu tidak dirinci per jenis: transaksi dengan jenis belanja yang tidak punya pos sendiri dicatat di pos itu. <strong>Total Pagu RAB</strong> dihitung otomatis. Pos yang sudah dipakai transaksi tidak dapat dihapus atau diturunkan di bawah realisasi dan pengajuan yang menunggu.</li>
       <li>Pilih <strong>Simpan Proposal</strong>. Proposal yang masih punya periset atau transaksi tidak dapat dihapus.</li>
@@ -1361,13 +1377,14 @@ function Guide() {
     </div></div>
 }
 const settingsNav = [['profile', 'Profile'], ['password', 'Password'], ['appearance', 'Appearance']]
-function Settings({ path, state, theme, setTheme, changePassword }) {
+function Settings({ path, state, theme, setTheme, changePassword, write, saving }) {
   const user = state.auth.user
   return <><PageHeading title="Settings" subtitle="Manage your profile and account settings" />
     <div className="settings"><nav>{settingsNav.map(([slug, label]) => <Link key={slug} to={'/settings/' + slug} className={path.endsWith('/' + slug) ? 'selected' : ''}>{label}</Link>)}</nav>
       <section>
         {path.endsWith('/profile') && <><h2>Profile information</h2><p>Hubungi administrator untuk mengubah profil.</p>
-          <dl className="proposal-summary"><div><dt>Nama</dt><dd>{user.name}</dd></div><div><dt>Alamat email</dt><dd>{user.email}</dd></div></dl></>}
+          <dl className="proposal-summary"><div><dt>Nama</dt><dd>{user.name}</dd></div><div><dt>Alamat email</dt><dd>{user.email}</dd></div></dl>
+          {state.role === 'ketua' && <KapusProfile state={state} write={write} saving={saving} />}</>}
         {path.endsWith('/password') && <PasswordSettings changePassword={changePassword} />}
         {path.endsWith('/appearance') && <><h2>Appearance settings</h2><p>Update your account's appearance settings</p>
           <div className="theme segmented">{[['light',Sun],['dark',Moon],['system',Monitor]].map(([option,Icon]) => <button key={option} className="button" aria-pressed={theme === option} onClick={() => setTheme(option)}><Icon size={16} /> {option}</button>)}</div></>}

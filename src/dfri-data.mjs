@@ -9,6 +9,7 @@ import { compressImage } from './image-compress.mjs'
 import { mapAccount, normalizeAccountInput, normalizeNewAccountInput } from './accounts.mjs'
 import { fundingTypeUsage, missingFundingTypes, normalizeFundingTypeInput } from './funding-types.mjs'
 import { normalizeKode, researcherWithKode } from './researcher-filter.mjs'
+import { normalizeContact, normalizeKapusFields } from './kapus.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
 export const minPasswordLength = 6
@@ -290,9 +291,20 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         if (row.pusat_riset_id !== null) proposalCenters.get(row.proposal_id).add(row.pusat_riset_id)
       }
       const ownResearcher = researchers.find(row => row.profile_id === user.id)
+      // Kontak akun sendiri; kolomnya baru ada setelah migrasi 202612300004, jadi kegagalan diabaikan.
+      let contact = {}
+      try {
+        contact = (await result(client.from('profiles').select('phone,contact_email').eq('id', user.id)))?.[0] ?? {}
+      } catch {
+        contact = {}
+      }
+      const profileName = id => profiles.find(row => row.id === id)?.display_name ?? null
       return { role,
         picCenterId: role === 'pic' && profile.pic_pusat_riset_id != null ? Number(profile.pic_pusat_riset_id) : null,
-        auth: { user: { id: user.id, email: user.email, name: profile.display_name, phone: ownResearcher?.phone ?? '', organization: organizations[0] } },
+        auth: { user: { id: user.id, email: user.email, name: profile.display_name, phone: ownResearcher?.phone ?? '', organization: organizations[0],
+          contactPhone: contact.phone ?? '', contactEmail: contact.contact_email ?? '' } },
+        kapusAccounts: profiles.filter(row => row.role === 'ketua_divisi').map(row => ({ id: row.id, name: row.display_name }))
+          .sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? ''), 'id')),
         researchers, proposals: proposals.map(row => mapProposal(row, proposalCenters.get(Number(row.id)))), fundingTypes,
         transactions: transactions.map(row => ({ ...mapTransaction(row, profiles), researcherName: researcherNames.get(Number(row.researcher_id)) })),
         rpdRequests: rpdRequests.map(row => ({ ...row, id: Number(row.id), researcher_id: Number(row.researcher_id),
@@ -312,7 +324,8 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         purchaseItems: purchases.items.map(row => ({ ...row, id: Number(row.id), rpd_request_id: Number(row.rpd_request_id),
           researcher_id: Number(row.researcher_id), proposal_id: Number(row.proposal_id) })),
         purchaseDocuments: purchases.documents.map(row => ({ ...row, id: Number(row.id), purchase_item_id: Number(row.purchase_item_id) })),
-        centers: centers.map(row => ({ ...row, id: Number(row.id) })).sort((a, b) => a.name.localeCompare(b.name, 'id')) }
+        centers: centers.map(row => ({ ...row, id: Number(row.id), head_profile_id: row.head_profile_id ?? null,
+          head_account_name: row.head_profile_id ? profileName(row.head_profile_id) : null })).sort((a, b) => a.name.localeCompare(b.name, 'id')) }
     },
     async updateRpdContact(state, input) {
       if (state.role !== 'researcher') throw new Error('Hanya periset yang dapat mengubah kontaknya.')
@@ -837,11 +850,17 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       if (typeof input !== 'string' && fields.kode !== undefined) row.kode = normalizeKode(fields.kode, 'Kode pusat riset', 30)
       // Signature details are optional; a plain name keeps the existing columns untouched.
       if (typeof input !== 'string') {
-        const head_name = String(fields.head_name ?? '').trim() || null
-        const signature_city = String(fields.signature_city ?? '').trim() || null
-        if (head_name?.length > 150) throw new Error('Nama Kepala Pusat Riset maksimal 150 karakter.')
-        if (signature_city?.length > 80) throw new Error('Kota tanda tangan maksimal 80 karakter.')
-        Object.assign(row, { head_name, head_nip: normalizeNip(fields.head_nip), signature_city })
+        const { head_name, head_nip, head_title, head_rank, signature_city } = normalizeKapusFields(fields)
+        Object.assign(row, { head_name, head_nip, signature_city })
+        // Jabatan, pangkat, dan akun kepala hanya diubah bila form mengirimnya (kolom dari migrasi 202612300004).
+        if (fields.head_title !== undefined) row.head_title = head_title
+        if (fields.head_rank !== undefined) row.head_rank = head_rank
+        if (fields.head_profile_id !== undefined) {
+          const headId = String(fields.head_profile_id ?? '').trim() || null
+          if (headId && !(state.kapusAccounts ?? []).some(account => account.id === headId)) throw new Error('Pilih akun Ketua Divisi yang valid sebagai Kepala Pusat Riset.')
+          if (headId && state.centers.some(center => center.head_profile_id === headId && center.id !== id)) throw new Error('Akun itu sudah menjadi Kepala Pusat Riset lain. Lepaskan dulu dari pusat riset tersebut.')
+          row.head_profile_id = headId
+        }
       }
       try {
         if (id) {
@@ -854,6 +873,24 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         if (error.code === '23505') throw new Error(/pusat_riset_kode_unique/.test(error.message) ? 'Kode pusat riset ' + row.kode + ' sudah dipakai pusat riset lain.' : 'Nama pusat riset sudah digunakan.')
         throw error
       }
+    },
+    // Ketua Divisi mengisi profilnya sebagai Kepala Pusat Riset: pusat riset yang dipimpin, data TTD RPD, dan kontak.
+    async saveKapusProfile(state, input) {
+      if (state.role !== 'ketua') throw new Error('Hanya akun Ketua Divisi yang dapat mengisi profil Kepala Pusat Riset.')
+      const userId = state.auth.user.id
+      const center = state.centers.find(row => row.id === Number(input.center_id))
+      if (!center) throw new Error('Pilih pusat riset yang Anda pimpin.')
+      if (center.head_profile_id && center.head_profile_id !== userId) {
+        throw new Error(center.name + ' sudah memiliki Kepala Pusat Riset (' + (center.head_account_name || 'akun lain') + '). Minta admin melepasnya di Kelola Pusat Riset.')
+      }
+      const fields = normalizeKapusFields(input)
+      if (!fields.head_name || !fields.head_nip) throw new Error('Isi nama lengkap beserta gelar dan NIP untuk tanda tangan RPD.')
+      const contact = normalizeContact(input)
+      for (const previous of state.centers.filter(row => row.head_profile_id === userId && row.id !== center.id)) {
+        await requireChanged(client.from('pusat_riset').update({ head_profile_id: null }).eq('id', previous.id).eq('head_profile_id', userId))
+      }
+      await requireChanged(client.from('pusat_riset').update({ ...fields, head_profile_id: userId }).eq('id', center.id))
+      await requireChanged(client.from('profiles').update(contact).eq('id', userId))
     },
     async deleteCenter(state, id) {
       requireOperator(state)

@@ -384,7 +384,7 @@ test('loads Supabase rows and derives the UI role from the authenticated profile
   assert.equal(state.proposals[0].program_project_id, 'PROGRAM-03')
   assert.equal(state.proposals[0].pusat_riset_id, 5)
   assert.equal(state.proposals[0].researcher_name, 'Periset Fiktif')
-  assert.deepEqual(state.centers, [{ id: 5, name: 'Pusat Demo' }])
+  assert.deepEqual(state.centers, [{ id: 5, name: 'Pusat Demo', head_profile_id: null, head_account_name: null }])
   assert.deepEqual(state.proposals[0].budget_items[0], { id: 1, proposal_id: 3, name: 'Anggaran Proposal', amount: '500000' })
   assert.equal(state.transactions[0].proposal_id, 3)
   assert.equal(state.transactions[0].amount, '300000')
