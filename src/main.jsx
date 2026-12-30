@@ -511,7 +511,7 @@ function DashboardIntro({ eyebrow, title, description, children }) {
         </Suspense>
       </BackgroundBoundary>
     </div>}
-    <div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p>{description}</p></div>
+    <div className="dashboard-intro-text"><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p>{description}</p></div>
     {children}
   </section>
 }
