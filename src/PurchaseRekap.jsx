@@ -7,6 +7,8 @@ import {
   purchaseCancellationRows, purchaseDocumentAccept, purchaseReferenceUrl, purchaseRows, purchaseSummary, purchaseTabCounts, rpdPurchaseGroups,
 } from './purchase-rekap.mjs'
 import { researcherCenterOptions, researcherOptionLabels, researchersInCenter } from './researcher-filter.mjs'
+import { rpdAdminFeeFor } from './rpd.mjs'
+import RupiahInput from './RupiahInput.jsx'
 
 const dateTime = value => value ? new Date(value).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '—'
 
@@ -231,6 +233,49 @@ function CancellationCard({ cancellation, state, documents, api, write, saving, 
   </section>
 }
 
+// Biaya admin yang dikeluarkan untuk belanja satu ajuan RPD (opsional, satu angka per ajuan).
+// Di-key dengan ajuan dan nilai tersimpan sehingga isian kembali ke nilai terbaru setelah disimpan.
+function AdminFeeCard({ request, state, write, saving, canManage, itemsTotal }) {
+  const fee = rpdAdminFeeFor(state.rpdAdminFees, request.id)
+  const [value, setValue] = useState(fee ? String(fee) : '')
+  const [pending, setPending] = useState(false)
+  const editable = canManage && request.status === 'APPROVED'
+  const changed = value.replace(/^0+/, '') !== (fee ? String(fee) : '')
+  async function save(next) {
+    if (pending || saving) return
+    setPending(true)
+    try {
+      const saved = await write(client => client.setRpdAdminFee(state, request.id, next))
+      toast.success(saved ? 'Biaya admin RPD #' + request.id + ' disimpan.' : 'Biaya admin RPD #' + request.id + ' dikosongkan.')
+    } catch (err) {
+      toast.error(err.message)
+    } finally {
+      setPending(false)
+    }
+  }
+  return <section className="card purchase-admin-fee" aria-labelledby="purchase-admin-fee-heading">
+    <div>
+      <h2 id="purchase-admin-fee-heading">Biaya Admin Pembelian</h2>
+      <p>Biaya admin yang dikeluarkan untuk belanja RPD #{request.id} (mis. biaya layanan atau ongkos transfer). Kosongkan jika tidak ada. Biaya ini ikut tercetak di PDF dan Excel RPD.</p>
+    </div>
+    {!state.rpdAdminFeesAvailable
+      ? <p className="empty">Biaya admin belum tersedia. Administrator perlu menerapkan migrasi supabase/migrations/202612300007_rpd_admin_fees.sql, lalu muat ulang halaman.</p>
+      : <div className="purchase-admin-fee-body">
+        {editable ? <form className="purchase-admin-fee-form" onSubmit={event => { event.preventDefault(); void save(value) }}>
+          <label className="field"><span>Biaya admin (opsional)</span>
+            <RupiahInput value={value} onValueChange={setValue} placeholder="Kosong" disabled={pending || saving} /></label>
+          <button type="submit" className="button primary" disabled={!changed || pending || saving}>Simpan</button>
+          {fee && <button type="button" className="button" disabled={pending || saving} onClick={() => save('')}>Kosongkan</button>}
+        </form> : <p><strong>{fee ? rupiah(fee) : 'Tidak ada biaya admin'}</strong></p>}
+        <dl className="purchase-admin-fee-total">
+          <div><dt>Total estimasi barang</dt><dd>{rupiah(itemsTotal)}</dd></div>
+          <div><dt>Biaya admin</dt><dd>{fee ? rupiah(fee) : '—'}</dd></div>
+          <div><dt>Total + Biaya Admin</dt><dd>{rupiah(itemsTotal + (fee ?? 0))}</dd></div>
+        </dl>
+      </div>}
+  </section>
+}
+
 const matchesQuery = (row, query) => {
   if (!query.trim()) return true
   const searchable = [row.item_snapshot.item_name, row.item_snapshot.brand_type, row.item_snapshot.technical_specification,
@@ -341,6 +386,7 @@ export default function PurchaseRekap({ state, api, write, saving }) {
       <div className="card stat-card"><span>Sudah Dibeli</span><strong>{summary.purchasedCount}</strong><small>{rupiah(summary.purchasedTotal)}</small></div>
       <div className="card stat-card"><span>Total Estimasi</span><strong>{rupiah(summary.total)}</strong></div>
     </section>
+    <AdminFeeCard key={selectedGroup.request.id + ':' + (rpdAdminFeeFor(state.rpdAdminFees, selectedGroup.request.id) ?? '')} request={selectedGroup.request} state={state} write={write} saving={saving} canManage={canManage} itemsTotal={summary.total} />
     <section className="card purchase-filters purchase-tabs-bar">
       <div className="segmented purchase-tabs" role="group" aria-label="Status pembelian">
         {PURCHASE_TABS.map(option => <button key={option.key} type="button" className="button" aria-pressed={tab === option.key} onClick={() => setTab(option.key)}>

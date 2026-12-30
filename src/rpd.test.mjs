@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import ExcelJS from 'exceljs'
-import { applyRpdItemMarks, createRpdId, isRpdItemPurchasable, normalizeRpdItems, rpdExportRows, rpdItemMarks, rpdItemsTotal, rpdHpsItemAmounts, rpdPurchasableTotal } from './rpd.mjs'
+import { applyRpdItemMarks, createRpdId, isRpdItemPurchasable, normalizeRpdItems, parseRpdAdminFee, rpdAdminFeeFor, rpdExportRows, rpdItemMarks, rpdItemsTotal, rpdHpsItemAmounts, rpdPurchasableTotal } from './rpd.mjs'
 import { findRpdImportSheets, parseRpdImportRows, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
 import { excelImageToFile } from './rpd-image.mjs'
 
@@ -497,4 +497,18 @@ test('RPD items keep an optional output description and sketch', () => {
   const [imported] = parseRpdImportRows(['Nama Barang', 'Jumlah', 'Satuan', 'Harga Satuan', 'Peruntukan'],
     [{ rowNumber: 2, values: ['Sensor', 1, 'pcs', 1000, 'Modul telemetri roket'] }], 'Pusat Riset', false)
   assert.equal(imported.output_description, 'Modul telemetri roket')
+})
+
+test('admin fee is optional: blank or zero means no fee', () => {
+  assert.equal(parseRpdAdminFee(''), null)
+  assert.equal(parseRpdAdminFee(undefined), null)
+  assert.equal(parseRpdAdminFee('0'), null)
+  assert.equal(parseRpdAdminFee(' 6500 '), 6500)
+  assert.throws(() => parseRpdAdminFee('6.500'), /angka rupiah bulat/)
+  assert.throws(() => parseRpdAdminFee('-1'), /angka rupiah bulat/)
+  assert.throws(() => parseRpdAdminFee('1000000000001'), /maksimal/)
+  const fees = [{ rpd_request_id: 7, amount: 6500 }]
+  assert.equal(rpdAdminFeeFor(fees, '7'), 6500)
+  assert.equal(rpdAdminFeeFor(fees, 8), null)
+  assert.equal(rpdAdminFeeFor(undefined, 7), null)
 })

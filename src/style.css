@@ -371,6 +371,14 @@ td.empty{text-align:center;color:var(--muted);padding:26px}
 .purchase-cancel-form{display:grid;gap:10px;padding:12px;border:1px solid #fed7aa;border-radius:12px;background:var(--panel)}
 .purchase-cancel-form p{margin:0;color:var(--muted)}
 .purchase-cancel-form textarea{min-height:70px;resize:vertical;font:inherit}
+.purchase-admin-fee{display:grid;gap:12px}
+.purchase-admin-fee p{margin-top:4px;color:var(--muted)}
+.purchase-admin-fee-body{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:14px}
+.purchase-admin-fee-form{display:flex;flex-wrap:wrap;align-items:end;gap:8px}
+.purchase-admin-fee-form .field{min-width:220px}
+.purchase-admin-fee-total{display:flex;flex-wrap:wrap;gap:8px 24px;margin:0}
+.purchase-admin-fee-total dt{font-size:12px;color:var(--muted)}
+.purchase-admin-fee-total dd{margin:2px 0 0;font-weight:600}
 .purchase-tabs-bar{grid-template-columns:minmax(0,1fr) minmax(220px,.6fr)}
 .purchase-tabs{align-self:end}
 .purchase-tab-count{display:inline-block;min-width:20px;margin-left:4px;padding:0 6px;border-radius:999px;background:var(--panel);font-size:12px;text-align:center}

@@ -61,7 +61,7 @@ function fakeClient(rows, failure) {
           if (rows[table]?.error) return resolve(rows[table])
           // Tanpa data uji jenis anggaran, tabelnya dianggap belum dipasang (BKU/RIIM tetap berlaku).
           if (table === 'jenis_anggaran' && !Object.hasOwn(rows, table)) return resolve({ data: null, error: { code: 'PGRST205', message: "Could not find the table 'public.jenis_anggaran' in the schema cache" } })
-          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], purchase_cancellations: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [], sppd_realizations: [], sppd_documents: [], tim_program_people: [] }[table]
+          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], purchase_cancellations: [], rpd_admin_fees: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [], sppd_realizations: [], sppd_documents: [], tim_program_people: [] }[table]
           if (query.single && Array.isArray(data)) {
             const row = data.find(row => query.filters.every(([column, value, operator]) =>
               operator === 'is' ? row[column] === value : value !== null && row[column] === value))
@@ -345,6 +345,36 @@ test('does not hide purchase permission or unrelated schema errors', async () =>
     const { client } = fakeClient({ profiles, periset, transactions: [], purchase_items: { error } })
     await assert.rejects(createDfriData(client).load(operator), { code: error.code })
   }
+})
+
+test('loads RPD admin fees for every role and keeps working without the table', async () => {
+  const { client } = fakeClient({ profiles, periset, transactions: [], rpd_admin_fees: [{ rpd_request_id: '12', amount: '6500', updated_by: 'op' }] })
+  const state = await createDfriData(client).load(researcherUser)
+  assert.equal(state.rpdAdminFeesAvailable, true)
+  assert.deepEqual(state.rpdAdminFees, [{ rpd_request_id: 12, amount: 6500, updated_by: 'op' }])
+  const missing = fakeClient({ profiles, periset, transactions: [], rpd_admin_fees: { error: { code: '42P01', message: 'relation "public.rpd_admin_fees" does not exist' } } })
+  const fallback = await createDfriData(missing.client).load(operator)
+  assert.equal(fallback.rpdAdminFeesAvailable, false)
+  assert.deepEqual(fallback.rpdAdminFees, [])
+})
+
+test('saves or clears the admin fee of an approved RPD through the database function', async () => {
+  const calls = []
+  const api = createDfriData({ rpc(name, params) { calls.push([name, params]); return { data: params.p_amount == null ? null : String(params.p_amount), error: null } } })
+  const state = { role: 'pic', rpdRequests: [{ id: 7, status: 'APPROVED' }, { id: 8, status: 'PENDING' }] }
+  assert.equal(await api.setRpdAdminFee(state, '7', '6500'), 6500)
+  assert.equal(await api.setRpdAdminFee(state, 7, ''), null)
+  assert.equal(await api.setRpdAdminFee(state, 7, '0'), null)
+  assert.deepEqual(calls, [
+    ['set_rpd_admin_fee', { p_request_id: 7, p_amount: 6500 }],
+    ['set_rpd_admin_fee', { p_request_id: 7, p_amount: null }],
+    ['set_rpd_admin_fee', { p_request_id: 7, p_amount: null }],
+  ])
+  await assert.rejects(api.setRpdAdminFee(state, 8, '100'), /disetujui/)
+  await assert.rejects(api.setRpdAdminFee(state, 7, '1000000000001'), /maksimal/)
+  await assert.rejects(api.setRpdAdminFee({ ...state, role: 'kapus' }, 7, '100'), /operator, admin, atau PIC/)
+  await assert.rejects(api.setRpdAdminFee({ ...state, role: 'researcher' }, 7, '100'), /operator, admin, atau PIC/)
+  assert.equal(calls.length, 3)
 })
 
 test('syncs the items of one approved RPD request through the atomic database function', async () => {
