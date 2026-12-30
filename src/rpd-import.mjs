@@ -156,8 +156,8 @@ export function parseRpdImportRows(headers, rows, receivingLocation, strict = is
     if (totalHeaders.has(headerKey(read('item_name'))) ||
       (!text('item_name') && values.some(value => totalHeaders.has(headerKey(value))))) break
     const quantity = numericValue(read('quantity'))
-    // Angka saja di kolom Satuan adalah harga yang salah kolom: dipakai sebagai harga bila harga kosong,
-    // dan Satuan dikosongkan agar diisi (mis. unit/pcs).
+    // Bila kolom harga kosong dan Satuan berisi angka saja, angka itu disalin ke Perkiraan Harga Satuan.
+    // Satuan tetap seperti yang diisi.
     const unitNumber = !strict && /^(Rp\.?\s*)?[\d.,\s]+$/i.test(text('unit')) ? numericValue(read('unit')) : ''
     const unitIsPrice = Number.isFinite(unitNumber) && unitNumber > 0
     const columnPrice = numericValue(read('estimated_unit_price'))
@@ -176,7 +176,7 @@ export function parseRpdImportRows(headers, rows, receivingLocation, strict = is
       brand_type: text('brand_type'),
       justification: text('justification'),
       quantity: strict || (Number.isFinite(quantity) && quantity > 0) ? quantity : '',
-      unit: unitIsPrice ? '' : text('unit'),
+      unit: text('unit'),
       estimated_unit_price: strict || (Number.isFinite(price) && price > 0) ? price : '',
       estimated_total: quantity > 0 && price > 0 ? Math.round(quantity * price) : '',
       origin: strict || Object.hasOwn(RPD_HPS_ORIGINS, origin) ? origin : '',
