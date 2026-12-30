@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import ExcelJS from 'exceljs'
-import { createRpdId, normalizeRpdItems, rpdExportRows, rpdItemsTotal, rpdHpsItemAmounts } from './rpd.mjs'
+import { applyRpdItemMarks, createRpdId, isRpdItemPurchasable, normalizeRpdItems, rpdExportRows, rpdItemMarks, rpdItemsTotal, rpdHpsItemAmounts, rpdPurchasableTotal } from './rpd.mjs'
 import { findRpdImportSheets, parseRpdImportRows, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
 import { excelImageToFile } from './rpd-image.mjs'
 
@@ -447,4 +447,26 @@ test('a number in the Satuan column is copied to the price when the price is emp
   const [kept] = parseRpdImportRows(['Nama Barang', 'Jumlah', 'Satuan', 'Harga Satuan'],
     [{ rowNumber: 2, values: ['Sensor', 1, '2050200', 1800000] }], 'Pusat Riset', false)
   assert.deepEqual([kept.unit, kept.estimated_unit_price, kept.price_from_unit], ['2050200', 1800000, undefined])
+})
+
+test('verification marks: purchasable and modal/bahan per item', () => {
+  const base = { item_id: 'a', item_name: 'A', technical_specification: 's', brand_type: 'b', justification: 'j', quantity: 2, unit: 'pcs', estimated_unit_price: 1000, origin: 'domestic', receiving_location: 'L' }
+  const items = [base, { ...base, item_id: 'b', purchasable: false, category: 'modal' }, { ...base, item_id: 'c', purchasable: 'no', category: 'x' }]
+  assert.deepEqual(items.map(rpdItemMarks), [{}, { purchasable: false, category: 'modal' }, {}])
+  assert.deepEqual(items.map(isRpdItemPurchasable), [true, false, true])
+  assert.equal(rpdPurchasableTotal(items), 4000)
+  const marked = applyRpdItemMarks(items, { a: { purchasable: false, category: 'bahan' }, b: { category: null }, c: { category: 'modal' } })
+  assert.deepEqual(marked.map(item => [item.purchasable, item.category]), [[false, 'bahan'], [false, undefined], [true, 'modal']])
+  assert.equal(marked[0].item_name, 'A')
+  const normalized = normalizeRpdItems(items)
+  assert.deepEqual(normalized.map(item => [item.purchasable, item.category]), [[undefined, undefined], [false, 'modal'], [undefined, undefined]])
+})
+
+test('rejected items are left out of RPD/HPS exports and renumbered', () => {
+  const base = { item_name: 'A', technical_specification: 's', brand_type: 'b', justification: 'j', quantity: 2, unit: 'pcs', estimated_unit_price: 1000, origin: 'domestic', receiving_location: 'L' }
+  const request = { id: 1, researcher_id: 1, proposal_id: 1, status: 'APPROVED', items: [
+    { ...base, item_id: 'a', purchasable: false }, { ...base, item_id: 'b', item_name: 'B' }, { ...base, item_id: 'c', item_name: 'C', purchasable: true }] }
+  const rows = rpdExportRows([request], [], [], [])
+  assert.deepEqual(rows.map(row => [row.item_number, row.item_name]), [[1, 'B'], [2, 'C']])
+  assert.deepEqual(rpdExportRows([{ ...request, items: [request.items[0]] }], [], [], []), [])
 })

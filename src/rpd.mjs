@@ -27,6 +27,33 @@ export const RPD_HPS_ORIGINS = {
   foreign: { label: 'Luar negeri', factor: 1.7 },
 }
 
+// Tanda verifikasi per barang (diisi operator/admin/PIC): dapat dibeli atau tidak, dan jenis modal/bahan.
+export const RPD_ITEM_CATEGORIES = { modal: 'Modal', bahan: 'Bahan' }
+
+export const isRpdItemPurchasable = item => item?.purchasable !== false
+
+export function rpdItemMarks(item) {
+  const marks = {}
+  if (typeof item?.purchasable === 'boolean') marks.purchasable = item.purchasable
+  if (Object.hasOwn(RPD_ITEM_CATEGORIES, item?.category ?? '')) marks.category = item.category
+  return marks
+}
+
+// marks: { [item_id]: { purchasable, category } }. Barang tanpa tanda dianggap dapat dibeli.
+export function applyRpdItemMarks(items, marks = {}) {
+  return items.map(item => {
+    const mark = { ...rpdItemMarks(item), ...marks[item.item_id] }
+    const next = { ...item, purchasable: mark.purchasable !== false }
+    delete next.category
+    if (Object.hasOwn(RPD_ITEM_CATEGORIES, mark.category ?? '')) next.category = mark.category
+    return next
+  })
+}
+
+export function rpdPurchasableTotal(items) {
+  return rpdItemsTotal(items.filter(isRpdItemPurchasable))
+}
+
 export function rpdHpsOrigin(value) {
   return String(value ?? '').trim() || 'domestic'
 }
@@ -36,7 +63,8 @@ export function rpdExportRows(requests, researchers, proposals, centers) {
     const researcher = researchers.find(row => row.id === request.researcher_id)
     const proposal = proposals.find(row => row.id === request.proposal_id)
     const center = centers.find(row => row.id === researcher?.pusat_riset_id)
-    return request.items.map((item, index) => ({
+    // Barang yang ditolak saat verifikasi (tidak dapat dibeli) tidak ikut diekspor; nomor urut dihitung ulang.
+    return request.items.filter(isRpdItemPurchasable).map((item, index) => ({
       request_id: request.id,
       status: request.status,
       updated_at: request.updated_at,
@@ -128,6 +156,7 @@ export function normalizeRpdItems(items, receivingLocation) {
       origin,
       receiving_location: location,
       reference_url: reference || null,
+      ...rpdItemMarks(item),
     }
   })
   if (!Number.isSafeInteger(rpdItemsTotal(normalizedItems))) {

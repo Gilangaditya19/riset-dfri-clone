@@ -242,6 +242,24 @@ test('only operators/admins can review pending RPD and rejection requires a note
   await assert.rejects(api.reviewRpdRequest({ ...state, role: 'program' }, 12, 'APPROVED', ''), /operator, admin, atau PIC/)
 })
 
+test('RPD review saves item marks and needs one purchasable item to approve', async () => {
+  const items = [{ item_id: 'a', item_name: 'A' }, { item_id: 'b', item_name: 'B', category: 'bahan' }]
+  const request = { id: 12, proposal_id: 3, researcher_id: 2, status: 'PENDING', version: 4, items }
+  const { client, calls } = fakeClient({ rpd_requests: [request] })
+  const api = createDfriData(client)
+  const state = { role: 'pic', rpdRequests: [request] }
+  await assert.rejects(api.reviewRpdRequest(state, 12, 'APPROVED', '', { a: { purchasable: false }, b: { purchasable: false } }), /minimal satu barang/)
+  assert.equal(calls.length, 0)
+  await api.reviewRpdRequest(state, 12, 'APPROVED', '', { a: { purchasable: false, category: 'modal' } })
+  assert.deepEqual(calls[0].update, { status: 'APPROVED', reviewer_note: '', items: [
+    { item_id: 'a', item_name: 'A', purchasable: false, category: 'modal' },
+    { item_id: 'b', item_name: 'B', purchasable: true, category: 'bahan' },
+  ] })
+  await api.saveRpdItemMarks(state, 12, { b: { category: 'modal' } })
+  assert.deepEqual(calls[1].update, { items: [{ item_id: 'a', item_name: 'A', purchasable: true }, { item_id: 'b', item_name: 'B', purchasable: true, category: 'modal' }] })
+  await assert.rejects(api.saveRpdItemMarks({ ...state, role: 'researcher' }, 12, {}), /menandai barang/)
+})
+
 test('loads purchase recap rows and documents for finance and admin', async () => {
   const purchase = { id: '20', rpd_request_id: '12', researcher_id: '2', proposal_id: '3', rpd_item_id: 'item-1', item_snapshot: rpdItems[0], status: 'BELUM_DIBELI', version: 1 }
   const document = { id: '30', purchase_item_id: '20', document_type: 'INVOICE', storage_path: 'operator/file.pdf', original_name: 'invoice.pdf', mime_type: 'application/pdf', size_bytes: 1024 }
