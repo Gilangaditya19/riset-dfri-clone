@@ -86,7 +86,10 @@ main{display:grid;align-content:start;gap:20px;padding:clamp(20px,3vw,40px) clam
 .dashboard-intro p,.login-intro p{color:#e2eafc}
 .dashboard-intro .button{color:#192f65;background:white;border-color:white;min-height:44px}
 .dashboard-intro .button:hover{background:#edf2fa;border-color:#edf2fa}
-.dashboard-intro-actions{display:flex;align-items:flex-end;justify-content:flex-end;gap:12px;flex-wrap:wrap;flex:none}
+.dashboard-intro-text{flex:1 1 0;min-width:240px}
+.dashboard-intro-actions{display:flex;align-items:flex-end;justify-content:flex-end;gap:12px;flex-wrap:wrap;flex:0 1 auto;min-width:0}
+/* Di layar sempit tombol dan pilihan pindah ke bawah judul agar tidak terpotong keluar kartu. */
+@media(max-width:960px){.dashboard-intro{flex-direction:column;align-items:stretch}.dashboard-intro-text{flex:none;min-width:0}.dashboard-intro-actions{justify-content:flex-start}}
 .dashboard-intro select{min-width:96px;color:var(--fg);background:var(--bg)}
 .dashboard-intro select option{color:var(--fg);background:var(--bg)}
 .eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:750}
