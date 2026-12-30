@@ -181,6 +181,20 @@ export function normalizeNip(value) {
 
 const signatureDate = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })
 
+// Jangkar ExcelJS (kolom dihitung dari 0, offset dalam EMU) agar gambar selebar imageWidth px berada di tengah
+// rentang count kolom mulai dari first. Lebar kolom Excel w karakter kira-kira w × 7 + 5 px; 1 px = 9525 EMU.
+// Kolom pecahan ExcelJS ({ col }) tidak dipakai karena ExcelJS menghitungnya dari lebar × 10000 EMU.
+export const EMU_PER_PIXEL = 9525
+export function excelCenteredAnchor(columns, first, count, imageWidth) {
+  const widths = columns.slice(first, first + count).map(column => Math.round(Number(column.width ?? 9) * 7 + 5))
+  let offset = Math.max(0, (widths.reduce((sum, width) => sum + width, 0) - imageWidth) / 2)
+  for (const [index, width] of widths.entries()) {
+    if (offset < width) return { nativeCol: first + index, nativeColOff: Math.round(offset * EMU_PER_PIXEL) }
+    offset -= width
+  }
+  return { nativeCol: first, nativeColOff: 0 }
+}
+
 // Signature block of an RPD document: the center head approves, the team leader proposes.
 export function rpdSignatures({ request, researcher, proposal, center }, today = new Date()) {
   const submitted = request?.submitted_at ?? (request?.status && request.status !== 'DRAFT' ? request.updated_at : null)
@@ -194,5 +208,7 @@ export function rpdSignatures({ request, researcher, proposal, center }, today =
     !center?.signature_city && 'kota tanda tangan',
     !proposer.nip && 'NIP Ketua Tim Periset',
   ].filter(Boolean)
-  return { place: center?.signature_city || '', date: signatureDate.format(submitted ? new Date(submitted) : today), approver, proposer, missing }
+  // Tanda "TT ELEKTRONIK" (public/tt-elektronik.png) dipasang di kedua kolom tanda tangan setelah ajuan disetujui.
+  const electronicSignature = request?.status === 'APPROVED'
+  return { place: center?.signature_city || '', date: signatureDate.format(submitted ? new Date(submitted) : today), approver, proposer, missing, electronicSignature }
 }

@@ -431,10 +431,23 @@ test('RPD signature block uses the center head as approver and the team leader a
   assert.equal(draft.date, '23 Desember 2026')
   assert.equal(draft.proposer.name, 'Ketua')
   assert.deepEqual(draft.missing, ['nama Kepala Pusat Riset', 'NIP Kepala Pusat Riset', 'kota tanda tangan', 'NIP Ketua Tim Periset'])
+  // Tanda TT Elektronik hanya untuk ajuan yang sudah disetujui.
+  assert.equal(signatures.electronicSignature, true)
+  assert.deepEqual(['DRAFT', 'PENDING', 'REJECTED'].map(status => rpdSignatures({ request: { status } }).electronicSignature), [false, false, false])
+  assert.equal(acting.electronicSignature, false)
 
   assert.equal(normalizeNip(' 1982 0527 2008 01007 '), '19820527200801007')
   assert.equal(normalizeNip(''), null)
   assert.throws(() => normalizeNip('NIP-123'), /NIP harus/)
+})
+
+test('Excel images are centered over a range of columns', async () => {
+  const { excelCenteredAnchor } = await import('./rpd.mjs')
+  // Kolom 75 px + 75 px (lebar 10): gambar 50 px mulai 50 px dari kiri, di kolom pertama.
+  assert.deepEqual(excelCenteredAnchor([{ width: 10 }, { width: 10 }], 0, 2, 50), { nativeCol: 0, nativeColOff: 50 * 9525 })
+  // Mulai dari kolom ke-2 (indeks 1): offset (40 + 75 - 25) / 2 = 45 px melewati kolom 40 px.
+  assert.deepEqual(excelCenteredAnchor([{ width: 1 }, { width: 5 }, { width: 10 }], 1, 2, 25), { nativeCol: 2, nativeColOff: 5 * 9525 })
+  assert.deepEqual(excelCenteredAnchor([{ width: 1 }], 0, 1, 500), { nativeCol: 0, nativeColOff: 0 })
 })
 
 test('a number in the Satuan column is copied to the price when the price is empty', () => {

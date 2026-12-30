@@ -247,7 +247,8 @@ td.empty{text-align:center;color:var(--muted);padding:26px}
 .rpd-profile>.purchase-warning{flex-basis:100%;margin:0!important}
 .rpd-print-signatures{display:grid;grid-template-columns:1fr 1fr;gap:20mm;margin-top:10mm;font-size:9pt;text-align:center;break-inside:avoid;page-break-inside:avoid}
 .rpd-print-signatures p{margin:0;line-height:1.45}
-.rpd-signature-space{height:20mm}
+.rpd-signature-space{height:20mm;display:flex;align-items:center;justify-content:center}
+.rpd-signature-tte{height:9mm;width:auto}
 .rpd-signature-name{text-decoration:underline}
 .rpd-editor>p{margin-top:5px}
 .rpd-item-editor{display:grid;gap:14px;padding:18px;border:1px solid var(--border);border-radius:14px;background:var(--panel)}

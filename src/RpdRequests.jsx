@@ -4,7 +4,7 @@ import ExcelJS from 'exceljs'
 import { Download, FileSpreadsheet, Plus, Printer, Save, Send, Trash2, Upload } from 'lucide-react'
 import { canManageRpd, canReviewRpd, isKapus, isPic, managesResearcher, rupiah } from './demo.mjs'
 import {
-  createRpdId, isRpdItemPurchasable, normalizeRpdItems, rpdExportRows, rpdItemMarks, rpdItemsTotal, rpdHpsItemAmounts, rpdHpsOrigin,
+  createRpdId, EMU_PER_PIXEL, excelCenteredAnchor, isRpdItemPurchasable, normalizeRpdItems, rpdExportRows, rpdItemMarks, rpdItemsTotal, rpdHpsItemAmounts, rpdHpsOrigin,
   rpdPurchasableTotal, rpdSignatures, RPD_HPS_ORIGINS, RPD_ITEM_CATEGORIES, RPD_RECEIVING_LOCATIONS,
 } from './rpd.mjs'
 import { findRpdImportSheets, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
@@ -138,14 +138,18 @@ function RpdItemTable({ items, api, onMarkChange, disabled }) {
   </table></div></>
 }
 
-// The signature space stays empty: the official e-signature system places the TT Elektronik mark there.
+// Ruang tanda tangan memuat tanda TT Elektronik setelah ajuan disetujui; sebelum itu tetap kosong.
+const TTE_IMAGE = '/tt-elektronik.png'
+function SignatureSpace({ electronic }) {
+  return <div className="rpd-signature-space">{electronic && <img className="rpd-signature-tte" src={TTE_IMAGE} alt="TT Elektronik" />}</div>
+}
 function RpdSignatureBlock({ signatures }) {
-  const { place, date, approver, proposer } = signatures
+  const { place, date, approver, proposer, electronicSignature } = signatures
   return <section className="rpd-print-signatures" aria-label="Tanda tangan">
     <div>
       <p className="rpd-signature-date" aria-hidden="true">&nbsp;</p>
       <p>{approver.role}</p><p>{approver.title}</p>
-      <div className="rpd-signature-space" />
+      <SignatureSpace electronic={electronicSignature} />
       <p className="rpd-signature-name">{approver.name || '(....................................)'}</p>
       {approver.rank && <p>{approver.rank}</p>}
       <p>NIP. {approver.nip || '....................'}</p>
@@ -153,7 +157,7 @@ function RpdSignatureBlock({ signatures }) {
     <div>
       <p className="rpd-signature-date">{place || '..........'}, {date}</p>
       <p>{proposer.role}</p><p aria-hidden="true">&nbsp;</p>
-      <div className="rpd-signature-space" />
+      <SignatureSpace electronic={electronicSignature} />
       <p className="rpd-signature-name">{proposer.name || '(....................................)'}</p>
       {approver.rank && <p aria-hidden="true">&nbsp;</p>}
       <p>NIP. {proposer.nip || '....................'}</p>
@@ -363,6 +367,7 @@ export default function RpdRequests({ state, api, write, saving }) {
       workbook.creator = 'DFRI'
       const logo = await rasterizeImage('/kwitanku/brin_logo_official.svg', 600, 240)
       const logoId = workbook.addImage({ base64: logo.dataUrl, extension: 'png' })
+      let tteId = null
       const border = { style: 'thin', color: { argb: 'FF222222' } }
       const requestsWithRows = requestDetails.filter(({ request }) => rowsByRequest.has(request.id))
       const columns = rpdExportColumns.map((column, index) =>
@@ -528,19 +533,21 @@ export default function RpdRequests({ state, api, write, saving }) {
         worksheet.autoFilter = { from: 'A13', to: RPD_LAST + '13' }
         if (!isHps) {
           // Same layout as the printed RPD: approver on the left (A–E), proposer on the right (the last five columns).
-          const { place, date, approver, proposer } = rpdSignatures({ request, researcher, proposal, center })
+          const { place, date, approver, proposer, electronicSignature } = rpdSignatures({ request, researcher, proposal, center })
           const lines = [
             ['', (place || '..........') + ', ' + date],
             [approver.role, proposer.role],
             [approver.title, ''],
-            ['', ''], ['', ''], ['', ''],
+            ['', '', 'space'], ['', ''], ['', ''],
             [approver.name || '(....................................)', proposer.name || '(....................................)', 'name'],
             ...(approver.rank ? [[approver.rank, '']] : []),
             ['NIP. ' + (approver.nip || '....................'), 'NIP. ' + (proposer.nip || '....................')],
           ]
           worksheet.addRow([])
+          let spaceRow = null
           for (const [left, right, kind] of lines) {
             const row = worksheet.addRow([])
+            if (kind === 'space') spaceRow = row.number
             row.height = left || right ? 16 : 20
             for (const [range, value] of [['A' + row.number + ':E' + row.number, left], [String.fromCharCode(64 + columns.length - 4) + row.number + ':' + RPD_LAST + row.number, right]]) {
               worksheet.mergeCells(range)
@@ -548,6 +555,17 @@ export default function RpdRequests({ state, api, write, saving }) {
               cell.value = value
               cell.font = { name: 'Arial', size: 10, underline: kind === 'name' && Boolean(value) }
               cell.alignment = { horizontal: 'center', vertical: 'middle' }
+            }
+          }
+          if (electronicSignature && spaceRow) {
+            if (tteId === null) {
+              const tte = await rasterizeImage(TTE_IMAGE, 313, 60)
+              tteId = workbook.addImage({ base64: tte.dataUrl, extension: 'png' })
+            }
+            // Tiga baris kosong setinggi 20 pt (80 px); tanda 160 × 31 px di tengah kolom A–E dan lima kolom terakhir.
+            for (const first of [0, columns.length - 5]) {
+              worksheet.addImage(tteId, { tl: { ...excelCenteredAnchor(columns, first, 5, 160),
+                nativeRow: spaceRow - 1, nativeRowOff: Math.round(24 * EMU_PER_PIXEL) }, ext: { width: 160, height: 31 } })
             }
           }
         }
