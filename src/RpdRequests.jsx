@@ -546,7 +546,7 @@ export default function RpdRequests({ state, api, write, saving }) {
   }
 
   async function applyRpdImport(workbook, sheet) {
-    const { items: parsedItems, images, missingFields, fractionalPrices } = readRpdImportSheet(sheet, receivingLocation || undefined)
+    const { items: parsedItems, images, missingFields, fractionalPrices, pricesFromUnit } = readRpdImportSheet(sheet, receivingLocation || undefined)
     const importedFiles = new Map()
     for (const [rowNumber, image] of images) {
       importedFiles.set(rowNumber, await excelImageToFile(workbook, image))
@@ -555,6 +555,7 @@ export default function RpdRequests({ state, api, write, saving }) {
       ({ ...createItem(values), origin: values.origin, file: importedFiles.get(sourceRow) ?? null })))
     toast.success(
       'Sheet "' + sheet.worksheet.name + '": ' + parsedItems.length + ' barang dan ' + images.size + ' gambar berhasil diimpor.' +
+      (pricesFromUnit ? ' ' + pricesFromUnit + ' perkiraan harga satuan diambil dari angka di kolom Satuan.' : '') +
       (missingFields.length ? ' Lengkapi: ' + missingFields.join(', ') + '.' : '') +
       (fractionalPrices ? ' Ubah ' + fractionalPrices + ' harga satuan ke rupiah bulat sebelum menyimpan.' : ''),
     )

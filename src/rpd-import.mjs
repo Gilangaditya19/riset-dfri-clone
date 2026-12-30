@@ -156,7 +156,13 @@ export function parseRpdImportRows(headers, rows, receivingLocation, strict = is
     if (totalHeaders.has(headerKey(read('item_name'))) ||
       (!text('item_name') && values.some(value => totalHeaders.has(headerKey(value))))) break
     const quantity = numericValue(read('quantity'))
-    const price = numericValue(read('estimated_unit_price'))
+    // Angka saja di kolom Satuan adalah harga yang salah kolom: dipakai sebagai harga bila harga kosong,
+    // dan Satuan dikosongkan agar diisi (mis. unit/pcs).
+    const unitNumber = !strict && /^(Rp\.?\s*)?[\d.,\s]+$/i.test(text('unit')) ? numericValue(read('unit')) : ''
+    const unitIsPrice = Number.isFinite(unitNumber) && unitNumber > 0
+    const columnPrice = numericValue(read('estimated_unit_price'))
+    const priceFromUnit = unitIsPrice && !(Number.isFinite(columnPrice) && columnPrice > 0)
+    const price = priceFromUnit ? unitNumber : columnPrice
     const origin = rpdHpsOrigin(originValue(read('origin')))
     const reference = String(referenceValue(read('reference_url'))).trim()
     if (Object.keys(columns).every(field => field === 'image' || field === 'number' || !text(field))) continue
@@ -170,13 +176,14 @@ export function parseRpdImportRows(headers, rows, receivingLocation, strict = is
       brand_type: text('brand_type'),
       justification: text('justification'),
       quantity: strict || (Number.isFinite(quantity) && quantity > 0) ? quantity : '',
-      unit: text('unit'),
+      unit: unitIsPrice ? '' : text('unit'),
       estimated_unit_price: strict || (Number.isFinite(price) && price > 0) ? price : '',
       estimated_total: quantity > 0 && price > 0 ? Math.round(quantity * price) : '',
       origin: strict || Object.hasOwn(RPD_HPS_ORIGINS, origin) ? origin : '',
       receiving_location: receivingLocation || text('receiving_location'),
       reference_url: strict || /^https?:\/\//i.test(reference) ? reference : '',
     }
+    if (priceFromUnit) item.price_from_unit = true
     try {
       parsedRows.push({ source_row: rowNumber, item: strict ? normalizeRpdItems([item], receivingLocation)[0] : item })
     } catch (error) {
@@ -197,6 +204,8 @@ export function readRpdImportSheet({ worksheet, rowNumber, headers, columns }, r
     rows.push({ rowNumber: row.number, values: worksheetValues(row, true) })
   })
   const items = parseRpdImportRows(headers, rows, receivingLocation, false)
+  const pricesFromUnit = items.filter(item => item.price_from_unit).length
+  for (const item of items) delete item.price_from_unit
   const itemRows = new Set(items.map(item => item.source_row))
   const images = new Map()
   if (columns.image !== undefined) {
@@ -219,5 +228,5 @@ export function readRpdImportSheet({ worksheet, rowNumber, headers, columns }, r
     .map(field => fieldHeaders[field][0])
   const fractionalPrices = items.filter(item => item.estimated_unit_price !== '' &&
     !Number.isInteger(item.estimated_unit_price)).length
-  return { items, images, missingFields, fractionalPrices }
+  return { items, images, missingFields, fractionalPrices, pricesFromUnit }
 }
