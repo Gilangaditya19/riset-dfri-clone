@@ -1,6 +1,6 @@
 import { approvedTotal, canManageAccounts, canManagePurchases, canManageResearchData, canManageResearchers, canManageRpd, canManageRpdSignatures, canReviewRpd, canReviewSppd, canUploadRpdSignedDocuments, canVerifyTransaction, canViewRpdSignatures, reviewsResearcher, managesResearcher, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, isPic, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
 import { isDebit } from './transaction-ledger.mjs'
-import { applyRpdItemMarks, createRpdId, isRpdItemPurchasable, normalizeNip, normalizeRpdItems } from './rpd.mjs'
+import { applyRpdItemMarks, createRpdId, isRpdItemPurchasable, normalizeNip, normalizeRpdItems, parseRpdAdminFee } from './rpd.mjs'
 import { cleanCancellationNote, validatePurchaseDocument } from './purchase-rekap.mjs'
 import { normalizeSppdInput } from './sppd.mjs'
 import { SPPD_DOCUMENT_TYPES, normalizeRealizationInput } from './sppd-rekap.mjs'
@@ -90,6 +90,16 @@ async function loadPurchaseCancellations(client) {
   } catch (error) {
     if (!['PGRST205', '42P01'].includes(error.code) || !/\bpurchase_cancellations\b/i.test(error.message)) throw error
     return { cancellations: [], cancellationsAvailable: false }
+  }
+}
+
+// Biaya admin per ajuan RPD (migrasi 202612300007). Tanpa tabel ini RPD dan Rekap Pembelian tetap berjalan.
+async function loadRpdAdminFees(client) {
+  try {
+    return { rows: await allRows(client, 'rpd_admin_fees', true, '*', 'rpd_request_id'), available: true }
+  } catch (error) {
+    if (!['PGRST205', '42P01'].includes(error.code) || !/\brpd_admin_fees\b/i.test(error.message)) throw error
+    return { rows: [], available: false }
   }
 }
 
@@ -283,7 +293,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       const profile = profiles.find(p => p.id === user.id)
       if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin', 'pic', 'kapus'].includes(profile.role)) throw new Error('Akun ini belum diberi role DFRI. Minta Administrator atau Operator mengaturnya di Kelola Akun.')
       const role = profile.role === 'ketua_divisi' ? 'ketua' : profile.role
-      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap, timProgram, fundingTypes] = await Promise.all([
+      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap, timProgram, fundingTypes, adminFees] = await Promise.all([
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
         allRows(client, 'researchers', true), allRows(client, 'rpd_requests', false),
         canViewPurchases(profile.role) ? loadPurchases(client) : { items: [], documents: [], available: false, cancellations: [], cancellationsAvailable: false },
@@ -293,6 +303,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         canViewSppdRekap(role) ? loadSppdRekap(client) : { realizations: [], documents: [], available: false },
         role !== 'researcher' ? loadTimProgramPeople(client) : { rows: [], available: false },
         loadFundingTypes(client),
+        loadRpdAdminFees(client),
       ])
       const researchers = researcherRows.map(row => ({ ...row, id: Number(row.id), proposal_id: Number(row.proposal_id),
         pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) }))
@@ -324,6 +335,8 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         transactions: transactions.map(row => ({ ...mapTransaction(row, profiles), researcherName: researcherNames.get(Number(row.researcher_id)) })),
         rpdRequests: rpdRequests.map(row => ({ ...row, id: Number(row.id), researcher_id: Number(row.researcher_id),
           proposal_id: Number(row.proposal_id), items: Array.isArray(row.items) ? row.items : [] })),
+        rpdAdminFeesAvailable: adminFees.available,
+        rpdAdminFees: adminFees.rows.map(row => ({ ...row, rpd_request_id: Number(row.rpd_request_id), amount: Number(row.amount) })),
         rpdSignatureAvailable: signatures.available,
         rpdSignatureStatuses: signatures.rows.map(row => ({ ...row, rpd_request_id: Number(row.rpd_request_id), version: Number(row.version) })),
         sppdAvailable: sppd.available,
@@ -592,6 +605,14 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       const { data, error } = await client.storage.from('sppd-documents').createSignedUrl(path, 3600)
       if (error) throw Object.assign(new Error(error.message), { code: error.code })
       return data.signedUrl
+    },
+    async setRpdAdminFee(state, requestId, value) {
+      if (!canManagePurchases(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat mengisi biaya admin.')
+      const id = Number(requestId)
+      if (!state.rpdRequests.some(row => row.id === id && row.status === 'APPROVED')) throw new Error('Biaya admin hanya dapat diisi untuk ajuan RPD yang disetujui.')
+      const { data, error } = await client.rpc('set_rpd_admin_fee', { p_request_id: id, p_amount: parseRpdAdminFee(value) })
+      if (error) throw Object.assign(new Error(error.message), { code: error.code })
+      return data == null ? null : Number(data)
     },
     async syncPurchaseItemsFromRpdRequest(state, requestId) {
       if (!canManagePurchases(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat mengelola rekap pembelian.')

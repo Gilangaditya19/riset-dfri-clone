@@ -184,6 +184,21 @@ const signatureDate = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 
 // Jangkar ExcelJS (kolom dihitung dari 0, offset dalam EMU) agar gambar selebar imageWidth px berada di tengah
 // rentang count kolom mulai dari first. Lebar kolom Excel w karakter kira-kira w × 7 + 5 px; 1 px = 9525 EMU.
 // Kolom pecahan ExcelJS ({ col }) tidak dipakai karena ExcelJS menghitungnya dari lebar × 10000 EMU.
+// Biaya admin pembelian satu ajuan RPD (rpd_admin_fees). Kosong/0 berarti tidak ada biaya admin.
+export const maxRpdAdminFee = 1000000000000
+export function parseRpdAdminFee(value) {
+  const text = String(value ?? '').trim()
+  if (!text) return null
+  if (!/^\d+$/.test(text)) throw new Error('Biaya admin harus berupa angka rupiah bulat.')
+  const amount = Number(text)
+  if (amount > maxRpdAdminFee) throw new Error('Biaya admin maksimal Rp1.000.000.000.000.')
+  return amount || null
+}
+export function rpdAdminFeeFor(fees, requestId) {
+  const amount = (fees ?? []).find(fee => fee.rpd_request_id === Number(requestId))?.amount
+  return amount > 0 ? Number(amount) : null
+}
+
 export const EMU_PER_PIXEL = 9525
 export function excelCenteredAnchor(columns, first, count, imageWidth) {
   const widths = columns.slice(first, first + count).map(column => Math.round(Number(column.width ?? 9) * 7 + 5))
