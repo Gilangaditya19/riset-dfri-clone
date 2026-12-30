@@ -1326,10 +1326,10 @@ function Guide() {
     <nav aria-label="Daftar isi panduan"><h2>Daftar Isi</h2>
       <a href="#panduan-0"><BookOpen size={15} aria-hidden="true" />Pengenalan</a>
       {sections.map(({ title, Icon }, i) => <a key={title} href={'#panduan-' + (i + 1)}><Icon size={15} aria-hidden="true" />{title}</a>)}
-      <div className="guide-version"><small>Panduan Pengguna</small><strong>Pendanaan Riset · SBKU</strong></div>
+      <div className="guide-version"><small>Panduan Pengguna</small><strong>Pendanaan Riset · Web Keuangan</strong></div>
     </nav>
     <div className="guide-content">
-      <section id="panduan-0"><span className="guide-badge">Pendanaan Riset</span><h1>Panduan Pengguna <span>SBKU</span></h1>
+      <section id="panduan-0"><span className="guide-badge">Pendanaan Riset</span><h1>Panduan Pengguna <span>Web Keuangan</span></h1>
         <p>Pelajari cara menyiapkan data riset, mengajukan dan memverifikasi transaksi, serta membaca laporan anggaran. Panduan ini dapat dibuka dari menu profil → <strong>User Guide</strong>.</p>
         <div className="guide-goal"><CircleAlert size={16} aria-hidden="true" /><div><strong>Alur singkat</strong><p>Pengelola menyiapkan jenis anggaran, pusat riset, proposal beserta RAB, periset, dan akun. Periset mengajukan RPD dan SPPD, lalu PIC pusat riset atau pengelola memverifikasinya. Pengelola mencatat belanja sebagai transaksi; transaksi baru mengurangi sisa pagu setelah diverifikasi dan disetujui pemeriksa.</p></div></div>
       </section>
