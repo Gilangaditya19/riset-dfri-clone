@@ -62,7 +62,7 @@ test('Tim Program and Periset keep their limited access', () => {
   assert.equal(canAccessRoute('program', '/proposals/1'), true)
   assert.equal(canAccessRoute('program', '/reports/charts'), true)
   for (const path of ['/dashboard', '/sppd', '/transactions/sppd', '/reports/realization', '/accounts', '/periset']) assert.equal(canAccessRoute('program', path), false, path)
-  for (const path of ['/dashboard', '/proposals', '/proposals/2', '/rpd', '/sppd', '/settings/profile', '/user-guide']) assert.equal(canAccessRoute('researcher', path), true, path)
+  for (const path of ['/dashboard', '/proposals', '/proposals/2', '/rpd', '/sppd', '/settings/profile', '/settings/password', '/settings/appearance', '/user-guide']) assert.equal(canAccessRoute('researcher', path), true, path)
   for (const path of ['/proposals/2/transactions', '/transactions/rpd', '/transactions/sppd', '/reports/realization', '/accounts']) assert.equal(canAccessRoute('researcher', path), false, path)
   for (const role of ['program', 'researcher', null, undefined]) {
     assert.equal(hasFullAccess(role), false)
@@ -233,7 +233,7 @@ test('restores the original RAB split after lowering and restoring the proposal 
 })
 
 test('PIC manages its center and only views the rest', () => {
-  for (const path of ['/dashboard', '/proposals', '/proposals/3', '/periset', '/rpd', '/sppd', '/purchases', '/transactions/approvals', '/verifikasi/12', '/user-guide', '/settings/profile']) assert.equal(canAccessRoute('pic', path), true, path)
+  for (const path of ['/dashboard', '/proposals', '/proposals/3', '/periset', '/rpd', '/sppd', '/purchases', '/transactions/approvals', '/verifikasi/12', '/user-guide', '/settings/profile', '/settings/password', '/settings/appearance']) assert.equal(canAccessRoute('pic', path), true, path)
   for (const path of ['/accounts', '/transactions', '/transactions/create', '/proposals/3/transactions', '/transactions/rpd', '/transactions/sppd', '/reports/budget-card', '/reports/charts', '/kwitanku', '/verifikasi/x']) assert.equal(canAccessRoute('pic', path), false, path)
   assert.equal(hasFullAccess('pic'), false)
   for (const can of [canManageRpd, canManageResearchers, canManagePurchases, canViewPurchases, canViewSppd, canReviewSppd, canReviewTransactions]) assert.equal(can('pic'), true, can.name)

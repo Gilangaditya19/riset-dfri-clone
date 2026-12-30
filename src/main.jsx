@@ -15,7 +15,7 @@ import { fiscalYearOptions, stateForFiscalYear } from './fiscal-year.mjs'
 import { fundingLabel, fundingOptions, fundingTypesForYear } from './funding-types.mjs'
 import { chartsReportPath } from './report-charts.mjs'
 import { realizationRecapPath } from './realization-recap.mjs'
-import { cashBalance, isDebit, largeDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
+import { cashBalanceThrough, isDebit, largeDebit, procurementMethods, transactionKinds } from './transaction-ledger.mjs'
 import { markNotificationsRead, readNotificationIds, rpdNotifications, selectNotificationSnapshot, transactionNotifications } from './transaction-notifications.mjs'
 import { RocketLoader } from './rocket-loader.mjs'
 import RupiahInput from './RupiahInput.jsx'
@@ -585,7 +585,7 @@ function ProposalBudgetBreakdown({ state, scopeLabel }) {
     }) : <p className="empty">Belum ada proposal untuk pilihan ini.</p>}
   </section>
 }
-function ResearchBudget({ state, fiscalYear, trendYear, scopeLabel, cashTransactions = state.transactions }) {
+function ResearchBudget({ state, fiscalYear, trendYear, scopeLabel, cashAmount }) {
   const [search, setSearch] = useState('')
   const [proposalId, setProposalId] = useState('')
   const { rows: proposalRows, totals, pendingSubmissions, researcherCount } = dashboardBudget(state)
@@ -614,7 +614,7 @@ function ResearchBudget({ state, fiscalYear, trendYear, scopeLabel, cashTransact
       </div>)}
     </section>
     {scopeLabel && <ProposalBudgetBreakdown state={state} scopeLabel={scopeLabel} />}
-    <section className="card stat-card"><h2>Saldo Kas</h2><strong>{rupiah(cashBalance(cashTransactions))}</strong><small>Debet disetujui dikurangi Kredit disetujui; bukan saldo rekening bank.{scopeLabel && ' Dihitung untuk seluruh anggaran, bukan per pusat riset.'}</small></section>
+    <section className="card stat-card"><h2>Saldo Kas</h2><strong>{rupiah(cashAmount)}</strong><small>Debet disetujui dikurangi Kredit disetujui sampai akhir TA {fiscalYear}, termasuk Kas Umum dan semua jenis anggaran; bukan saldo rekening bank. Sama dengan Saldo Kas Akhir di Rekap Realisasi.{scopeLabel && ' Tidak dihitung per pusat riset.'}</small></section>
     {trendYear && <Suspense fallback={<section className="card report-empty" role="status">Memuat grafik anggaran…</section>}><BudgetTrendChart state={state} fiscalYear={trendYear} scopeLabel={scopeLabel} /></Suspense>}
     <section className="card research-budget" aria-labelledby="research-budget-heading">
       <div className="research-budget-heading">
@@ -885,7 +885,7 @@ function Dashboard({ state }) {
     {!sourceOptions.length ? <p className="card empty">Belum ada jenis anggaran untuk TA {year}.{manage && <> <Link className="text-link" to="/jenis-anggaran">Atur Jenis Anggaran</Link></>}</p>
       : !annualState.proposals.length && <p className="card empty">Belum ada proposal anggaran {source} untuk TA {year}.</p>}
     {perCenter && <CenterBudgetPicker centers={centers} selected={selectedCenter} researcherId={selectedResearcher ? researcherId : ''} researcherLabels={researcherOptionLabels(state.researchers, state.centers ?? [])} onCenter={selectCenter} onResearcher={setResearcherId} budgetSource={source} />}
-    <ResearchBudget key={source + '-' + (selectedCenter?.key ?? '') + '-' + (selectedResearcher ? researcherId : '')} state={scopedState} fiscalYear={year} trendYear={year} scopeLabel={scopeLabel} cashTransactions={annualState.transactions} />
+    <ResearchBudget key={source + '-' + (selectedCenter?.key ?? '') + '-' + (selectedResearcher ? researcherId : '')} state={scopedState} fiscalYear={year} trendYear={year} scopeLabel={scopeLabel} cashAmount={cashBalanceThrough(state.transactions, year)} />
     <section className="card"><h2>Kas Umum</h2><p>Kas umum ditampilkan terpisah dan belum dikelompokkan berdasarkan anggaran riset.</p><TransactionRows rows={yearState.transactions.filter(t => t.proposal_id === null).slice(0, 5)} readOnly={!manage} />{manage && <Link className="text-link" to="/transactions">Lihat Semua Transaksi Kas Umum →</Link>}</section>
     {auditNoted.length > 0 && <div className="audit-banner"><Shield size={17} /><div><strong>Catatan Audit</strong><div>Terdapat <b>{auditNoted.length}</b> transaksi dengan catatan dari auditor yang perlu diperhatikan.{manage && <> <Link className="button audit-button" to={transactionLink(auditProposal)}>{auditProposal ? 'Lihat Transaksi' : 'Lihat Kas Umum'} →</Link></>}</div></div></div>}
     {annualState.proposals.map(p => {
