@@ -7,6 +7,7 @@ export const accountRoles = [
   ['finance', 'Tim Keuangan'],
   ['program', 'Tim Program'],
   ['pic', 'PIC Pusat Riset'],
+  ['kapus', 'Kepala Pusat Riset'],
   ['researcher', 'Periset'],
 ]
 const roleLabels = new Map(accountRoles)
@@ -73,8 +74,12 @@ export function normalizeAccountInput(input) {
   if (display_name.length > 120) throw new Error('Nama tampilan maksimal 120 karakter.')
   const researcher = role === 'researcher' && input.researcher_id ? Number(input.researcher_id) : null
   if (researcher !== null && !Number.isSafeInteger(researcher)) throw new Error('Pilih data periset yang valid.')
-  const center = role === 'pic' ? Number(input.pusat_riset_id) : null
-  if (role === 'pic' && (!input.pusat_riset_id || !Number.isSafeInteger(center) || center <= 0)) throw new Error('Pilih pusat riset yang dipegang PIC.')
+  // PIC memegang dan Kepala Pusat Riset memimpin satu pusat riset (set_account_role).
+  const centerRole = role === 'pic' || role === 'kapus'
+  const center = centerRole ? Number(input.pusat_riset_id) : null
+  if (centerRole && (!input.pusat_riset_id || !Number.isSafeInteger(center) || center <= 0)) {
+    throw new Error(role === 'pic' ? 'Pilih pusat riset yang dipegang PIC.' : 'Pilih pusat riset yang dipimpin Kepala Pusat Riset.')
+  }
   return { role, display_name, researcher_id: researcher, pusat_riset_id: center }
 }
 

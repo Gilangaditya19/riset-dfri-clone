@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import ExcelJS from 'exceljs'
 import { Download, FileSpreadsheet, Plus, Printer, Save, Send, Trash2, Upload } from 'lucide-react'
-import { canManageRpd, isPic, managesResearcher, rupiah } from './demo.mjs'
+import { canManageRpd, canReviewRpd, isKapus, isPic, managesResearcher, rupiah } from './demo.mjs'
 import {
   createRpdId, isRpdItemPurchasable, normalizeRpdItems, rpdExportRows, rpdItemMarks, rpdItemsTotal, rpdHpsItemAmounts, rpdHpsOrigin,
   rpdPurchasableTotal, rpdSignatures, RPD_HPS_ORIGINS, RPD_ITEM_CATEGORIES, RPD_RECEIVING_LOCATIONS,
@@ -161,7 +161,7 @@ function RpdSignatureBlock({ signatures }) {
   </section>
 }
 
-function RpdRequestCard({ request, researcher, proposal, centerName, api, state, write, saving, researcherView, reviewerView, pdfSelected, onPdfSelectionChange, onEdit, onDelete }) {
+function RpdRequestCard({ request, researcher, proposal, centerName, api, state, write, saving, researcherView, managerView, reviewerView, pdfSelected, onPdfSelectionChange, onEdit, onDelete }) {
   const [note, setNote] = useState('')
   const [pending, setPending] = useState(false)
   // Tanda barang yang belum disimpan; dibuang bila ajuan berubah (versi baru).
@@ -214,7 +214,7 @@ function RpdRequestCard({ request, researcher, proposal, centerName, api, state,
         <RequestTimeline request={request} />
         {request.reviewer_note && <p className="rpd-review-note">Catatan verifikasi: {request.reviewer_note}</p>}
       </div>
-      {(researcherView || reviewerView) && <div className="actions">
+      {(researcherView || managerView) && <div className="actions">
         <button type="button" className="button" onClick={() => onEdit(request)} disabled={saving}>Edit Ajuan</button>
         {(researcherView || isPic(state.role)) && request.created_by === state.auth.user.id && request.status === 'DRAFT' &&
           <button type="button" className="button danger-text" onClick={() => onDelete(request)} disabled={saving}><Trash2 size={15} /> Hapus Draf</button>}
@@ -243,7 +243,9 @@ function RpdRequestCard({ request, researcher, proposal, centerName, api, state,
 export default function RpdRequests({ state, api, write, saving }) {
   const researcherView = state.role === 'researcher'
   // Operator, admin, dan PIC mengelola RPD periset; data PIC dibatasi RLS pada pusat risetnya.
-  const reviewerView = canManageRpd(state.role)
+  // Kepala Pusat Riset hanya menandai barang dan memverifikasi ajuan pusat risetnya.
+  const managerView = canManageRpd(state.role)
+  const reviewerView = canReviewRpd(state.role)
   const browseView = reviewerView
   const ownResearcher = state.researchers.find(row => row.profile_id === state.auth.user.id)
   const proposal = ownResearcher && state.proposals.find(row => row.id === ownResearcher.proposal_id)
@@ -292,7 +294,7 @@ export default function RpdRequests({ state, api, write, saving }) {
   // Ajuan yang semua barangnya ditolak tidak punya isi untuk dicetak.
   const printRequestDetails = selectedRequestDetails.filter(({ request }) => request.items.some(isRpdItemPurchasable))
   const allVisibleRequestsSelected = requests.length > 0 && requests.every(request => selectedPdfRequestIds.includes(request.id))
-  const selectedResearcher = reviewerView
+  const selectedResearcher = managerView
     ? state.researchers.find(row => row.id === Number(selectedResearcherId))
     : ownResearcher
   const editorProposal = selectedResearcher && state.proposals.find(row => row.id === selectedResearcher.proposal_id)
@@ -301,7 +303,7 @@ export default function RpdRequests({ state, api, write, saving }) {
 
   function startEdit(request = null) {
     setEditingId(request?.id ?? 'new')
-    setSelectedResearcherId(request ? String(request.researcher_id) : reviewerView ? filterResearcherId : '')
+    setSelectedResearcherId(request ? String(request.researcher_id) : managerView ? filterResearcherId : '')
     setItems(request?.items.map(createItem) ?? [createItem()])
     const location = request?.items[0]?.receiving_location
     setReceivingLocation(RPD_RECEIVING_LOCATIONS.includes(location) &&
@@ -719,7 +721,7 @@ export default function RpdRequests({ state, api, write, saving }) {
     }
     const uploaded = []
     const oldPaths = (editing?.items ?? []).flatMap(item => [item.image_path, item.output_image_path]).filter(Boolean)
-    const researcherId = reviewerView ? Number(selectedResearcherId) : ownResearcher.id
+    const researcherId = managerView ? Number(selectedResearcherId) : ownResearcher.id
     let savedItems = normalized
     try {
       await write(async client => {
@@ -782,7 +784,7 @@ export default function RpdRequests({ state, api, write, saving }) {
   </>
 
   return <div className="rpd-page">
-    <header className="page-heading"><div><h1>Data RPD Periset</h1><p>{reviewerView || researcherView ? 'Rencana Penarikan Dana · Kelola daftar barang dan pantau verifikasi ajuan.' : 'Rencana Penarikan Dana · Lihat dan ekspor ajuan RPD periset (hanya baca).'}</p></div>
+    <header className="page-heading"><div><h1>Data RPD Periset</h1><p>{managerView || researcherView ? 'Rencana Penarikan Dana · Kelola daftar barang dan pantau verifikasi ajuan.' : isKapus(state.role) ? 'Rencana Penarikan Dana · Tandai barang dan verifikasi ajuan RPD periset pusat riset Anda.' : 'Rencana Penarikan Dana · Lihat dan ekspor ajuan RPD periset (hanya baca).'}</p></div>
       <div className="rpd-page-actions">
         <button type="button" className="button" onClick={() => window.print()} disabled={!printRequestDetails.length}>
           <Printer size={16} /> Ekspor PDF Terpilih ({printRequestDetails.length})
@@ -793,8 +795,8 @@ export default function RpdRequests({ state, api, write, saving }) {
         <button type="button" className="button" onClick={() => exportExcel(true)} disabled={!printRequestDetails.length || exporting || exportingHps}>
           <FileSpreadsheet size={16} /> {exportingHps ? 'Mengekspor HPS…' : 'Ekspor HPS Terpilih'}
         </button>
-        {(researcherView || reviewerView) && !editingId &&
-          <button type="button" className="button primary" onClick={() => startEdit()} disabled={reviewerView && !filterResearcherId}>
+        {(researcherView || managerView) && !editingId &&
+          <button type="button" className="button primary" onClick={() => startEdit()} disabled={managerView && !filterResearcherId}>
             <Plus size={16} /> Buat Ajuan RPD
           </button>}
       </div>
@@ -873,7 +875,7 @@ export default function RpdRequests({ state, api, write, saving }) {
           </div>}
           <p>Template bersifat opsional. Anda dapat memakai workbook sendiri dengan kolom nama barang serta jumlah atau harga satuan.</p>
           <p>Gambar ikut diimpor jika disisipkan pada kolom Gambar Barang di baris yang sama; gambar yang tidak tertanam bisa ditambahkan manual.</p>
-          {reviewerView && <>
+          {managerView && <>
             <Field label="Periset">
               <select value={selectedResearcherId} required disabled={saving || Boolean(editing)} onChange={event => {
                 setSelectedResearcherId(event.target.value)
@@ -1021,7 +1023,7 @@ export default function RpdRequests({ state, api, write, saving }) {
         : requestDetails.length ? requestDetails.map(({ request, researcher, proposal, centerName }) =>
         <RpdRequestCard key={request.id} request={request} researcher={researcher} proposal={proposal}
           centerName={centerName} api={api} state={state} write={write} saving={saving} researcherView={researcherView}
-          reviewerView={reviewerView} pdfSelected={selectedPdfRequestIds.includes(request.id)}
+          managerView={managerView} reviewerView={reviewerView} pdfSelected={selectedPdfRequestIds.includes(request.id)}
           onPdfSelectionChange={updatePdfRequestSelection} onEdit={startEdit} onDelete={deleteDraft} />)
         : <p className="card empty">{browseView ? 'Periset ini belum memiliki ajuan RPD.' : 'Anda belum membuat ajuan RPD.'}</p>}
     </section>

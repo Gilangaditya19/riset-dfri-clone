@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import toast from 'react-hot-toast'
 import KapusProfile from './KapusProfile.jsx'
 import { ArrowLeft, Bell, BookOpen, Building2, ChartNoAxesCombined, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleUserRound, ClipboardList, Eye, EyeOff, FileSpreadsheet, FileText, History, LockKeyhole, LogIn, Mail, Monitor, Moon, Plus, Printer, RefreshCcw, Save, Search, Send, Shield, Sun, Users, Wallet } from 'lucide-react'
-import { approvedTotal, available, budgetSummary, canAccessRoute, canManageResearchData, canManageResearchers, canManageTransactions, canReviewTransaction, canVerifyTransaction, dateLabel, hasFullAccess, isPic, managesResearcher, picManagesResearcher, proposalBudgetItems, rupiah, types } from './demo.mjs'
+import { approvedTotal, available, budgetSummary, canAccessRoute, canManageResearchData, canManageResearchers, canManageTransactions, canReviewTransaction, canVerifyTransaction, dateLabel, hasFullAccess, isCenterRole, isKapus, isPic, managesResearcher, proposalBudgetItems, reviewsResearcher, rupiah, types } from './demo.mjs'
 import { dfri } from './supabase.mjs'
 import { minPasswordLength, proposalStatuses, researcherAllowance, researcherBudget, researcherNamesById } from './dfri-data.mjs'
 import { STANDARD_RAB_ITEMS, budgetItemForJenis, defaultRabItems, nextStandardRabName, rabNameOptions, standardJenis, standardRabIndex } from './rab-items.mjs'
@@ -455,11 +455,11 @@ function NotificationBell({ transactions, rpdRequests, role, userId, researcherI
 function Shell({ path, heading, state, signout, role, notificationTransactions, notificationRpdRequests, children }) {
   const isProgram = role === 'program'
   const isResearcher = role === 'researcher'
-  const isPicRole = role === 'pic'
+  const centerRole = isCenterRole(role)
   const user = state.auth.user
   const researcherId = state.researchers.find(row => row.profile_id === user.id)?.id
   const groups = navGroups.flatMap(([label, Icon, entries]) => {
-    const links = hasFullAccess(role) ? entries : entries.filter(([, href]) => canAccessRoute(role, href) && (isPicRole || href !== '/proposals'))
+    const links = hasFullAccess(role) ? entries : entries.filter(([, href]) => canAccessRoute(role, href) && (centerRole || href !== '/proposals'))
     return links.length ? [{
       label: <>{label}<ChevronDown size={14} aria-hidden="true" /></>,
       route: path,
@@ -472,17 +472,17 @@ function Shell({ path, heading, state, signout, role, notificationTransactions, 
     : [navLink('Dashboard', '/dashboard', path), ...groups]
   const navigation = <GooeyNav items={items} activeIndex={activeNavIndex(path, items)} label="Navigasi utama" className="site-nav" theme="light"
     color="#1e3a7b" activeTextColor="#fff" colors={['#1e3a7b', '#a7202b', '#c64152']} size="sm" spread={21} />
-  const picCenter = isPicRole ? state.centers.find(center => center.id === state.picCenterId)?.name : null
+  const picCenter = centerRole ? state.centers.find(center => center.id === state.picCenterId)?.name : null
   const roleName = picCenter ? roleLabel(role) + ' • ' + picCenter : roleLabel(role)
   const account = <>
     {timProgramWeb && <a className="button site-switch" href={timProgramWeb}>Web Program</a>}
     <NotificationBell transactions={notificationTransactions} rpdRequests={notificationRpdRequests}
-      role={role} userId={user.id} researcherId={researcherId} picState={isPicRole ? state : null} />
+      role={role} userId={user.id} researcherId={researcherId} picState={centerRole ? state : null} />
     <details key={path} className="user-menu" name="site-menu">
       <summary className="avatar" aria-label={user.name}><CircleUserRound size={27} aria-hidden="true" /></summary>
       <div className="popover">
         <div className="account-info"><strong>{user.name}</strong><small>{role === 'operator' ? roleName + ' • ' + user.organization.name : roleName}</small></div>
-        <Link to="/user-guide">User Guide</Link>{(hasFullAccess(role) || isResearcher || isPicRole) && <Link to="/settings/profile">Settings</Link>}<button onClick={signout}>Log out</button>
+        <Link to="/user-guide">User Guide</Link>{(hasFullAccess(role) || isResearcher || centerRole) && <Link to="/settings/profile">Settings</Link>}<button onClick={signout}>Log out</button>
       </div>
     </details>
   </>
@@ -668,7 +668,7 @@ function Researchers({ state, write, saving }) {
   const [proposalId, setProposalId] = useState('')
   const [pagu, setPagu] = useState('')
   // PIC membuka daftar pada pusat risetnya; periset pusat lain tetap terlihat tanpa tombol ubah.
-  const [filterCenterId, setFilterCenterId] = useState(() => isPic(state.role) && state.researchers.some(row => row.pusat_riset_id === state.picCenterId) ? String(state.picCenterId) : '')
+  const [filterCenterId, setFilterCenterId] = useState(() => isCenterRole(state.role) && state.researchers.some(row => row.pusat_riset_id === state.picCenterId) ? String(state.picCenterId) : '')
   const [filterResearcherId, setFilterResearcherId] = useState('')
   const [personId, setPersonId] = useState('')
   const [syncSummary, setSyncSummary] = useState(null)
@@ -715,7 +715,7 @@ function Researchers({ state, write, saving }) {
     catch (err) { if (form) setError(err.message); toast.error(err.message); return false }
   }
   return <>
-    <PageHeading title="Data Periset" subtitle={picRole ? 'Kelola periset di pusat riset Anda. Periset pusat riset lain hanya dapat dilihat.' : 'Hubungkan setiap periset dengan proposal dan pusat riset yang sudah tersedia.'} />
+    <PageHeading title="Data Periset" subtitle={isKapus(state.role) ? 'Periset di pusat riset Anda (hanya dapat dilihat).' : picRole ? 'Kelola periset di pusat riset Anda. Periset pusat riset lain hanya dapat dilihat.' : 'Hubungkan setiap periset dengan proposal dan pusat riset yang sudah tersedia.'} />
     {error && <p className="error" role="alert">{error}</p>}
     {timProgram && <section className="card tim-program-sync" aria-labelledby="tim-program-heading">
       <div>
@@ -1076,7 +1076,7 @@ function ProposalList({ state, write, saving, role }) {
     <div className="pagination"><button className="button" disabled aria-label="Halaman sebelumnya"><ChevronLeft size={15} /></button><span className="button primary" aria-current="page">1</span><button className="button" disabled aria-label="Halaman berikutnya"><ChevronRight size={15} /></button></div></section>
     {operator && <section className="card proposal-management"><h2>Kelola Pusat Riset</h2>
       <button className="button" type="button" onClick={() => setCenterEditor('new')}><Plus size={16} /> Tambah Pusat Riset</button>
-      <Table headers={['Kode', 'Pusat Riset', 'Kepala Pusat Riset (TTD RPD)', 'Aksi']}>{state.centers.map(c => <tr key={c.id}><td>{c.kode ? <code>{c.kode}</code> : '—'}</td><td>{c.name}</td><td>{c.head_name || '—'}<small>{c.head_nip ? 'NIP. ' + c.head_nip : 'NIP belum diisi'}{c.signature_city && ' · ' + c.signature_city}</small><small>{c.head_profile_id ? 'Akun: ' + (c.head_account_name || 'Ketua Divisi') : 'Belum ditautkan ke akun Ketua Divisi'}</small></td><td><div className="actions"><button className="button" onClick={() => setCenterEditor(c.id)}>Edit Pusat Riset</button><button className="button danger-text" disabled={saving} onClick={async () => {
+      <Table headers={['Kode', 'Pusat Riset', 'Kepala Pusat Riset (TTD RPD)', 'Aksi']}>{state.centers.map(c => <tr key={c.id}><td>{c.kode ? <code>{c.kode}</code> : '—'}</td><td>{c.name}</td><td>{c.head_name || '—'}<small>{c.head_nip ? 'NIP. ' + c.head_nip : 'NIP belum diisi'}{c.signature_city && ' · ' + c.signature_city}</small><small>{c.head_profile_id ? 'Akun: ' + (c.head_account_name || 'Kepala Pusat Riset') : 'Belum ditautkan ke akun Kepala Pusat Riset'}</small></td><td><div className="actions"><button className="button" onClick={() => setCenterEditor(c.id)}>Edit Pusat Riset</button><button className="button danger-text" disabled={saving} onClick={async () => {
         if (await confirmAction({ title: 'Hapus pusat riset ini?', detail: c.name, label: 'Hapus', destructive: true }) && await change(api => api.deleteCenter(state, c.id), 'Pusat riset dihapus.')) {
           if (centerFilter === String(c.id)) setCenterFilter('')
           if (centerEditor === c.id) setCenterEditor(null)
@@ -1097,7 +1097,7 @@ function ProposalList({ state, write, saving, role }) {
           {state.kapusAccounts && <>
             <Field label="Jabatan lengkap (opsional)" help="Kosongkan untuk memakai &quot;Kepala &lt;nama pusat riset&gt;&quot;."><input name="head_title" maxLength={200} defaultValue={editedCenter?.head_title ?? ''} /></Field>
             <Field label="Pangkat / golongan (opsional)"><input name="head_rank" maxLength={100} defaultValue={editedCenter?.head_rank ?? ''} /></Field>
-            <Field label="Akun Kepala Pusat Riset" help="Akun Ketua Divisi yang dapat memperbarui data ini dari Settings → Profile.">
+            <Field label="Akun Kepala Pusat Riset" help="Akun berperan Kepala Pusat Riset. Akun ini hanya melihat data pusat riset ini dan dapat memperbarui data penanda tangan dari Settings → Profile. Bisa juga diatur dari Kelola Akun.">
               <select name="head_profile_id" defaultValue={editedCenter?.head_profile_id ?? ''}>
                 <option value="">Belum ditautkan</option>
                 {state.kapusAccounts.map(account => {
@@ -1247,9 +1247,9 @@ function BudgetReport({ state }) {
 }
 function Approvals({ state, role }) {
   const [status, setStatus] = useState('')
-  const picRole = isPic(role)
+  const picRole = isCenterRole(role)
   const rows = state.transactions.filter(t => t.status !== 'DRAFT' && (!status || t.status === status)
-    && (!picRole || picManagesResearcher(state, t.researcher_id)))
+    && (!picRole || reviewsResearcher(state, t.researcher_id)))
   const review = trx => canVerifyTransaction(state, trx) && <Link className="button" to={'/verifikasi/' + trx.id}>Lihat Detail</Link>
   const proposals = picRole ? state.proposals.filter(p => rows.some(t => t.proposal_id === p.id)) : state.proposals
   return <><PageHeading title="Verifikasi Pembayaran" subtitle={picRole ? 'Verifikasi transaksi periset di pusat riset Anda.' : 'Pantau transaksi yang diajukan untuk verifikasi.'} />
@@ -1281,6 +1281,7 @@ function Guide() {
     { title: 'Peran & Hak Akses', Icon: Users, content: <div className="role-cards">
       <div className="card"><Shield size={24} aria-hidden="true" /><h3>Administrator, Operator, Ketua Divisi, Tim Keuangan</h3><p>Keempat peran ini (pengelola) memiliki akses penuh yang sama: menyiapkan jenis anggaran, proposal, pusat riset, dan periset, mencatat transaksi, mengelola RPD, SPPD, dan pembelian, memverifikasi pengajuan, membuka semua laporan, serta membuat dan mengatur akun di <strong>Manajemen Riset → Kelola Akun</strong>. Akun tidak dapat memverifikasi transaksi yang diajukannya sendiri dan tidak dapat mengubah role-nya sendiri.</p></div>
       <div className="card"><Building2 size={24} aria-hidden="true" /><h3>PIC Pusat Riset</h3><p>Memegang periset di satu pusat riset (satu pusat dapat memiliki lebih dari satu PIC). Untuk periset di pusatnya, PIC dapat mengelola <strong>Data Periset</strong>, memverifikasi transaksi di <strong>Verifikasi Pembayaran</strong>, membuat dan memverifikasi ajuan RPD, memverifikasi ajuan SPPD, serta mencatat pembelian di <strong>Rekap Pembelian</strong>. Persetujuan cukup dari PIC atau pengelola. Dashboard dan daftar proposal seluruh pusat riset dapat dilihat tanpa diubah. Pusat riset PIC diatur di <strong>Kelola Akun</strong>.</p></div>
+      <div className="card"><Building2 size={24} aria-hidden="true" /><h3>Kepala Pusat Riset</h3><p>Satu akun memimpin satu pusat riset dan hanya melihat data pusat riset itu: dashboard, proposal, periset, transaksi, Data RPD, Pengajuan RPD, Rekap Pembelian, dan SPPD. Kepala Pusat Riset dapat memverifikasi transaksi di <strong>Verifikasi Pembayaran</strong>, ajuan RPD (termasuk tanda dapat dibeli dan modal/bahan), serta ajuan SPPD periset di pusatnya, dan mengisi data penanda tangan RPD di <strong>Settings → Profile</strong>. Ia tidak mengubah data periset, tidak membuat ajuan, dan tidak mencatat pembelian. Pusat risetnya diatur di <strong>Kelola Akun</strong>.</p></div>
       <div className="card"><CircleUserRound size={24} aria-hidden="true" /><h3>Periset</h3><p>Dapat melihat proposal yang ditautkan ke akunnya serta membuat ajuan Rencana Penarikan Dana (RPD) dan ajuan SPPD. Setelah RPD disetujui dan ditandatangani, periset mengunggah dokumennya di <strong>Pengajuan RPD</strong>. Dashboard periset hanya menampilkan pagu, realisasi, sisa anggaran, grafik, dan transaksi atas namanya sendiri. Akun periset harus ditautkan ke data periset di <strong>Kelola Akun</strong>.</p></div>
       <div className="card"><ClipboardList size={24} aria-hidden="true" /><h3>Tim Program</h3><p>Dapat melihat daftar dan detail proposal serta <strong>Laporan Diagram</strong>, tanpa mengubah data.</p></div>
     </div> },
@@ -1292,13 +1293,13 @@ function Guide() {
       <li>Selalu pilih <strong>Log out</strong> di menu akun bila memakai komputer bersama.</li>
     </ul></div> },
     { title: 'Kelola Akun', Icon: Users, content: <div className="card">
-      <p>Pengelola membuka <strong>Manajemen Riset → Kelola Akun</strong>. Di <strong>Tambah Akun</strong>, isi <strong>Email</strong>, <strong>Kata Sandi Awal</strong> (minimal 6 karakter, atau pilih <strong>Buat Acak</strong>), <strong>Nama Tampilan</strong>, dan <strong>Role</strong>. Untuk periset, pilih data periset yang ditautkan; untuk PIC, pilih pusat riset yang dipegang. Setelah <strong>Tambah Akun</strong>, salin email dan kata sandi dari kotak yang muncul dan berikan kepada pemilik akun; kata sandi tidak dapat dilihat lagi setelah kotak ditutup.</p>
+      <p>Pengelola membuka <strong>Manajemen Riset → Kelola Akun</strong>. Di <strong>Tambah Akun</strong>, isi <strong>Email</strong>, <strong>Kata Sandi Awal</strong> (minimal 6 karakter, atau pilih <strong>Buat Acak</strong>), <strong>Nama Tampilan</strong>, dan <strong>Role</strong>. Untuk periset, pilih data periset yang ditautkan; untuk PIC, pilih pusat riset yang dipegang; untuk Kepala Pusat Riset, pilih pusat riset yang dipimpin (satu pusat riset hanya punya satu akun Kepala Pusat Riset). Setelah <strong>Tambah Akun</strong>, salin email dan kata sandi dari kotak yang muncul dan berikan kepada pemilik akun; kata sandi tidak dapat dilihat lagi setelah kotak ditutup.</p>
       <p>Di <strong>Daftar Akun</strong>, cari per nama atau email dan saring per role, termasuk <em>Belum ada role</em> dan <em>Nonaktif</em>. Pilih <strong>Atur</strong> untuk mengubah nama, role, atau tautan; <strong>Atur Ulang Kata Sandi</strong> untuk pemilik akun yang lupa kata sandinya; atau <strong>Nonaktifkan Akun</strong> untuk akun yang tidak dipakai lagi. Akun nonaktif tidak dapat masuk, tetapi role, tautan, dan riwayatnya tetap disimpan; pilih <strong>Aktifkan</strong> untuk memakainya lagi.</p>
     </div> },
     { title: 'Jenis Anggaran, Proposal & Pusat Riset', Icon: ClipboardList, content: <div className="card"><ol>
       <li>Di <strong>Manajemen Riset → Jenis Anggaran</strong>, pastikan jenis anggaran Tahun Anggaran itu sudah ada. Setiap tahun punya daftarnya sendiri: tambahkan kode (misalnya BKU, RIIM), ubah nama, hapus yang belum dipakai proposal, atau pilih <strong>Salin dari TA sebelumnya</strong>.</li>
-      <li>Di <strong>Manajemen Riset → Daftar Proposal → Kelola Pusat Riset</strong>, tambah atau edit pusat riset. Isi nama, <strong>Kode Pusat Riset</strong> dari tim keuangan (misalnya CFC.1 sampai CFC.4, atau ORPA untuk pegawai di luar periset), serta nama, NIP, dan kota tanda tangan Kepala Pusat Riset untuk blok "Menyetujui" pada dokumen RPD. Jabatan lengkap (misalnya Plt.) dan pangkat/golongan bersifat opsional; pilih juga <strong>Akun Kepala Pusat Riset</strong> bila Kapus punya akun Ketua Divisi.</li>
-      <li>Kepala Pusat Riset yang memakai akun <strong>Ketua Divisi</strong> dapat mengisi datanya sendiri di <strong>Settings → Profile → Profil Kepala Pusat Riset</strong>: pilih pusat riset yang dipimpin, lalu isi nama beserta gelar, NIP, jabatan, pangkat/golongan, kota tanda tangan, serta No. HP dan surel. Satu akun memimpin satu pusat riset. No. HP dan surel tidak tercetak dan tidak terlihat oleh periset.</li>
+      <li>Di <strong>Manajemen Riset → Daftar Proposal → Kelola Pusat Riset</strong>, tambah atau edit pusat riset. Isi nama, <strong>Kode Pusat Riset</strong> dari tim keuangan (misalnya CFC.1 sampai CFC.4, atau ORPA untuk pegawai di luar periset), serta nama, NIP, dan kota tanda tangan Kepala Pusat Riset untuk blok "Menyetujui" pada dokumen RPD. Jabatan lengkap (misalnya Plt.) dan pangkat/golongan bersifat opsional; pilih juga <strong>Akun Kepala Pusat Riset</strong> bila Kapus sudah punya akun berperan Kepala Pusat Riset.</li>
+      <li>Akun <strong>Kepala Pusat Riset</strong> dapat mengisi datanya sendiri di <strong>Settings → Profile → Profil Kepala Pusat Riset</strong>: isi nama beserta gelar, NIP, jabatan, pangkat/golongan, kota tanda tangan, serta No. HP dan surel. Satu akun memimpin satu pusat riset. No. HP dan surel tidak tercetak dan tidak terlihat oleh periset.</li>
       <li>Pilih <strong>Tambah Proposal</strong>. Isi <strong>Judul Proposal</strong>, <strong>Pelaksana</strong>, tahun anggaran, <strong>Jenis Anggaran</strong> tahun itu, <strong>ID Proyek Tim Program</strong> bila ada, jenis, status, dan periode. Centang minimal satu <strong>Pusat Riset yang Didanai</strong>.</li>
       <li>Di <strong>Rincian Pos RAB</strong>, pilih jenis belanja setiap pos dan isi pagunya; pilih <strong>Tambah Pos</strong> untuk menambah baris. Pilih <strong>Semua Jenis Belanja</strong> bila pagu tidak dirinci per jenis: transaksi dengan jenis belanja yang tidak punya pos sendiri dicatat di pos itu. <strong>Total Pagu RAB</strong> dihitung otomatis. Pos yang sudah dipakai transaksi tidak dapat dihapus atau diturunkan di bawah realisasi dan pengajuan yang menunggu.</li>
       <li>Pilih <strong>Simpan Proposal</strong>. Proposal yang masih punya periset atau transaksi tidak dapat dihapus.</li>
@@ -1369,7 +1370,7 @@ function Guide() {
     <div className="guide-content">
       <section id="panduan-0"><span className="guide-badge">Pendanaan Riset</span><h1>Panduan Pengguna <span>Web Keuangan</span></h1>
         <p>Pelajari cara menyiapkan data riset, mengajukan dan memverifikasi transaksi, serta membaca laporan anggaran. Panduan ini dapat dibuka dari menu profil → <strong>User Guide</strong>.</p>
-        <div className="guide-goal"><CircleAlert size={16} aria-hidden="true" /><div><strong>Alur singkat</strong><p>Pengelola menyiapkan jenis anggaran, pusat riset, proposal beserta RAB, periset, dan akun. Periset mengajukan RPD dan SPPD, lalu PIC pusat riset atau pengelola memverifikasinya. Pengelola mencatat belanja sebagai transaksi; transaksi baru mengurangi sisa pagu setelah diverifikasi dan disetujui pemeriksa.</p></div></div>
+        <div className="guide-goal"><CircleAlert size={16} aria-hidden="true" /><div><strong>Alur singkat</strong><p>Pengelola menyiapkan jenis anggaran, pusat riset, proposal beserta RAB, periset, dan akun. Periset mengajukan RPD dan SPPD, lalu PIC pusat riset, Kepala Pusat Riset, atau pengelola memverifikasinya. Pengelola mencatat belanja sebagai transaksi; transaksi baru mengurangi sisa pagu setelah diverifikasi dan disetujui pemeriksa.</p></div></div>
       </section>
       {sections.map(({ title, Icon, content }, i) => <section id={'panduan-' + (i + 1)} key={title}>
         <h2><Icon size={22} aria-hidden="true" />{title}</h2>{content}
@@ -1384,7 +1385,7 @@ function Settings({ path, state, theme, setTheme, changePassword, write, saving 
       <section>
         {path.endsWith('/profile') && <><h2>Profile information</h2><p>Hubungi administrator untuk mengubah profil.</p>
           <dl className="proposal-summary"><div><dt>Nama</dt><dd>{user.name}</dd></div><div><dt>Alamat email</dt><dd>{user.email}</dd></div></dl>
-          {state.role === 'ketua' && <KapusProfile state={state} write={write} saving={saving} />}</>}
+          {isKapus(state.role) && <KapusProfile state={state} write={write} saving={saving} />}</>}
         {path.endsWith('/password') && <PasswordSettings changePassword={changePassword} />}
         {path.endsWith('/appearance') && <><h2>Appearance settings</h2><p>Update your account's appearance settings</p>
           <div className="theme segmented">{[['light',Sun],['dark',Moon],['system',Monitor]].map(([option,Icon]) => <button key={option} className="button" aria-pressed={theme === option} onClick={() => setTheme(option)}><Icon size={16} /> {option}</button>)}</div></>}

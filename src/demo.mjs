@@ -16,20 +16,30 @@ export const isPic = role => role === 'pic'
 export const picManagesCenter = (state, centerId) => isPic(state?.role) && state.picCenterId != null && Number(centerId) === state.picCenterId
 export const picManagesResearcher = (state, researcherId) =>
   isPic(state?.role) && (state.researchers ?? []).some(row => row.id === Number(researcherId) && picManagesCenter(state, row.pusat_riset_id))
+// Kepala Pusat Riset (Kapus) hanya melihat data pusat risetnya (state.picCenterId, dari pusat_riset.head_profile_id)
+// dan memverifikasi transaksi, RPD, serta SPPD periset pusat itu; ia tidak mengubah data periset, tidak membuat
+// ajuan, dan tidak mengelola pembelian. 202612300005_kapus_role.sql menerapkan batas yang sama di database.
+export const isKapus = role => role === 'kapus'
+// Peran yang terikat pada satu pusat riset (PIC dan Kapus).
+export const isCenterRole = role => isPic(role) || isKapus(role)
+export const reviewsResearcher = (state, researcherId) => isCenterRole(state?.role) && state.picCenterId != null
+  && (state.researchers ?? []).some(row => row.id === Number(researcherId) && row.pusat_riset_id === state.picCenterId)
 // Data periset yang dapat diubah akun ini: semua untuk akses penuh, periset pusat risetnya untuk PIC.
 export const managesResearcher = (state, researcher) => hasFullAccess(state.role) || picManagesCenter(state, researcher?.pusat_riset_id)
 // Transaksi yang dapat diverifikasi akun ini; pengaju tidak dapat memverifikasi pengajuannya sendiri.
 export function canVerifyTransaction(state, trx) {
   if (!trx || trx.created_by === state.auth?.user?.id) return false
-  return hasFullAccess(state.role) || picManagesResearcher(state, trx.researcher_id)
+  return hasFullAccess(state.role) || reviewsResearcher(state, trx.researcher_id)
 }
 
-// Halaman Settings (profil, kata sandi, tampilan) yang dibuka dari menu akun periset dan PIC.
+// Halaman Settings (profil, kata sandi, tampilan) yang dibuka dari menu akun periset, PIC, dan Kapus.
 const settingsPaths = ['/settings/profile', '/settings/password', '/settings/appearance']
 export function canAccessRoute(role, path) {
   const proposalDetails = /^\/proposals\/[1-9]\d*$/.test(path)
   if (hasFullAccess(role)) return true
   if (role === 'pic') return ['/dashboard', '/proposals', '/periset', '/rpd', '/sppd', '/purchases', '/transactions/approvals', '/user-guide', ...settingsPaths].includes(path)
+    || proposalDetails || /^\/verifikasi\/[1-9]\d*$/.test(path)
+  if (role === 'kapus') return ['/dashboard', '/proposals', '/periset', '/rpd', '/sppd', '/purchases', '/transactions/approvals', '/transactions/rpd', '/user-guide', ...settingsPaths].includes(path)
     || proposalDetails || /^\/verifikasi\/[1-9]\d*$/.test(path)
   if (role === 'program') return ['/proposals', '/user-guide', chartsReportPath].includes(path) || proposalDetails
   if (role === 'researcher') return ['/dashboard', '/proposals', '/user-guide', '/rpd', '/sppd', '/transactions/rpd', ...settingsPaths].includes(path) || proposalDetails
@@ -38,17 +48,20 @@ export function canAccessRoute(role, path) {
 export const canManageResearchData = hasFullAccess
 export const canManageRpd = role => hasFullAccess(role) || isPic(role)
 export const canManageResearchers = canManageRpd
-export const canReviewSppd = canManageRpd
+// Memverifikasi ajuan RPD (termasuk tanda barang) dan SPPD: pengelola RPD dan Kapus.
+export const canReviewRpd = role => canManageRpd(role) || isKapus(role)
+export const canReviewSppd = canReviewRpd
 export const canManagePurchases = canManageRpd
-export const canViewPurchases = canManageRpd
+export const canViewPurchases = canReviewRpd
 export const canManageRpdSignatures = hasFullAccess
 // Periset mengunggah dokumen RPD bertanda tangan untuk RPD miliknya; centang TTD tetap oleh pengelola.
 export const canUploadRpdSignedDocuments = role => hasFullAccess(role) || role === 'researcher'
-export const canViewSppd = role => role === 'researcher' || isPic(role) || hasFullAccess(role)
+export const canViewRpdSignatures = role => canUploadRpdSignedDocuments(role) || isKapus(role)
+export const canViewSppd = role => role === 'researcher' || isCenterRole(role) || hasFullAccess(role)
 export const canViewSppdRekap = hasFullAccess
 export const canManageSppdRekap = hasFullAccess
 export const canManageTransactions = hasFullAccess
-export const canReviewTransactions = canManageRpd
+export const canReviewTransactions = canReviewRpd
 export const canManageAccounts = hasFullAccess
 export const types = { PURWARUPA: 'Purwarupa', MODEL: 'Model', UNCLASSIFIED: 'Belum diklasifikasikan' }
 export const organizations = [{ id: 1, name: 'Pusat Riset Nusantara (Demo)' }]
@@ -232,7 +245,7 @@ export function reviewTransaction(state, id, status, note, role, now = new Date(
   if (!canReviewTransaction(trx?.status, status)) throw new Error('Hanya transaksi yang menunggu verifikasi yang dapat disetujui atau ditolak. Transaksi yang sudah disetujui hanya dapat ditolak.')
   const trimmedNote = note.trim()
   if (status === 'REJECTED' && !trimmedNote) throw new Error('Catatan penolakan wajib diisi.')
-  const reviewer = { operator: 'Operator Demo', ketua: 'Ketua Divisi Demo', finance: 'Tim Keuangan Demo', admin: 'Administrator Demo', pic: 'PIC Demo' }[role]
+  const reviewer = { operator: 'Operator Demo', ketua: 'Ketua Divisi Demo', finance: 'Tim Keuangan Demo', admin: 'Administrator Demo', pic: 'PIC Demo', kapus: 'Kepala Pusat Riset Demo' }[role]
   const review = { reviewer, timestamp: now.toISOString(), note: trimmedNote }
   return { ...state, transactions: state.transactions.map(row => row.id === id ? { ...row, status, review } : row) }
 }

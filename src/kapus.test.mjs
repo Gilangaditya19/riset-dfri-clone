@@ -30,22 +30,55 @@ function client(calls) {
   }
 }
 
-test('Ketua Divisi saves the Kapus profile on one center and its own contact', async () => {
+test('Kepala Pusat Riset saves the signer data of its own center and its own contact', async () => {
   const calls = []
   const api = createDfriData(client(calls))
-  const state = { role: 'ketua', auth: { user: { id: 'me' } }, centers: [
-    { id: 1, name: 'Pusat A', head_profile_id: 'me' },
-    { id: 2, name: 'Pusat B', head_profile_id: null },
-    { id: 3, name: 'Pusat C', head_profile_id: 'other', head_account_name: 'Dr. C' },
+  const state = { role: 'kapus', auth: { user: { id: 'me' } }, centers: [
+    { id: 1, name: 'Pusat A', head_profile_id: 'other' },
+    { id: 2, name: 'Pusat B', head_profile_id: 'me' },
   ] }
-  const input = { center_id: '2', head_name: 'Dr. Saya', head_nip: '197501012000031001', head_title: '', head_rank: 'Pembina', signature_city: 'Bogor', phone: '0812', contact_email: '' }
+  // center_id dari form lama diabaikan: pusat riset Kapus diatur di Kelola Akun.
+  const input = { center_id: '1', head_name: 'Dr. Saya', head_nip: '197501012000031001', head_title: '', head_rank: 'Pembina', signature_city: 'Bogor', phone: '0812', contact_email: '' }
   await api.saveKapusProfile(state, input)
   assert.deepEqual(calls.map(call => [call.table, call.update, call.filters]), [
-    ['pusat_riset', { head_profile_id: null }, [['id', 1], ['head_profile_id', 'me']]],
-    ['pusat_riset', { head_name: 'Dr. Saya', head_nip: '197501012000031001', head_title: null, head_rank: 'Pembina', signature_city: 'Bogor', head_profile_id: 'me' }, [['id', 2]]],
+    ['pusat_riset', { head_name: 'Dr. Saya', head_nip: '197501012000031001', head_title: null, head_rank: 'Pembina', signature_city: 'Bogor' }, [['id', 2], ['head_profile_id', 'me']]],
     ['profiles', { phone: '0812', contact_email: null }, [['id', 'me']]],
   ])
-  await assert.rejects(api.saveKapusProfile(state, { ...input, center_id: '3' }), /sudah memiliki Kepala Pusat Riset \(Dr\. C\)/)
+  await assert.rejects(api.saveKapusProfile({ ...state, centers: [state.centers[0]] }, input), /belum ditautkan ke pusat riset/)
   await assert.rejects(api.saveKapusProfile(state, { ...input, head_nip: '' }), /NIP/)
-  await assert.rejects(api.saveKapusProfile({ ...state, role: 'operator' }, input), /Ketua Divisi/)
+  await assert.rejects(api.saveKapusProfile({ ...state, role: 'ketua' }, input), /Hanya akun Kepala Pusat Riset/)
+})
+
+test('Kepala Pusat Riset routes and review rights stay inside its own center', async () => {
+  const { canAccessRoute, canManageRpd, canManageResearchers, canManagePurchases, canReviewRpd, canReviewSppd, canViewPurchases,
+    canViewRpdSignatures, canViewSppd, canVerifyTransaction, managesResearcher, reviewsResearcher } = await import('./demo.mjs')
+  for (const path of ['/dashboard', '/proposals', '/proposals/3', '/periset', '/rpd', '/sppd', '/purchases', '/transactions/approvals', '/transactions/rpd', '/verifikasi/9', '/settings/profile', '/user-guide']) {
+    assert.equal(canAccessRoute('kapus', path), true, path)
+  }
+  for (const path of ['/accounts', '/jenis-anggaran', '/transactions/sppd', '/kwitanku', '/reports/budget-card']) assert.equal(canAccessRoute('kapus', path), false, path)
+  assert.deepEqual([canReviewRpd, canReviewSppd, canViewPurchases, canViewRpdSignatures, canViewSppd].map(can => can('kapus')), [true, true, true, true, true])
+  assert.deepEqual([canManageRpd, canManageResearchers, canManagePurchases].map(can => can('kapus')), [false, false, false])
+  const state = { role: 'kapus', picCenterId: 5, auth: { user: { id: 'me' } }, researchers: [{ id: 2, pusat_riset_id: 5 }, { id: 3, pusat_riset_id: 6 }] }
+  assert.equal(reviewsResearcher(state, 2), true)
+  assert.equal(reviewsResearcher(state, 3), false)
+  assert.equal(reviewsResearcher({ ...state, picCenterId: null }, 2), false)
+  assert.equal(managesResearcher(state, { pusat_riset_id: 5 }), false)
+  assert.equal(canVerifyTransaction(state, { researcher_id: 2, created_by: 'other' }), true)
+  assert.equal(canVerifyTransaction(state, { researcher_id: 2, created_by: 'me' }), false)
+  assert.equal(canVerifyTransaction(state, { researcher_id: 3, created_by: 'other' }), false)
+  const { transactionNotifications } = await import('./transaction-notifications.mjs')
+  assert.deepEqual(transactionNotifications([
+    { id: 1, status: 'PENDING', researcher_id: 2, created_by: 'other', version: 1, description: 'A' },
+    { id: 2, status: 'PENDING', researcher_id: 3, created_by: 'other', version: 1, description: 'B' },
+    { id: 3, status: 'PENDING', researcher_id: null, created_by: 'other', version: 1, description: 'Debet' },
+  ], 'kapus', 'me', state).map(notice => notice.transactionId), [1])
+})
+
+test('accounts: Kepala Pusat Riset needs the center it leads', async () => {
+  const { normalizeAccountInput, roleLabel } = await import('./accounts.mjs')
+  assert.equal(roleLabel('kapus'), 'Kepala Pusat Riset')
+  assert.deepEqual(normalizeAccountInput({ role: 'kapus', display_name: ' Dr. K ', pusat_riset_id: '4' }),
+    { role: 'kapus', display_name: 'Dr. K', researcher_id: null, pusat_riset_id: 4 })
+  assert.throws(() => normalizeAccountInput({ role: 'kapus', display_name: 'K' }), /dipimpin Kepala Pusat Riset/)
+  assert.deepEqual(normalizeAccountInput({ role: 'finance', display_name: 'F', pusat_riset_id: '4' }).pusat_riset_id, null)
 })
