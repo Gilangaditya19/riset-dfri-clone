@@ -73,6 +73,7 @@ main{display:grid;align-content:start;gap:20px;padding:clamp(20px,3vw,40px) clam
 .page-heading h1,.back-heading h1{font-size:clamp(25px,3.3vw,36px);line-height:1.15}
 .page-heading p,.card-title p{margin-top:4px}
 .card{border:1px solid var(--border);border-radius:18px;padding:22px;background:var(--bg);box-shadow:var(--card-shadow)}
+.page-error{max-width:560px;margin:48px auto;display:grid;gap:12px;justify-items:start}
 .card>h2+p,.settings h2+p{margin-top:5px}
 .card>form,.card>.table-scroll,.settings form{margin-top:16px}
 .dashboard-intro,.login-intro{color:white;background:radial-gradient(ellipse at 102% -10%,#9b3049bb,transparent 63%),repeating-linear-gradient(135deg,transparent 0 23px,#ffffff07 24px 25px),linear-gradient(125deg,#132342,#263f71);border-radius:22px;box-shadow:0 12px 28px #16294f24}

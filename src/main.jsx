@@ -24,6 +24,7 @@ import { linkedResearcherFields, sortedTimProgramPeople, timProgramPersonLabel, 
 import { guideSectionId, normalizeGuidePath } from './user-guide.mjs'
 import { roleLabel } from './accounts.mjs'
 import { handoffToken, timProgramHandoffPath, timProgramLoginUrl, timProgramWebUrl } from './tim-program-login.mjs'
+import { isChunkLoadError, reloadOnceForStaleChunk } from './stale-chunk.mjs'
 import '@fontsource-variable/roboto-condensed'
 import '@fontsource-variable/source-serif-4'
 import '@fontsource-variable/source-code-pro'
@@ -283,7 +284,7 @@ function Workspace({ api, user }) {
   }
   document.title = heading + ' — ' + portalName
   return <Shell path={path} heading={heading} notificationTransactions={notificationSnapshot.transactions}
-    notificationRpdRequests={notificationSnapshot.rpdRequests} {...props}>{page || <><h1>{heading}</h1><Link to="/dashboard">Kembali ke Dashboard</Link></>}</Shell>
+    notificationRpdRequests={notificationSnapshot.rpdRequests} {...props}><PageBoundary key={path}>{page || <><h1>{heading}</h1><Link to="/dashboard">Kembali ke Dashboard</Link></>}</PageBoundary></Shell>
 }
 
 function SiteFrame({ brandPath, navigation, account, children }) {
@@ -308,6 +309,24 @@ function SiteFrame({ brandPath, navigation, account, children }) {
       <p className="site-footer-credit" lang="en">Created by Gilang Aditya</p>
     </footer>
   </div>
+}
+const reloadForStaleChunk = () => reloadOnceForStaleChunk(window.sessionStorage, Date.now(), () => window.location.reload())
+// File halaman dari deploy lama gagal dimuat: muat ulang sekali agar browser mengambil versi terbaru.
+window.addEventListener('vite:preloadError', event => { if (reloadForStaleChunk()) event.preventDefault() })
+// Kesalahan saat menampilkan halaman diganti pesan dan tombol muat ulang, bukan layar putih.
+class PageBoundary extends React.Component {
+  state = { error: null }
+  static getDerivedStateFromError(error) { return { error } }
+  componentDidCatch(error) { if (isChunkLoadError(error)) reloadForStaleChunk() }
+  render() {
+    const { error } = this.state
+    if (!error) return this.props.children
+    return <section className="card page-error" role="alert">
+      <h2>Halaman tidak dapat ditampilkan</h2>
+      <p>{isChunkLoadError(error) ? 'Aplikasi baru saja diperbarui. Muat ulang halaman untuk memakai versi terbaru.' : 'Terjadi kesalahan saat menampilkan halaman ini. Muat ulang halaman; jika masih terjadi, hubungi admin.'}</p>
+      <button className="button primary" type="button" onClick={() => window.location.reload()}><RefreshCcw size={16} aria-hidden="true" />Muat ulang halaman</button>
+    </section>
+  }
 }
 class BackgroundBoundary extends React.Component {
   state = { failed: false }
@@ -1381,4 +1400,4 @@ function PasswordSettings({ changePassword }) {
   </>
 }
 
-createRoot(document.getElementById('root')).render(<><App api={dfri} /><ActionToaster /></>)
+createRoot(document.getElementById('root')).render(<><PageBoundary><App api={dfri} /></PageBoundary><ActionToaster /></>)
