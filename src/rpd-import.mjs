@@ -26,6 +26,7 @@ const fieldHeaders = {
   estimated_unit_price: ['Perkiraan Harga Satuan (Rp)', 'Perkiraan Harga Satuan', 'Harga Satuan (Rp)', 'Harga Satuan', 'Harga (Rp)', 'Harga'],
   origin: ['Asal Barang untuk HPS', 'Asal Barang', 'Asal HPS', 'Asal', 'Origin'],
   receiving_location: ['Lokasi Penerimaan Barang', 'Lokasi Penerimaan', 'Lokasi'],
+  output_description: ['Keluaran / Peruntukan Barang', 'Keluaran Barang', 'Peruntukan Barang', 'Keluaran', 'Peruntukan', 'Output', 'Kegunaan', 'Hasil Akhir'],
   reference_url: ['Link Referensi Barang', 'Link Referensi', 'Referensi Barang', 'Referensi', 'Link', 'URL'],
 }
 const fieldByHeader = new Map(Object.entries(fieldHeaders).flatMap(([field, labels]) =>
@@ -183,6 +184,7 @@ export function parseRpdImportRows(headers, rows, receivingLocation, strict = is
       receiving_location: receivingLocation || text('receiving_location'),
       reference_url: strict || /^https?:\/\//i.test(reference) ? reference : '',
     }
+    if (text('output_description')) item.output_description = text('output_description')
     if (priceFromUnit) item.price_from_unit = true
     try {
       parsedRows.push({ source_row: rowNumber, item: strict ? normalizeRpdItems([item], receivingLocation)[0] : item })
