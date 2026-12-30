@@ -74,6 +74,8 @@ test('prepares one Excel row per item with its RPD and proposal details', () => 
     estimated_total: 64000,
     receiving_location: item.receiving_location,
     reference_url: item.reference_url,
+    output_description: '',
+    output_image_path: '',
   })
   assert.equal(rows[1].item_number, 2)
   assert.equal(rows[1].item_name, 'Adaptor')
