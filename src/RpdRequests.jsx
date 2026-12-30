@@ -49,12 +49,15 @@ function createItem(item = {}) {
     origin: rpdHpsOrigin(item.origin),
     receiving_location: item.receiving_location ?? '',
     reference_url: item.reference_url ?? '',
+    output_description: item.output_description ?? '',
+    output_image_path: item.output_image_path ?? null,
     ...rpdItemMarks(item),
     file: null,
+    output_file: null,
   }
 }
 
-function RpdImage({ api, path }) {
+function RpdImage({ api, path, alt = 'Gambar barang RPD' }) {
   const [result, setResult] = useState(null)
   useEffect(() => {
     let active = true
@@ -68,7 +71,7 @@ function RpdImage({ api, path }) {
   if (!path) return '—'
   if (result?.path !== path) return <span>Memuat gambar…</span>
   if (result.error) return <span className="error" role="alert">{result.error}</span>
-  return <a href={result.url} target="_blank" rel="noreferrer"><img className="rpd-item-image" src={result.url} alt="Gambar barang RPD" /></a>
+  return <a href={result.url} target="_blank" rel="noreferrer"><img className="rpd-item-image" src={result.url} alt={alt} /></a>
 }
 
 // Hasil verifikasi satu barang: dapat dibeli atau tidak, dan jenis modal/bahan.
@@ -86,8 +89,8 @@ function RpdItemTable({ items, api, onMarkChange, disabled }) {
   const reviewing = Boolean(onMarkChange)
   const showMarks = reviewing || items.some(item => Object.keys(rpdItemMarks(item)).length)
   const excluded = items.some(item => !isRpdItemPurchasable(item))
-  const labels = ['No', ...(showMarks ? ['Verifikasi'] : []), 'Nama Barang', 'Gambar Barang', 'Spesifikasi Teknis', 'Merek dan Tipe', 'Justifikasi/Urgensi Kebutuhan', 'Jumlah', 'Satuan', 'Perkiraan Harga Satuan (Rp)', 'Perkiraan Harga Total', 'Lokasi Penerimaan Barang', 'Link Referensi Barang']
-  const leading = showMarks ? 9 : 8
+  const labels = ['No', ...(showMarks ? ['Verifikasi'] : []), 'Nama Barang', 'Gambar Barang', 'Spesifikasi Teknis', 'Merek dan Tipe', 'Justifikasi/Urgensi Kebutuhan', 'Keluaran / Peruntukan', 'Jumlah', 'Satuan', 'Perkiraan Harga Satuan (Rp)', 'Perkiraan Harga Total', 'Lokasi Penerimaan Barang', 'Link Referensi Barang']
+  const leading = showMarks ? 10 : 9
   const rejectedCount = items.filter(item => !isRpdItemPurchasable(item)).length
   return <>{!reviewing && rejectedCount > 0 && <p className="rpd-rejected-note" role="note">
     {rejectedCount} barang ditolak saat verifikasi (baris dicoret) dan tidak akan tercetak di PDF maupun ekspor Excel RPD/HPS.
@@ -109,6 +112,8 @@ function RpdItemTable({ items, api, onMarkChange, disabled }) {
       </> : <RpdItemMarks item={item} />}</td>}
       <td>{item.item_name}<small>{RPD_HPS_ORIGINS[rpdHpsOrigin(item.origin)]?.label ?? 'Asal belum ditentukan'}</small></td><td><RpdImage api={api} path={item.image_path} /></td>
       <td>{item.technical_specification}</td><td>{item.brand_type}</td><td>{item.justification}</td>
+      <td className="rpd-item-output">{item.output_description || (!item.output_image_path && '—')}
+        {item.output_image_path && <RpdImage api={api} path={item.output_image_path} alt={'Sketsa peruntukan ' + item.item_name} />}</td>
       <td className="rpd-cell-center">{item.quantity}</td><td className="rpd-cell-center">{item.unit}</td><td className="rpd-price">{rupiah(item.estimated_unit_price)}</td>
       <td className="rpd-price">{rupiah(Math.round(Number(item.quantity) * Number(item.estimated_unit_price)))}</td>
       <td>{item.receiving_location}</td><td>{item.reference_url ? <a href={item.reference_url} target="_blank" rel="noreferrer">Buka referensi</a> : '—'}</td>
@@ -580,8 +585,8 @@ export default function RpdRequests({ state, api, write, saving }) {
 
   function requestRpdImport() {
     const hasExistingData = items.some(item =>
-      item.file || item.image_path ||
-      [item.item_name, item.technical_specification, item.brand_type, item.justification,
+      item.file || item.image_path || item.output_file || item.output_image_path ||
+      [item.item_name, item.output_description, item.technical_specification, item.brand_type, item.justification,
         item.unit, item.estimated_unit_price, item.reference_url].some(value => String(value ?? '').trim()))
     if (hasExistingData && !window.confirm('Impor Excel akan mengganti seluruh daftar barang yang sedang diedit. Lanjutkan?')) return
     rpdImportInput.current?.click()
@@ -670,20 +675,24 @@ export default function RpdRequests({ state, api, write, saving }) {
       return
     }
     const uploaded = []
-    const oldPaths = (editing?.items ?? []).map(item => item.image_path).filter(Boolean)
+    const oldPaths = (editing?.items ?? []).flatMap(item => [item.image_path, item.output_image_path]).filter(Boolean)
     const researcherId = reviewerView ? Number(selectedResearcherId) : ownResearcher.id
     let savedItems = normalized
     try {
       await write(async client => {
         savedItems = await Promise.all(normalized.map(async (item, index) => {
-          const file = items[index].file
+          const { file, output_file: outputFile } = items[index]
           const imagePath = file ? await client.uploadRpdImage(state, file, researcherId) : item.image_path
           if (file) uploaded.push(imagePath)
-          return { ...item, image_path: imagePath }
+          const outputImagePath = outputFile ? await client.uploadRpdImage(state, outputFile, researcherId) : item.output_image_path
+          if (outputFile) uploaded.push(outputImagePath)
+          const saved = { ...item, image_path: imagePath }
+          if (outputImagePath) saved.output_image_path = outputImagePath
+          return saved
         }))
         await client.saveRpdRequest(state, { items: savedItems, status, researcher_id: researcherId }, editingId === 'new' ? null : editingId)
       })
-      const currentPaths = new Set(savedItems.map(item => item.image_path).filter(Boolean))
+      const currentPaths = new Set(savedItems.flatMap(item => [item.image_path, item.output_image_path]).filter(Boolean))
       for (const path of oldPaths.filter(oldPath => !currentPaths.has(oldPath))) {
         try {
           await api.removeRpdImage(state, path)
@@ -710,7 +719,7 @@ export default function RpdRequests({ state, api, write, saving }) {
     if (!window.confirm('Hapus draf RPD ini?')) return
     try {
       await write(client => client.deleteRpdRequest(state, request.id))
-      const imagePaths = request.items.map(item => item.image_path).filter(Boolean)
+      const imagePaths = request.items.flatMap(item => [item.image_path, item.output_image_path]).filter(Boolean)
       for (const path of imagePaths) {
         try {
           await api.removeRpdImage(state, path)
@@ -869,6 +878,26 @@ export default function RpdRequests({ state, api, write, saving }) {
               <Field label="Spesifikasi Teknis"><textarea value={item.technical_specification} maxLength="2000" required onChange={event => updateItem(item.item_id, { technical_specification: event.target.value })} /></Field>
               <Field label="Merek dan Tipe"><input value={item.brand_type} maxLength="200" required onChange={event => updateItem(item.item_id, { brand_type: event.target.value })} /></Field>
               <Field label="Justifikasi/Urgensi Kebutuhan"><textarea value={item.justification} maxLength="2000" required onChange={event => updateItem(item.item_id, { justification: event.target.value })} /></Field>
+              <Field label="Keluaran / Peruntukan Barang (opsional)">
+                <textarea value={item.output_description} maxLength="2000" placeholder="Contoh: dipasang pada bagian sirip roket RX-450 sebagai aktuator kendali; hasil akhirnya purwarupa roket yang diuji terbang."
+                  onChange={event => updateItem(item.item_id, { output_description: event.target.value })} />
+                <small>Tuliskan untuk apa barang ini dipakai dalam hasil akhir penelitian.</small>
+              </Field>
+              <Field label="Foto Sketsa Peruntukan (opsional, JPG/PNG/WebP)">
+                <input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving || importing} onChange={event => {
+                  const file = event.target.files?.[0]
+                  if (file && (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > MAX_IMAGE_INPUT_BYTES)) {
+                    toast.error('Sketsa harus JPG, PNG, atau WebP dan maksimal 30 MB. Foto besar diperkecil otomatis sebelum diunggah.')
+                    event.target.value = ''
+                    return
+                  }
+                  updateItem(item.item_id, { output_file: file ?? null, output_image_path: file ? null : item.output_image_path })
+                }} />
+                {item.output_file && <small>Dipilih: {item.output_file.name}</small>}
+                {!item.output_file && item.output_image_path && <small>Sketsa tersimpan tersedia. <button type="button" className="link-button" disabled={saving || importing}
+                  onClick={() => updateItem(item.item_id, { output_image_path: null })}>Hapus sketsa</button></small>}
+                <small>Misalnya sketsa posisi barang pada rangkaian atau purwarupa hasil penelitian.</small>
+              </Field>
               {!receivingLocation && <Field label="Lokasi Penerimaan Barang">
                 <input value={item.receiving_location} maxLength="500" required onChange={event => updateItem(item.item_id, { receiving_location: event.target.value })} />
               </Field>}

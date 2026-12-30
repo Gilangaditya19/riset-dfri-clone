@@ -127,6 +127,8 @@ export function normalizeRpdItems(items, receivingLocation) {
     const location = String(receivingLocation ?? item.receiving_location ?? '').trim()
     const reference = String(item.reference_url ?? '').trim()
     const imagePath = String(item.image_path ?? '').trim() || null
+    const outputDescription = String(item.output_description ?? '').trim()
+    const outputImagePath = String(item.output_image_path ?? '').trim()
 
     if (!itemId || ids.has(itemId)) throw new Error('Setiap barang RPD harus memiliki ID unik.')
     if (!itemName || itemName.length > 200) throw new Error('Isi nama barang (maksimal 200 karakter).')
@@ -139,6 +141,7 @@ export function normalizeRpdItems(items, receivingLocation) {
     if (!Object.hasOwn(RPD_HPS_ORIGINS, origin)) throw new Error('Pilih asal barang untuk perhitungan HPS.')
     if (!Number.isSafeInteger(Math.round(quantity * estimatedUnitPrice)) || Math.round(quantity * estimatedUnitPrice) <= 0) throw new Error('Perkiraan harga total melebihi batas nilai yang didukung.')
     if (!location || location.length > 500) throw new Error('Isi lokasi penerimaan barang (maksimal 500 karakter).')
+    if (outputDescription.length > 2000) throw new Error('Keluaran/peruntukan barang maksimal 2000 karakter.')
     if (reference && (reference.length > 2000 || !/^https?:\/\//i.test(reference))) throw new Error('Link referensi harus berupa URL HTTP atau HTTPS.')
 
     ids.add(itemId)
@@ -156,6 +159,8 @@ export function normalizeRpdItems(items, receivingLocation) {
       origin,
       receiving_location: location,
       reference_url: reference || null,
+      ...(outputDescription ? { output_description: outputDescription } : {}),
+      ...(outputImagePath ? { output_image_path: outputImagePath } : {}),
       ...rpdItemMarks(item),
     }
   })

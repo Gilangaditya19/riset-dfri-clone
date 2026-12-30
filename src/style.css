@@ -288,7 +288,11 @@ td.empty{text-align:center;color:var(--muted);padding:26px}
 .request-timeline-rejected svg{color:var(--maroon)}
 .rpd-review-note{color:var(--maroon)!important}
 .rpd-items-scroll{max-width:100%}
-.rpd-items-table{min-width:1500px}
+.rpd-items-table{min-width:1700px}
+.rpd-items-table td.rpd-item-output{min-width:180px}
+.rpd-item-output .rpd-item-image{margin-top:6px}
+.link-button{background:none;border:0;padding:0;color:var(--button);text-decoration:underline;cursor:pointer;font:inherit}
+.link-button:disabled{cursor:default;opacity:.6}
 .rpd-items-table td{white-space:normal;min-width:90px;max-width:240px;vertical-align:top}
 .rpd-items-table td.rpd-cell-center{text-align:center;min-width:48px}
 .rpd-items-table td.rpd-item-review{min-width:150px}

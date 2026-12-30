@@ -470,3 +470,14 @@ test('rejected items are left out of RPD/HPS exports and renumbered', () => {
   assert.deepEqual(rows.map(row => [row.item_number, row.item_name]), [[1, 'B'], [2, 'C']])
   assert.deepEqual(rpdExportRows([{ ...request, items: [request.items[0]] }], [], [], []), [])
 })
+
+test('RPD items keep an optional output description and sketch', () => {
+  const base = { item_id: 'a', item_name: 'A', technical_specification: 's', brand_type: 'b', justification: 'j', quantity: 1, unit: 'pcs', estimated_unit_price: 1000, origin: 'domestic', receiving_location: 'L' }
+  const [plain, filled] = normalizeRpdItems([base, { ...base, item_id: 'b', output_description: '  Dipasang di sirip roket  ', output_image_path: 'u/sketsa.png' }])
+  assert.equal('output_description' in plain || 'output_image_path' in plain, false)
+  assert.deepEqual([filled.output_description, filled.output_image_path], ['Dipasang di sirip roket', 'u/sketsa.png'])
+  assert.throws(() => normalizeRpdItems([{ ...base, output_description: 'x'.repeat(2001) }]), /Keluaran/)
+  const [imported] = parseRpdImportRows(['Nama Barang', 'Jumlah', 'Satuan', 'Harga Satuan', 'Peruntukan'],
+    [{ rowNumber: 2, values: ['Sensor', 1, 'pcs', 1000, 'Modul telemetri roket'] }], 'Pusat Riset', false)
+  assert.equal(imported.output_description, 'Modul telemetri roket')
+})
