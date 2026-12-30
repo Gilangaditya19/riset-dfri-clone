@@ -273,8 +273,9 @@ td.empty{text-align:center;color:var(--muted);padding:26px}
 .rpd-print-meta dd{margin:0;overflow-wrap:anywhere}
 .rpd-print-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:6.5pt}
 .rpd-print-table th,.rpd-print-table td{border:1px solid #222;padding:1.5mm;vertical-align:middle;overflow-wrap:anywhere}
-.rpd-print-table th{font-size:6pt;text-align:center;font-weight:700}
-.rpd-print-table td:nth-child(1),.rpd-print-table td:nth-child(7),.rpd-print-table td:nth-child(8),.rpd-print-table td:nth-child(9),.rpd-print-table td:nth-child(10){text-align:center}
+.rpd-print-table th{font-size:6pt;text-align:center;font-weight:700;white-space:normal}
+.rpd-print-table td:nth-child(1),.rpd-print-table td:nth-child(8),.rpd-print-table td:nth-child(9),.rpd-print-table td:nth-child(10),.rpd-print-table td:nth-child(11){text-align:center}
+.rpd-print-table td:nth-child(7) .rpd-item-image{margin:1mm 0 0;max-height:24mm}
 .rpd-print-table tr{break-inside:avoid;page-break-inside:avoid}
 .rpd-print-table tfoot th,.rpd-print-table tfoot td{font-weight:700;border-top:2px solid #222}
 .rpd-print-table tfoot td:nth-child(3){text-align:right}

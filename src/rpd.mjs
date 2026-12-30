@@ -87,6 +87,8 @@ export function rpdExportRows(requests, researchers, proposals, centers) {
       estimated_total: Math.round(Number(item.quantity) * Number(item.estimated_unit_price)),
       receiving_location: item.receiving_location,
       reference_url: item.reference_url ?? '',
+      output_description: item.output_description ?? '',
+      output_image_path: item.output_image_path ?? '',
     }))
   })
 }

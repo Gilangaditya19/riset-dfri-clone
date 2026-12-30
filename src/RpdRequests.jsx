@@ -22,14 +22,27 @@ const rpdExportColumns = [
   { header: 'Spesifikasi Teknis', width: 28 },
   { header: 'Merek dan Tipe', width: 16 },
   { header: 'Justifikasi/Urgensi Kebutuhan', width: 25 },
+  { header: 'Keluaran / Peruntukan', width: 25 },
   { header: 'Jumlah', width: 9 },
   { header: 'Satuan', width: 9 },
   { header: 'Perkiraan Harga Satuan [Rp]', width: 15 },
   { header: 'Perkiraan Harga Total', width: 15 },
-  { header: 'Lokasi Penerimaan Barang', width: 27 },
-  { header: 'Link Referensi Barang', width: 30 },
+  { header: 'Lokasi Penerimaan Barang', width: 22 },
+  { header: 'Link Referensi Barang', width: 25 },
 ]
 const rpdExportTotalWidth = rpdExportColumns.reduce((total, column) => total + column.width, 0)
+// Nomor kolom Excel (mulai 1) dan hurufnya, dihitung dari judul agar tidak bergeser saat kolom ditambah.
+const rpdExportCol = header => rpdExportColumns.findIndex(column => column.header === header) + 1
+const RPD_COL = {
+  image: rpdExportCol('Gambar Barang'),
+  output: rpdExportCol('Keluaran / Peruntukan'),
+  quantity: rpdExportCol('Jumlah'),
+  unit: rpdExportCol('Satuan'),
+  price: rpdExportCol('Perkiraan Harga Satuan [Rp]'),
+  total: rpdExportCol('Perkiraan Harga Total'),
+  link: rpdExportCol('Link Referensi Barang'),
+}
+const RPD_LAST = String.fromCharCode(64 + rpdExportColumns.length)
 
 function Field({ label, children }) {
   return <label className="field"><span>{label}</span>{children}</label>
@@ -349,7 +362,7 @@ export default function RpdRequests({ state, api, write, saving }) {
       const border = { style: 'thin', color: { argb: 'FF222222' } }
       const requestsWithRows = requestDetails.filter(({ request }) => rowsByRequest.has(request.id))
       const columns = rpdExportColumns.map((column, index) =>
-        isHps && index === 8 ? { ...column, header: 'Harga Perkiraan Sendiri [Rp]' } : column)
+        isHps && index === RPD_COL.price - 1 ? { ...column, header: 'Harga Perkiraan Sendiri [Rp]' } : column)
 
       for (const { request, researcher, proposal, center, centerName } of requestsWithRows) {
         const worksheet = workbook.addWorksheet((isHps ? 'HPS RPD ' : 'RPD ') + request.id, {
@@ -364,11 +377,7 @@ export default function RpdRequests({ state, api, write, saving }) {
           fitToHeight: 0,
           margins: { left: 0.25, right: 0.25, top: 0.35, bottom: 0.35, header: 0.1, footer: 0.1 },
         }
-        worksheet.mergeCells('D1:L1')
-        worksheet.mergeCells('D2:L2')
-        worksheet.mergeCells('D3:L3')
-        worksheet.mergeCells('D4:L4')
-        worksheet.mergeCells('D5:L5')
+        for (let rowNumber = 1; rowNumber <= 5; rowNumber += 1) worksheet.mergeCells('D' + rowNumber + ':' + RPD_LAST + rowNumber)
         worksheet.getCell('D1').value = 'ORGANISASI RISET PENERBANGAN DAN ANTARIKSA'
         worksheet.getCell('D2').value = 'Jalan Raya Jakarta-Bogor KM. 46, Cibinong, Jawa Barat 16911'
         worksheet.getCell('D3').value = 'Telepon/WA: 081110684678  |  Surel: orpa@brin.go.id'
@@ -381,7 +390,7 @@ export default function RpdRequests({ state, api, write, saving }) {
           worksheet.getCell('D' + rowNumber).alignment = { horizontal: 'center', vertical: 'middle' }
         }
         worksheet.getRow(6).height = 8
-        for (let column = 1; column <= 12; column += 1) {
+        for (let column = 1; column <= columns.length; column += 1) {
           worksheet.getCell(6, column).border = { bottom: { style: 'medium', color: { argb: 'FF222222' } } }
         }
 
@@ -394,7 +403,7 @@ export default function RpdRequests({ state, api, write, saving }) {
         metadata.forEach(([label, value], index) => {
           const rowNumber = index + 8
           worksheet.mergeCells('A' + rowNumber + ':B' + rowNumber)
-          worksheet.mergeCells('D' + rowNumber + ':L' + rowNumber)
+          worksheet.mergeCells('D' + rowNumber + ':' + RPD_LAST + rowNumber)
           worksheet.getCell('A' + rowNumber).value = label
           worksheet.getCell('C' + rowNumber).value = ':'
           worksheet.getCell('D' + rowNumber).value = value
@@ -425,6 +434,7 @@ export default function RpdRequests({ state, api, write, saving }) {
             itemRow.technical_specification,
             itemRow.brand_type,
             itemRow.justification,
+            itemRow.output_description || (itemRow.output_image_path ? '' : '—'),
             itemRow.quantity,
             itemRow.unit,
             isHps ? itemRow.hps_unit_price : itemRow.estimated_unit_price,
@@ -437,17 +447,44 @@ export default function RpdRequests({ state, api, write, saving }) {
           const lineCount = Math.max(
             1,
             ...[itemRow.item_name, itemRow.technical_specification, itemRow.brand_type, itemRow.justification,
-              itemRow.receiving_location, itemRow.reference_url].map((value, index) =>
+              itemRow.output_description, itemRow.receiving_location, itemRow.reference_url].map((value, index) =>
               String(value ?? '').split(/\r?\n/).reduce((total, line) =>
-                total + Math.max(1, Math.ceil(line.length / [20, 28, 16, 25, 27, 30][index])), 0)),
+                total + Math.max(1, Math.ceil(line.length / [20, 28, 16, 25, 25, 22, 25][index])), 0)),
           )
-          excelRow.height = Math.min(180, Math.max(92, lineCount * 12 + 12))
+          // Sketsa keluaran diletakkan di bawah teks keluaran pada sel yang sama.
+          const outputTextHeight = itemRow.output_description
+            ? String(itemRow.output_description).split(/\r?\n/).reduce((total, line) => total + Math.max(1, Math.ceil(line.length / 25)), 0) * 12 + 6
+            : 0
+          excelRow.height = itemRow.output_image_path
+            ? Math.min(260, Math.max(92, lineCount * 12 + 12, outputTextHeight + 90))
+            : Math.min(180, Math.max(92, lineCount * 12 + 12))
+          const centered = [1, RPD_COL.quantity, RPD_COL.unit, RPD_COL.price, RPD_COL.total]
           excelRow.eachCell({ includeEmpty: true }, cell => {
-            cell.font = { name: 'Arial', size: 8, color: cell.col === 12 && itemRow.reference_url ? { argb: 'FF0563C1' } : { argb: 'FF111111' } }
-            cell.alignment = { horizontal: [1, 7, 8, 9, 10].includes(cell.col) ? 'center' : 'left', vertical: 'middle', wrapText: true }
+            cell.font = { name: 'Arial', size: 8, color: cell.col === RPD_COL.link && itemRow.reference_url ? { argb: 'FF0563C1' } : { argb: 'FF111111' } }
+            cell.alignment = { horizontal: centered.includes(cell.col) ? 'center' : 'left',
+              vertical: cell.col === RPD_COL.output && itemRow.output_image_path ? 'top' : 'middle', wrapText: true }
             cell.border = { top: border, right: border, bottom: border, left: border }
           })
-          excelRow.getCell(12).font = { name: 'Arial', size: 8, color: { argb: 'FF0563C1' }, underline: true }
+          excelRow.getCell(RPD_COL.link).font = { name: 'Arial', size: 8, color: { argb: 'FF0563C1' }, underline: true }
+
+          if (itemRow.output_image_path) {
+            try {
+              const imageUrl = await api.getRpdImageUrl(itemRow.output_image_path)
+              const image = await rasterizeImage(imageUrl, 320, 240)
+              const imageId = workbook.addImage({ base64: image.dataUrl, extension: 'png' })
+              const rowPx = excelRow.height * 4 / 3
+              const topPx = outputTextHeight * 4 / 3
+              const scale = Math.min(1, 160 / image.width, (rowPx - topPx - 8) / image.height)
+              const width = image.width * scale
+              const height = image.height * scale
+              worksheet.addImage(imageId, {
+                tl: { col: RPD_COL.output - 1 + 0.04, row: rowNumber - 1 + (topPx + 4) / rowPx },
+                ext: { width, height },
+              })
+            } catch (err) {
+              throw new Error('Sketsa keluaran "' + itemRow.item_name + '" gagal dimuat: ' + err.message)
+            }
+          }
 
           if (itemRow.image_path) {
             try {
@@ -458,7 +495,7 @@ export default function RpdRequests({ state, api, write, saving }) {
               const width = image.width * scale
               const height = image.height * scale
               worksheet.addImage(imageId, {
-                tl: { col: 2 + (140 - width) / 140 / 2, row: rowNumber - 1 + (excelRow.height * 4 / 3 - height) / (excelRow.height * 4 / 3) / 2 },
+                tl: { col: RPD_COL.image - 1 + (140 - width) / 140 / 2, row: rowNumber - 1 + (excelRow.height * 4 / 3 - height) / (excelRow.height * 4 / 3) / 2 },
                 ext: { width, height },
               })
             } catch (err) {
@@ -471,19 +508,22 @@ export default function RpdRequests({ state, api, write, saving }) {
         if (!Number.isFinite(total) || total > Number.MAX_SAFE_INTEGER) {
           throw new Error((isHps ? 'Total HPS' : 'Total perkiraan harga RPD') + ' melebihi batas nilai yang didukung.')
         }
-        const totalRow = worksheet.addRow(['', '', '', '', '', '', '', '', 'Total', total, '', ''])
+        const totalValues = columns.map(() => '')
+        totalValues[RPD_COL.price - 1] = 'Total'
+        totalValues[RPD_COL.total - 1] = total
+        const totalRow = worksheet.addRow(totalValues)
         totalRow.height = 22
-        for (const column of [9, 10]) {
+        for (const column of [RPD_COL.price, RPD_COL.total]) {
           const cell = totalRow.getCell(column)
           cell.font = { name: 'Arial', size: 9, bold: true }
-          cell.alignment = { horizontal: column === 9 ? 'left' : 'right', vertical: 'middle' }
+          cell.alignment = { horizontal: column === RPD_COL.price ? 'left' : 'right', vertical: 'middle' }
           cell.border = { top: border, right: border, bottom: border, left: border }
         }
-        worksheet.getColumn(9).numFmt = '#,##0.00'
-        worksheet.getColumn(10).numFmt = isHps ? '#,##0.00' : '#,##0'
-        worksheet.autoFilter = { from: 'A13', to: 'L13' }
+        worksheet.getColumn(RPD_COL.price).numFmt = '#,##0.00'
+        worksheet.getColumn(RPD_COL.total).numFmt = isHps ? '#,##0.00' : '#,##0'
+        worksheet.autoFilter = { from: 'A13', to: RPD_LAST + '13' }
         if (!isHps) {
-          // Same layout as the printed RPD: approver on the left (A–E), proposer on the right (H–L).
+          // Same layout as the printed RPD: approver on the left (A–E), proposer on the right (the last five columns).
           const { place, date, approver, proposer } = rpdSignatures({ request, researcher, proposal, center })
           const lines = [
             ['', (place || '..........') + ', ' + date],
@@ -497,7 +537,7 @@ export default function RpdRequests({ state, api, write, saving }) {
           for (const [left, right, kind] of lines) {
             const row = worksheet.addRow([])
             row.height = left || right ? 16 : 20
-            for (const [range, value] of [['A' + row.number + ':E' + row.number, left], ['H' + row.number + ':L' + row.number, right]]) {
+            for (const [range, value] of [['A' + row.number + ':E' + row.number, left], [String.fromCharCode(64 + columns.length - 4) + row.number + ':' + RPD_LAST + row.number, right]]) {
               worksheet.mergeCells(range)
               const cell = worksheet.getCell(range.split(':')[0])
               cell.value = value
@@ -506,7 +546,7 @@ export default function RpdRequests({ state, api, write, saving }) {
             }
           }
         }
-        worksheet.pageSetup.printArea = 'A1:L' + worksheet.lastRow.number
+        worksheet.pageSetup.printArea = 'A1:' + RPD_LAST + worksheet.lastRow.number
       }
 
       const buffer = await workbook.xlsx.writeBuffer()
@@ -950,6 +990,8 @@ export default function RpdRequests({ state, api, write, saving }) {
             <td>{item.technical_specification}</td>
             <td>{item.brand_type}</td>
             <td>{item.justification}</td>
+            <td>{item.output_description || (!item.output_image_path && '—')}
+              {item.output_image_path && <RpdImage api={api} path={item.output_image_path} alt={'Sketsa peruntukan ' + item.item_name} />}</td>
             <td>{item.quantity}</td>
             <td>{item.unit}</td>
             <td>{rupiah(item.estimated_unit_price)}</td>
@@ -957,7 +999,7 @@ export default function RpdRequests({ state, api, write, saving }) {
             <td>{item.receiving_location}</td>
             <td>{item.reference_url ? <a href={item.reference_url}>{item.reference_url}</a> : '—'}</td>
           </tr>)}          </tbody><tfoot><tr>
-            <td colSpan={8}></td><th scope="row">Total</th><td>{rupiah(rpdPurchasableTotal(request.items))}</td><td colSpan={2}></td>
+            <td colSpan={RPD_COL.price - 1}></td><th scope="row">Total</th><td>{rupiah(rpdPurchasableTotal(request.items))}</td><td colSpan={2}></td>
           </tr></tfoot>
         </table>
         <RpdSignatureBlock signatures={rpdSignatures({ request, researcher, proposal, center })} />
