@@ -1,4 +1,4 @@
-import { approvedTotal, canManageAccounts, canManagePurchases, canManageResearchData, canManageResearchers, canManageRpd, canManageRpdSignatures, canUploadRpdSignedDocuments, canReviewSppd, canVerifyTransaction, managesResearcher, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, isPic, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
+import { approvedTotal, canManageAccounts, canManagePurchases, canManageResearchData, canManageResearchers, canManageRpd, canManageRpdSignatures, canReviewRpd, canReviewSppd, canUploadRpdSignedDocuments, canVerifyTransaction, canViewRpdSignatures, reviewsResearcher, managesResearcher, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, isPic, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
 import { isDebit } from './transaction-ledger.mjs'
 import { applyRpdItemMarks, createRpdId, isRpdItemPurchasable, normalizeNip, normalizeRpdItems } from './rpd.mjs'
 import { validatePurchaseDocument } from './purchase-rekap.mjs'
@@ -9,7 +9,7 @@ import { compressImage } from './image-compress.mjs'
 import { mapAccount, normalizeAccountInput, normalizeNewAccountInput } from './accounts.mjs'
 import { fundingTypeUsage, missingFundingTypes, normalizeFundingTypeInput } from './funding-types.mjs'
 import { normalizeKode, researcherWithKode } from './researcher-filter.mjs'
-import { normalizeContact, normalizeKapusFields } from './kapus.mjs'
+import { normalizeContact, normalizeKapusFields, ownKapusCenter } from './kapus.mjs'
 
 export const proposalStatuses = { DRAFT: 'Draf', ACTIVE: 'Aktif', COMPLETED: 'Selesai' }
 export const minPasswordLength = 6
@@ -225,9 +225,11 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       return () => { void client.removeChannel(channel) }
     },
     async loadNotificationTransactions() {
-      const rows = await allRows(client, 'transactions', false, 'id,periset_id,version,status,description,created_by,transaction_date,verified_at')
+      // researcher_id membatasi antrean PIC dan Kapus pada periset pusat risetnya.
+      const rows = await allRows(client, 'transactions', false, 'id,periset_id,researcher_id,version,status,description,created_by,transaction_date,verified_at')
       return rows.map(row => ({
         ...row, id: Number(row.id), proposal_id: row.periset_id == null ? null : Number(row.periset_id),
+        researcher_id: row.researcher_id == null ? null : Number(row.researcher_id),
         review: row.verified_at ? { timestamp: row.verified_at } : undefined,
       }))
     },
@@ -269,14 +271,14 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
     async load(user) {
       const profiles = await result(client.from('profiles').select('id,role,display_name,pic_pusat_riset_id'))
       const profile = profiles.find(p => p.id === user.id)
-      if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin', 'pic'].includes(profile.role)) throw new Error('Akun ini belum diberi role DFRI. Minta Administrator atau Operator mengaturnya di Kelola Akun.')
+      if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin', 'pic', 'kapus'].includes(profile.role)) throw new Error('Akun ini belum diberi role DFRI. Minta Administrator atau Operator mengaturnya di Kelola Akun.')
       const role = profile.role === 'ketua_divisi' ? 'ketua' : profile.role
       const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap, timProgram, fundingTypes] = await Promise.all([
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
         allRows(client, 'researchers', true), allRows(client, 'rpd_requests', false),
         canViewPurchases(profile.role) ? loadPurchases(client) : { items: [], documents: [], available: false },
-        canUploadRpdSignedDocuments(profile.role) ? loadRpdSignatureStatuses(client) : { rows: [], available: false },
-        canUploadRpdSignedDocuments(profile.role) ? loadRpdSignedDocuments(client) : { rows: [], available: false },
+        canViewRpdSignatures(profile.role) ? loadRpdSignatureStatuses(client) : { rows: [], available: false },
+        canViewRpdSignatures(profile.role) ? loadRpdSignedDocuments(client) : { rows: [], available: false },
         canViewSppd(profile.role) || canViewSppdRekap(role) ? loadSppdRequests(client) : { rows: [], available: false },
         canViewSppdRekap(role) ? loadSppdRekap(client) : { realizations: [], documents: [], available: false },
         role !== 'researcher' ? loadTimProgramPeople(client) : { rows: [], available: false },
@@ -299,11 +301,14 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         contact = {}
       }
       const profileName = id => profiles.find(row => row.id === id)?.display_name ?? null
+      // Pusat riset Kapus adalah pusat_riset yang head_profile_id-nya akun ini (202612300005_kapus_role.sql).
+      const kapusCenter = role === 'kapus' ? centers.find(row => row.head_profile_id === user.id) : null
       return { role,
-        picCenterId: role === 'pic' && profile.pic_pusat_riset_id != null ? Number(profile.pic_pusat_riset_id) : null,
+        picCenterId: role === 'pic' && profile.pic_pusat_riset_id != null ? Number(profile.pic_pusat_riset_id)
+          : kapusCenter ? Number(kapusCenter.id) : null,
         auth: { user: { id: user.id, email: user.email, name: profile.display_name, phone: ownResearcher?.phone ?? '', organization: organizations[0],
           contactPhone: contact.phone ?? '', contactEmail: contact.contact_email ?? '' } },
-        kapusAccounts: profiles.filter(row => row.role === 'ketua_divisi').map(row => ({ id: row.id, name: row.display_name }))
+        kapusAccounts: profiles.filter(row => row.role === 'kapus').map(row => ({ id: row.id, name: row.display_name }))
           .sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? ''), 'id')),
         researchers, proposals: proposals.map(row => mapProposal(row, proposalCenters.get(Number(row.id)))), fundingTypes,
         transactions: transactions.map(row => ({ ...mapTransaction(row, profiles), researcherName: researcherNames.get(Number(row.researcher_id)) })),
@@ -403,7 +408,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       await requireChanged(client.from('rpd_requests').delete().eq('id', id).eq('status', 'DRAFT'))
     },
     async reviewRpdRequest(state, id, status, note, marks) {
-      if (!canManageRpd(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat memverifikasi ajuan RPD.')
+      if (!canReviewRpd(state.role)) throw new Error('Hanya operator, admin, PIC, atau Kepala Pusat Riset yang dapat memverifikasi ajuan RPD.')
       const request = state.rpdRequests.find(row => row.id === id)
       if (!request || request.status !== 'PENDING') throw new Error('Ajuan RPD sudah berubah. Muat ulang lalu coba lagi.')
       if (!['APPROVED', 'REJECTED'].includes(status)) throw new Error('Keputusan verifikasi tidak valid.')
@@ -420,7 +425,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
     },
     // Simpan tanda barang (dapat dibeli, modal/bahan) tanpa memutuskan verifikasi.
     async saveRpdItemMarks(state, id, marks) {
-      if (!canManageRpd(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat menandai barang RPD.')
+      if (!canReviewRpd(state.role)) throw new Error('Hanya operator, admin, PIC, atau Kepala Pusat Riset yang dapat menandai barang RPD.')
       const request = state.rpdRequests.find(row => row.id === id)
       if (!request || request.status !== 'PENDING') throw new Error('Ajuan RPD sudah berubah. Muat ulang lalu coba lagi.')
       await requireChanged(client.from('rpd_requests').update({ items: applyRpdItemMarks(request.items, marks) })
@@ -457,10 +462,10 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       await requireChanged(client.from('sppd_requests').delete().eq('id', id).eq('status', 'DRAFT'))
     },
     async reviewSppdRequest(state, id, status, note) {
-      if (!canReviewSppd(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat memverifikasi ajuan SPPD.')
+      if (!canReviewSppd(state.role)) throw new Error('Hanya operator, admin, PIC, atau Kepala Pusat Riset yang dapat memverifikasi ajuan SPPD.')
       const request = (state.sppdRequests ?? []).find(row => row.id === id)
-      if (request && !canManageResearchData(state.role) && !managesResearcher(state, state.researchers.find(row => row.id === request.researcher_id))) {
-        throw new Error('PIC hanya dapat memverifikasi ajuan SPPD periset di pusat risetnya.')
+      if (request && !canManageResearchData(state.role) && !reviewsResearcher(state, request.researcher_id)) {
+        throw new Error('PIC dan Kepala Pusat Riset hanya dapat memverifikasi ajuan SPPD periset di pusat risetnya.')
       }
       if (!request || request.status !== 'PENDING') throw new Error('Ajuan SPPD sudah berubah. Muat ulang lalu coba lagi.')
       if (!['APPROVED', 'REJECTED'].includes(status)) throw new Error('Keputusan verifikasi tidak valid.')
@@ -876,20 +881,15 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
     },
     // Ketua Divisi mengisi profilnya sebagai Kepala Pusat Riset: pusat riset yang dipimpin, data TTD RPD, dan kontak.
     async saveKapusProfile(state, input) {
-      if (state.role !== 'ketua') throw new Error('Hanya akun Ketua Divisi yang dapat mengisi profil Kepala Pusat Riset.')
+      if (state.role !== 'kapus') throw new Error('Hanya akun Kepala Pusat Riset yang dapat mengisi profil Kepala Pusat Riset.')
       const userId = state.auth.user.id
-      const center = state.centers.find(row => row.id === Number(input.center_id))
-      if (!center) throw new Error('Pilih pusat riset yang Anda pimpin.')
-      if (center.head_profile_id && center.head_profile_id !== userId) {
-        throw new Error(center.name + ' sudah memiliki Kepala Pusat Riset (' + (center.head_account_name || 'akun lain') + '). Minta admin melepasnya di Kelola Pusat Riset.')
-      }
+      // Pusat riset Kapus diatur administrator di Kelola Akun; Kapus hanya mengisi data penanda tangannya.
+      const center = ownKapusCenter(state.centers, userId)
+      if (!center) throw new Error('Akun belum ditautkan ke pusat riset. Minta administrator mengaturnya di Kelola Akun.')
       const fields = normalizeKapusFields(input)
       if (!fields.head_name || !fields.head_nip) throw new Error('Isi nama lengkap beserta gelar dan NIP untuk tanda tangan RPD.')
       const contact = normalizeContact(input)
-      for (const previous of state.centers.filter(row => row.head_profile_id === userId && row.id !== center.id)) {
-        await requireChanged(client.from('pusat_riset').update({ head_profile_id: null }).eq('id', previous.id).eq('head_profile_id', userId))
-      }
-      await requireChanged(client.from('pusat_riset').update({ ...fields, head_profile_id: userId }).eq('id', center.id))
+      await requireChanged(client.from('pusat_riset').update(fields).eq('id', center.id).eq('head_profile_id', userId))
       await requireChanged(client.from('profiles').update(contact).eq('id', userId))
     },
     async deleteCenter(state, id) {

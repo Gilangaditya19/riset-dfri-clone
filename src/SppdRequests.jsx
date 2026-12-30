@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { BedDouble, CalendarDays, MapPin, Plane, Plus, Save, Send, Trash2, Users } from 'lucide-react'
-import { canManageResearchData, isPic, managesResearcher, rupiah } from './demo.mjs'
+import { canManageResearchData, isCenterRole, reviewsResearcher, rupiah } from './demo.mjs'
 import RupiahInput from './RupiahInput.jsx'
 import RequestTimeline from './RequestTimeline.jsx'
 import { researcherOptionLabels } from './researcher-filter.mjs'
@@ -147,8 +147,9 @@ function SppdCard({ request, researcher, proposal, center, state, write, saving,
 export default function SppdRequests({ state, write, saving }) {
   const researcherView = state.role === 'researcher'
   const reviewerView = canManageResearchData(state.role)
-  // PIC melihat dan memverifikasi SPPD periset pusat risetnya, tetapi tidak membuat atau mengubah ajuan.
-  const browseView = reviewerView || isPic(state.role)
+  // PIC dan Kepala Pusat Riset melihat dan memverifikasi SPPD periset pusat risetnya, tetapi tidak membuat
+  // atau mengubah ajuan.
+  const browseView = reviewerView || isCenterRole(state.role)
   const requests = useMemo(() => state.sppdRequests ?? [], [state.sppdRequests])
   const ownResearcher = state.researchers.find(row => row.profile_id === state.auth.user.id)
   const [editingId, setEditingId] = useState(null)
@@ -350,7 +351,7 @@ export default function SppdRequests({ state, write, saving }) {
     <section className="rpd-request-list">
       <div className="rpd-request-list-heading"><h2>{browseView ? 'Ajuan SPPD Periset' : 'Riwayat Ajuan SPPD'}</h2></div>
       {visible.length ? visible.map(({ request, researcher, proposal, center }) => <SppdCard key={request.id} request={request} researcher={researcher}
-        proposal={proposal} center={center} state={state} write={write} saving={saving} reviewerView={reviewerView || (isPic(state.role) && managesResearcher(state, researcher))}
+        proposal={proposal} center={center} state={state} write={write} saving={saving} reviewerView={reviewerView || reviewsResearcher(state, researcher?.id)}
         canEdit={editingId === null && (reviewerView || (researcherView && researcher?.profile_id === state.auth.user.id))}
         onEdit={startEdit} onDelete={deleteDraft} />)
         : <p className="card empty">{requests.length ? 'Tidak ada ajuan SPPD yang cocok dengan filter.' : browseView ? 'Belum ada ajuan SPPD.' : 'Anda belum membuat ajuan SPPD.'}</p>}

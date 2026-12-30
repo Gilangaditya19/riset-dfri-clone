@@ -16,7 +16,7 @@ function Field({ label, help, children }) {
 function applyChange(current, field, value, researchers) {
   const next = { ...current, [field]: value }
   if (field === 'role' && value !== 'researcher') next.researcher_id = ''
-  if (field === 'role' && value !== 'pic') next.pusat_riset_id = ''
+  if (field === 'role' && !['pic', 'kapus'].includes(value)) next.pusat_riset_id = ''
   if (field === 'researcher_id' && value && !current.display_name.trim()) {
     next.display_name = researchers.find(row => String(row.id) === value)?.name ?? ''
   }
@@ -24,7 +24,7 @@ function applyChange(current, field, value, researchers) {
 }
 
 // Nama tampilan, role, dan tautan periset atau pusat riset: sama untuk Tambah Akun dan Atur Akun.
-function RoleFields({ form, change, researcherOptions, researcherLabels, centers }) {
+function RoleFields({ form, change, researcherOptions, researcherLabels, centers, accountId = null }) {
   return <>
     <Field label="Nama Tampilan" help="Ditampilkan di menu akun dan riwayat verifikasi."><input value={form.display_name} maxLength={120} onChange={event => change('display_name', event.target.value)} required /></Field>
     <Field label="Role"><select value={form.role} onChange={event => change('role', event.target.value)} required>
@@ -41,6 +41,14 @@ function RoleFields({ form, change, researcherOptions, researcherLabels, centers
       <select value={form.pusat_riset_id} onChange={event => change('pusat_riset_id', event.target.value)} required>
         <option value="">Pilih pusat riset</option>
         {centers.map(center => <option key={center.id} value={center.id}>{center.name}</option>)}
+      </select></Field>}
+    {form.role === 'kapus' && <Field label="Pusat Riset yang Dipimpin" help="Kepala Pusat Riset hanya melihat dashboard, proposal, periset, transaksi, RPD, pembelian, dan SPPD pusat riset ini, serta memverifikasi transaksi, RPD, dan SPPD-nya. Satu pusat riset hanya punya satu akun Kepala Pusat Riset.">
+      <select value={form.pusat_riset_id} onChange={event => change('pusat_riset_id', event.target.value)} required>
+        <option value="">Pilih pusat riset</option>
+        {centers.map(center => {
+          const taken = center.head_profile_id && center.head_profile_id !== accountId
+          return <option key={center.id} value={center.id} disabled={Boolean(taken)}>{center.name}{taken ? ' — dipimpin ' + (center.head_account_name || 'akun lain') : ''}</option>
+        })}
       </select></Field>}
   </>
 }
@@ -110,11 +118,13 @@ export default function AccountManagement({ state, api, write, saving }) {
   const listed = accounts ? filterAccounts(accounts, { query, role: roleFilter }) : []
   const summary = accounts && accountSummary(accounts)
   const centerNames = new Map((state.centers ?? []).map(center => [center.id, center.name]))
+  const kapusCenter = accountId => (state.centers ?? []).find(center => center.head_profile_id === accountId)
 
   function edit(account) {
     setEditingId(account?.id ?? null)
     setForm(account ? { display_name: account.display_name, role: account.role ?? '', researcher_id: account.researcher_id ? String(account.researcher_id) : '',
-      pusat_riset_id: account.pic_pusat_riset_id ? String(account.pic_pusat_riset_id) : '' } : emptyForm)
+      pusat_riset_id: account.role === 'kapus' ? String(kapusCenter(account.id)?.id ?? '')
+        : account.pic_pusat_riset_id ? String(account.pic_pusat_riset_id) : '' } : emptyForm)
     setError('')
     setNewPassword('')
     setResetError('')
@@ -190,7 +200,7 @@ export default function AccountManagement({ state, api, write, saving }) {
           <h2 id="account-form-heading">Atur Akun</h2>
           <p className="account-email">{editing.email || 'Akun tanpa email'}</p>
           {error && <p className="error" role="alert">{error}</p>}
-          <RoleFields form={form} change={change} researcherOptions={researcherOptions} researcherLabels={researcherLabels} centers={state.centers ?? []} />
+          <RoleFields form={form} change={change} researcherOptions={researcherOptions} researcherLabels={researcherLabels} centers={state.centers ?? []} accountId={editingId} />
           <div className="actions">
             <button type="submit" className="button primary" disabled={saving}><Save size={16} /> Simpan Akun</button>
             <button type="button" className="button" onClick={() => edit(null)} disabled={saving}><X size={16} /> Batal</button>
@@ -249,6 +259,7 @@ export default function AccountManagement({ state, api, write, saving }) {
               <td><strong>{account.display_name || '—'}</strong><small>{account.email || 'Akun tanpa email'}</small></td>
               <td><span className={'status' + (account.role ? '' : ' pending')}>{roleLabel(account.role)}</span></td>
               <td>{account.role === 'pic' ? centerNames.get(account.pic_pusat_riset_id) ?? 'Pusat riset #' + account.pic_pusat_riset_id
+                : account.role === 'kapus' ? kapusCenter(account.id)?.name ?? <span className="status rejected">Belum ditautkan</span>
                 : account.role !== 'researcher' ? '—'
                 : account.researcher_id ? researcherLabels.get(account.researcher_id) ?? 'Periset #' + account.researcher_id
                 : <span className="status rejected">Belum ditautkan</span>}</td>

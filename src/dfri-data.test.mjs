@@ -137,7 +137,7 @@ test('refreshes only transaction notification data without reloading edit snapsh
 
   const notices = await api.loadNotificationTransactions()
   assert.deepEqual(calls.map(({ table, columns }) => [table, columns]), [
-    ['transactions', 'id,periset_id,version,status,description,created_by,transaction_date,verified_at'],
+    ['transactions', 'id,periset_id,researcher_id,version,status,description,created_by,transaction_date,verified_at'],
   ])
   assert.deepEqual(notices.map(({ id, proposal_id, status, review }) => [id, proposal_id, status, review?.timestamp]), [
     [8, 3, 'REJECTED', rejected.verified_at],
@@ -239,7 +239,7 @@ test('only operators/admins can review pending RPD and rejection requires a note
   await assert.rejects(api.reviewRpdRequest(state, 12, 'REJECTED', '  '), /Isi catatan/)
   await api.reviewRpdRequest(state, 12, 'APPROVED', '')
   assert.deepEqual(calls[0].update, { status: 'APPROVED', reviewer_note: '' })
-  await assert.rejects(api.reviewRpdRequest({ ...state, role: 'program' }, 12, 'APPROVED', ''), /operator, admin, atau PIC/)
+  await assert.rejects(api.reviewRpdRequest({ ...state, role: 'program' }, 12, 'APPROVED', ''), /operator, admin, PIC, atau Kepala Pusat Riset/)
 })
 
 test('RPD review saves item marks and needs one purchasable item to approve', async () => {
@@ -951,7 +951,7 @@ test('deletes only own SPPD drafts and reviews only pending SPPD', async () => {
   await assert.rejects(api.deleteSppdRequest(state, 6), /draf SPPD/)
   await assert.rejects(api.deleteSppdRequest({ ...state, auth: { user: { id: 'other' } } }, 5), /draf SPPD/)
 
-  await assert.rejects(api.reviewSppdRequest(state, 6, 'APPROVED'), /operator, admin, atau PIC/)
+  await assert.rejects(api.reviewSppdRequest(state, 6, 'APPROVED'), /operator, admin, PIC, atau Kepala Pusat Riset/)
   const picState = { ...state, role: 'pic', picCenterId: 7, sppdRequests: [{ ...pendingRequest, researcher_id: 2 }] }
   await assert.rejects(api.reviewSppdRequest({ ...picState, researchers: [{ id: 2, pusat_riset_id: 8 }] }, 6, 'APPROVED', ''), /pusat risetnya/)
   const before = calls.length
@@ -1255,4 +1255,19 @@ test('signs in with a Tim Program token through login-tim-program and verifyOtp'
   await assert.rejects(createDfriData(client({ data: {}, error: null })).signInWithTimProgram('tim-token'), /Coba lagi dari Web Program/)
   await assert.rejects(createDfriData(client({ data: null, error: null })).signInWithTimProgram(''), /tidak ditemukan/)
   assert.equal(calls.filter(call => call[0] === 'verifyOtp').length, 1)
+})
+
+test('loads the Kepala Pusat Riset center from the head account of pusat_riset', async () => {
+  const kapus = { id: 'kapus-user', email: 'kapus@example.test' }
+  const { client } = fakeClient({ profiles: [...profiles, { id: kapus.id, role: 'kapus', display_name: 'Kapus Demo' }],
+    periset, transactions: [], pusat_riset: [{ id: '5', name: 'Pusat Demo', head_profile_id: kapus.id }, { id: '6', name: 'Pusat Lain', head_profile_id: null }] })
+  const state = await createDfriData(client).load(kapus)
+  assert.equal(state.role, 'kapus')
+  assert.equal(state.picCenterId, 5)
+  assert.deepEqual(state.kapusAccounts, [{ id: kapus.id, name: 'Kapus Demo' }])
+  assert.equal(state.rpdSignatureAvailable, true)
+  assert.equal(state.purchaseAvailable, true)
+  assert.equal(state.sppdAvailable, true)
+  const unlinked = await createDfriData(fakeClient({ profiles: [{ id: kapus.id, role: 'kapus', display_name: 'Kapus Demo' }], periset, transactions: [] }).client).load(kapus)
+  assert.equal(unlinked.picCenterId, null)
 })
