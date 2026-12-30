@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
-import { CheckCircle2, ExternalLink, FileText, PackageCheck, Plus, RefreshCcw, Trash2, Upload } from 'lucide-react'
+import { CheckCircle2, ExternalLink, FileText, PackageCheck, PackageX, Plus, RefreshCcw, RotateCcw, Trash2, Upload } from 'lucide-react'
 import { canManagePurchases, isPic, managesResearcher, rupiah } from './demo.mjs'
 import {
-  PURCHASE_DOCUMENT_TYPES, PURCHASE_STATUSES, isCancelledPurchase, purchaseDocumentAccept,
-  purchaseReferenceUrl, purchaseRows, purchaseSummary, rpdPurchaseGroups,
+  PURCHASE_DOCUMENT_TYPES, PURCHASE_STATUSES, PURCHASE_TABS, cancellationsByItem, isCancelledPurchase, maxCancellationNoteLength,
+  purchaseCancellationRows, purchaseDocumentAccept, purchaseReferenceUrl, purchaseRows, purchaseSummary, purchaseTabCounts, rpdPurchaseGroups,
 } from './purchase-rekap.mjs'
 import { researcherCenterOptions, researcherOptionLabels, researchersInCenter } from './researcher-filter.mjs'
 
@@ -45,55 +45,45 @@ function PurchaseDocumentLink({ api, document }) {
   </a>
 }
 
-function DocumentGroup({ type, documents, api, canManage, canDelete, pendingUpload, onUpload, onDelete }) {
+function DocumentGroup({ type, label, documents, api, canUpload, canDelete, pendingUpload, onUpload, onDelete }) {
   const [file, setFile] = useState(null)
   const rows = documents.filter(document => document.document_type === type)
   async function upload(event) {
     event.preventDefault()
     if (!file || pendingUpload) return
-    await onUpload(type, file)
-    setFile(null)
-    event.target.reset()
+    const form = event.currentTarget
+    if (await onUpload(type, file)) {
+      setFile(null)
+      form.reset()
+    }
   }
   return <div className="purchase-documents">
-    <strong><FileText size={14} aria-hidden="true" /> {PURCHASE_DOCUMENT_TYPES[type]}</strong>
+    <strong><FileText size={14} aria-hidden="true" /> {label ?? PURCHASE_DOCUMENT_TYPES[type]}</strong>
     {rows.length ? <ul>{rows.map(document => <li key={document.id}>
       <PurchaseDocumentLink api={api} document={document} />
       {canDelete(document) && <button type="button" className="button danger-text purchase-document-delete" onClick={() => onDelete(document)} aria-label={'Hapus ' + document.original_name}>Hapus</button>}
     </li>)}</ul> : <small>Belum ada dokumen.</small>}
-    {canManage && <form className="purchase-upload" onSubmit={upload}>
-      <input type="file" accept={purchaseDocumentAccept} onChange={event => setFile(event.target.files?.[0] ?? null)} />
+    {canUpload && <form className="purchase-upload" onSubmit={upload}>
+      <input type="file" accept={purchaseDocumentAccept} aria-label={'Pilih file ' + (label ?? PURCHASE_DOCUMENT_TYPES[type])} onChange={event => setFile(event.target.files?.[0] ?? null)} />
       <button className="button" type="submit" disabled={!file || pendingUpload}><Upload size={14} /> Unggah</button>
     </form>}
   </div>
 }
 
-function PurchaseCard({ row, state, documents, api, write, saving, canManage }) {
+// Unggah/hapus dokumen pembelian dengan status tunggu per kartu.
+function useDocumentActions({ state, write, saving, purchaseItemId, cancellationId = null }) {
   const [pending, setPending] = useState(false)
   // PIC hanya dapat menghapus dokumen yang diunggahnya sendiri (purchase_documents_pic_delete).
-  const canDelete = document => canManage && (!isPic(state.role) || document.created_by === state.auth.user.id)
-  const item = row.item_snapshot
-  const purchased = row.status === 'SUDAH_DIBELI'
-  const cancelled = isCancelledPurchase(row.status)
-  async function updateStatus(status) {
-    if (pending || saving) return
-    setPending(true)
-    try {
-      await write(client => client.updatePurchaseStatus(state, row.id, status))
-      toast.success(status === 'SUDAH_DIBELI' ? 'Barang ditandai sudah dibeli.' : status === 'DIBATALKAN_PENJUAL' ? 'Barang ditandai dibatalkan penjual.' : status === 'DIBATALKAN' ? 'Barang dibatalkan oleh operator dan dikeluarkan dari ringkasan aktif.' : 'Barang dikembalikan ke daftar akan dibeli.')
-    } catch (err) {
-      toast.error(err.message)
-    } finally {
-      setPending(false)
-    }
-  }
+  const canDelete = canManage => document => canManage && (!isPic(state.role) || document.created_by === state.auth.user.id)
   async function upload(type, file) {
     setPending(true)
     try {
-      await write(client => client.uploadPurchaseDocument(state, row.id, type, file))
+      await write(client => client.uploadPurchaseDocument(state, purchaseItemId, type, file, cancellationId))
       toast.success(PURCHASE_DOCUMENT_TYPES[type] + ' berhasil diunggah.')
+      return true
     } catch (err) {
       toast.error(err.message)
+      return false
     } finally {
       setPending(false)
     }
@@ -110,6 +100,63 @@ function PurchaseCard({ row, state, documents, api, write, saving, canManage }) 
       setPending(false)
     }
   }
+  return { pending, setPending, canDelete, upload, remove }
+}
+
+function ItemDetails({ item, row }) {
+  return <dl className="purchase-item-data">
+    <div><dt>Jumlah</dt><dd>{item.quantity} {item.unit}</dd></div>
+    <div><dt>Merek/Tipe</dt><dd>{item.brand_type || '—'}</dd></div>
+    <div><dt>Estimasi Harga</dt><dd>{rupiah(item.estimated_total)}</dd></div>
+    <div><dt>Lokasi Penerimaan</dt><dd>{item.receiving_location || '—'}</dd></div>
+    <div><dt>Spesifikasi</dt><dd>{item.technical_specification || '—'}</dd></div>
+    {row.purchased_at && <div><dt>Dibeli</dt><dd>{dateTime(row.purchased_at)}</dd></div>}
+  </dl>
+}
+
+function SellerCancelForm({ itemName, disabled, onCancel, onSubmit }) {
+  const [note, setNote] = useState('')
+  return <form className="purchase-cancel-form" onSubmit={event => { event.preventDefault(); onSubmit(note) }}>
+    <strong>Tandai "{itemName}" dibatalkan penjual</strong>
+    <p>Barang kembali ke tab <b>Akan Dibeli</b> dengan tanda dibatalkan penjual. Invoice pesanan ini ikut pindah ke tab <b>Dibatalkan Penjual</b>.</p>
+    <label className="field"><span>Catatan pembatalan (opsional)</span>
+      <textarea value={note} maxLength={maxCancellationNoteLength} placeholder="Contoh: stok habis, toko membatalkan pesanan" onChange={event => setNote(event.target.value)} />
+    </label>
+    <div className="form-actions">
+      <button type="button" className="button" disabled={disabled} onClick={onCancel}>Batal</button>
+      <button type="submit" className="button primary" disabled={disabled}><PackageX size={15} /> Simpan Pembatalan</button>
+    </div>
+  </form>
+}
+
+function PurchaseCard({ row, cancellations, cancellationsAvailable, state, documents, api, write, saving, canManage }) {
+  const docs = useDocumentActions({ state, write, saving, purchaseItemId: row.id })
+  const { pending, setPending } = docs
+  const [cancelling, setCancelling] = useState(false)
+  const item = row.item_snapshot
+  const purchased = row.status === 'SUDAH_DIBELI'
+  const cancelled = isCancelledPurchase(row.status)
+  const latestCancellation = cancellations[0]
+  async function run(action, message) {
+    if (pending || saving) return false
+    setPending(true)
+    try {
+      await write(action)
+      toast.success(message)
+      return true
+    } catch (err) {
+      toast.error(err.message)
+      return false
+    } finally {
+      setPending(false)
+    }
+  }
+  const updateStatus = status => run(client => client.updatePurchaseStatus(state, row.id, status),
+    status === 'SUDAH_DIBELI' ? 'Barang ditandai sudah dibeli. Unggah invoice di tab Sudah Dibeli.'
+      : status === 'DIBATALKAN' ? 'Barang dipindahkan ke Tidak Jadi Dibeli.' : 'Barang dikembalikan ke Akan Dibeli.')
+  async function cancelBySeller(note) {
+    if (await run(client => client.cancelPurchaseBySeller(state, row.id, note), 'Barang ditandai dibatalkan penjual dan kembali ke Akan Dibeli.')) setCancelling(false)
+  }
   return <section className="card purchase-card">
     <div className="purchase-card-heading">
       <div>
@@ -117,44 +164,91 @@ function PurchaseCard({ row, state, documents, api, write, saving, canManage }) 
         <p>{row.researcher?.name ?? 'Periset'} · {row.proposal?.title ?? 'Proposal'}</p>
         {row.requestChanged && <p className="purchase-warning">Ajuan RPD sumber telah berubah setelah snapshot ini dibuat. Periksa ulang sebelum pengadaan.</p>}
       </div>
-      <span className={'status purchase-status ' + row.status.toLowerCase()}>{PURCHASE_STATUSES[row.status]}</span>
+      <span className="purchase-badges">
+        {latestCancellation && <span className="status purchase-status dibatalkan_penjual">Dibatalkan penjual{cancellations.length > 1 ? ' ' + cancellations.length + '×' : ''}</span>}
+        <span className={'status purchase-status ' + row.status.toLowerCase()}>{PURCHASE_STATUSES[row.status] ?? row.status}</span>
+      </span>
     </div>
+    {latestCancellation && row.status === 'BELUM_DIBELI' && <p className="purchase-cancel-note" role="note">
+      Pesanan sebelumnya dibatalkan penjual pada {dateTime(latestCancellation.cancelled_at)}{latestCancellation.note ? ': ' + latestCancellation.note.replace(/[.!?]?$/, '.') : '.'} Barang ini belum dibeli ulang.
+    </p>}
     <div><PurchaseImage api={api} path={item.image_path} name={item.item_name} /></div>
-    <dl className="purchase-item-data">
-      <div><dt>Jumlah</dt><dd>{item.quantity} {item.unit}</dd></div>
-      <div><dt>Merek/Tipe</dt><dd>{item.brand_type || '—'}</dd></div>
-      <div><dt>Estimasi Harga</dt><dd>{rupiah(item.estimated_total)}</dd></div>
-      <div><dt>Lokasi Penerimaan</dt><dd>{item.receiving_location || '—'}</dd></div>
-      <div><dt>Spesifikasi</dt><dd>{item.technical_specification || '—'}</dd></div>
-      <div><dt>Dibeli</dt><dd>{dateTime(row.purchased_at)}</dd></div>
-    </dl>
-    <div>{purchaseReferenceUrl(item.reference_url)
+    <ItemDetails item={item} row={row} />
+    {!purchased && !cancelled && <div>{purchaseReferenceUrl(item.reference_url)
       ? <a className="button" href={purchaseReferenceUrl(item.reference_url)} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Buka Link Pembelian</a>
-      : <small>Link pembelian tidak tersedia.</small>}</div>
-    <div className="purchase-documents-grid">
-      <DocumentGroup type="INVOICE" documents={documents} api={api} canManage={canManage} canDelete={canDelete} pendingUpload={pending || saving} onUpload={upload} onDelete={remove} />
-      <DocumentGroup type="TANDA_TERIMA" documents={documents} api={api} canManage={canManage} canDelete={canDelete} pendingUpload={pending || saving} onUpload={upload} onDelete={remove} />
-    </div>
-    {canManage && <div className="form-actions">
-      {!cancelled && <>
+      : <small>Link pembelian tidak tersedia.</small>}</div>}
+    {(purchased || documents.length > 0) && <div className="purchase-documents-grid">
+      <DocumentGroup type="INVOICE" documents={documents} api={api} canUpload={canManage && purchased} canDelete={docs.canDelete(canManage)} pendingUpload={pending || saving} onUpload={docs.upload} onDelete={docs.remove} />
+      <DocumentGroup type="TANDA_TERIMA" documents={documents} api={api} canUpload={canManage && purchased} canDelete={docs.canDelete(canManage)} pendingUpload={pending || saving} onUpload={docs.upload} onDelete={docs.remove} />
+    </div>}
+    {canManage && cancelling && <SellerCancelForm itemName={item.item_name} disabled={pending || saving} onCancel={() => setCancelling(false)} onSubmit={cancelBySeller} />}
+    {canManage && !cancelling && <div className="form-actions">
+      {row.status === 'BELUM_DIBELI' && <>
         <button type="button" className="button danger-text" disabled={pending || saving} onClick={() => {
-          if (window.confirm('Hapus / batalkan pembelian "' + item.item_name + '" oleh operator? Barang dikeluarkan dari ringkasan aktif, tetapi dokumen tetap tersimpan dan barang dapat dipulihkan.')) void updateStatus('DIBATALKAN')
-        }}><Trash2 size={15} /> Hapus / Batalkan Barang</button>
-        <button type="button" className="button" disabled={pending || saving} onClick={() => {
-          if (window.confirm('Tandai pembelian "' + item.item_name + '" dibatalkan oleh penjual? Barang dikeluarkan dari ringkasan aktif, tetapi dokumen tetap tersimpan dan barang dapat dipulihkan.')) void updateStatus('DIBATALKAN_PENJUAL')
-        }}>Dibatalkan Penjual</button>
+          if (window.confirm('Pindahkan "' + item.item_name + '" ke Tidak Jadi Dibeli? Barang dikeluarkan dari ringkasan aktif, dokumen tetap tersimpan, dan barang dapat dipulihkan.')) void updateStatus('DIBATALKAN')
+        }}><Trash2 size={15} /> Tidak Jadi Dibeli</button>
+        <button type="button" className="button primary" disabled={pending || saving} onClick={() => updateStatus('SUDAH_DIBELI')}><PackageCheck size={15} /> Tandai Sudah Dibeli</button>
       </>}
-      <button type="button" className={purchased || cancelled ? 'button' : 'button primary'} disabled={pending || saving} onClick={() => updateStatus(purchased || cancelled ? 'BELUM_DIBELI' : 'SUDAH_DIBELI')}>
-        <PackageCheck size={15} /> {cancelled ? 'Pulihkan Barang' : purchased ? 'Kembalikan ke Akan Dibeli' : 'Tandai Sudah Dibeli'}
-      </button>
+      {purchased && <>
+        {cancellationsAvailable && <button type="button" className="button danger-text" disabled={pending || saving} onClick={() => setCancelling(true)}><PackageX size={15} /> Dibatalkan Penjual</button>}
+        <button type="button" className="button" disabled={pending || saving} onClick={() => updateStatus('BELUM_DIBELI')}><RotateCcw size={15} /> Kembalikan ke Akan Dibeli</button>
+      </>}
+      {cancelled && <button type="button" className="button primary" disabled={pending || saving} onClick={() => updateStatus('BELUM_DIBELI')}><RotateCcw size={15} /> Pulihkan ke Akan Dibeli</button>}
     </div>}
   </section>
+}
+
+const rebuyStatus = { BELUM_DIBELI: 'Menunggu dibeli ulang', SUDAH_DIBELI: 'Sudah dibeli ulang', DIBATALKAN: 'Tidak jadi dibeli' }
+
+function CancellationCard({ cancellation, state, documents, api, write, saving, canManage }) {
+  const { row } = cancellation
+  const item = row.item_snapshot
+  const docs = useDocumentActions({ state, write, saving, purchaseItemId: row.id, cancellationId: cancellation.id })
+  return <section className="card purchase-card">
+    <div className="purchase-card-heading">
+      <div>
+        <h2>{item.item_name}</h2>
+        <p>{row.researcher?.name ?? 'Periset'} · {row.proposal?.title ?? 'Proposal'}</p>
+      </div>
+      <span className="purchase-badges">
+        <span className="status purchase-status dibatalkan_penjual">Dibatalkan Penjual</span>
+        <span className={'status purchase-status ' + row.status.toLowerCase()}>{rebuyStatus[row.status] ?? PURCHASE_STATUSES[row.status] ?? row.status}</span>
+      </span>
+    </div>
+    <dl className="purchase-item-data">
+      <div><dt>Dibatalkan</dt><dd>{dateTime(cancellation.cancelled_at)}</dd></div>
+      <div><dt>Dicatat oleh</dt><dd>{cancellation.cancelled_by_name ?? '—'}</dd></div>
+      <div><dt>Catatan</dt><dd>{cancellation.note || '—'}</dd></div>
+      <div><dt>Jumlah</dt><dd>{item.quantity} {item.unit}</dd></div>
+      <div><dt>Estimasi Harga</dt><dd>{rupiah(item.estimated_total)}</dd></div>
+    </dl>
+    <div className="purchase-documents-grid">
+      <DocumentGroup type="INVOICE" label="Invoice pesanan yang dibatalkan (opsional)" documents={documents} api={api} canUpload={canManage}
+        canDelete={docs.canDelete(canManage)} pendingUpload={docs.pending || saving} onUpload={docs.upload} onDelete={docs.remove} />
+      {documents.some(document => document.document_type === 'TANDA_TERIMA') && <DocumentGroup type="TANDA_TERIMA" documents={documents} api={api} canUpload={false}
+        canDelete={docs.canDelete(canManage)} pendingUpload={docs.pending || saving} onUpload={docs.upload} onDelete={docs.remove} />}
+    </div>
+  </section>
+}
+
+const matchesQuery = (row, query) => {
+  if (!query.trim()) return true
+  const searchable = [row.item_snapshot.item_name, row.item_snapshot.brand_type, row.item_snapshot.technical_specification,
+    row.item_snapshot.justification, row.researcher?.name, row.proposal?.title, row.proposal?.contract_number].filter(Boolean).join(' ')
+  return searchable.toLocaleLowerCase('id-ID').includes(query.trim().toLocaleLowerCase('id-ID'))
+}
+
+const emptyTabText = {
+  BELUM_DIBELI: 'Tidak ada barang yang menunggu dibeli.',
+  SUDAH_DIBELI: 'Belum ada barang yang ditandai sudah dibeli.',
+  DIBATALKAN_PENJUAL: 'Belum ada pesanan yang dibatalkan penjual.',
+  DIBATALKAN: 'Tidak ada barang yang tidak jadi dibeli.',
 }
 
 export default function PurchaseRekap({ state, api, write, saving }) {
   const canManage = canManagePurchases(state.role)
   const [query, setQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
+  const [tab, setTab] = useState('BELUM_DIBELI')
   const [centerId, setCenterId] = useState('')
   const [researcherId, setResearcherId] = useState('')
   const [requestId, setRequestId] = useState('')
@@ -170,16 +264,18 @@ export default function PurchaseRekap({ state, api, write, saving }) {
   const selectedGroup = groups.find(group => String(group.request.id) === requestId)
   const rows = useMemo(() => purchaseRows(state.purchaseItems, state.rpdRequests, state.researchers, state.proposals)
     .filter(row => selectedGroup && row.rpd_request_id === selectedGroup.request.id), [state.purchaseItems, state.rpdRequests, state.researchers, state.proposals, selectedGroup])
+  const cancellationsAvailable = state.purchaseCancellationsAvailable === true
+  const cancellations = useMemo(() => purchaseCancellationRows(state.purchaseCancellations ?? [], rows), [state.purchaseCancellations, rows])
+  const cancellationsForItem = useMemo(() => cancellationsByItem(cancellations), [cancellations])
   const missing = selectedGroup?.missing ?? 0
   const summary = purchaseSummary(rows)
-  const filtered = rows.filter(row => {
-    if (statusFilter ? row.status !== statusFilter : isCancelledPurchase(row.status)) return false
-    if (!query.trim()) return true
-    const searchable = [row.item_snapshot.item_name, row.item_snapshot.brand_type, row.item_snapshot.technical_specification,
-      row.item_snapshot.justification, row.researcher?.name, row.proposal?.title, row.proposal?.contract_number].filter(Boolean).join(' ')
-    return searchable.toLocaleLowerCase('id-ID').includes(query.trim().toLocaleLowerCase('id-ID'))
-  })
-  const documentsFor = purchaseId => state.purchaseDocuments.filter(document => document.purchase_item_id === purchaseId)
+  const counts = purchaseTabCounts(rows, cancellations)
+  const tabRows = rows.filter(row => (tab === 'DIBATALKAN' ? isCancelledPurchase(row.status) : row.status === tab) && matchesQuery(row, query))
+  const tabCancellations = cancellations.filter(cancellation => matchesQuery(cancellation.row, query))
+  const documentsFor = purchaseId => state.purchaseDocuments.filter(document => document.purchase_item_id === purchaseId && document.cancellation_id == null)
+  const documentsForCancellation = cancellationId => state.purchaseDocuments.filter(document => document.cancellation_id === cancellationId)
+  const shown = tab === 'DIBATALKAN_PENJUAL' ? tabCancellations.length : tabRows.length
+  const tabTotal = counts[tab]
 
   async function syncApproved() {
     if (syncing || saving || !canManage || !selectedGroup) return
@@ -201,7 +297,7 @@ export default function PurchaseRekap({ state, api, write, saving }) {
 
   return <div className="purchase-page">
     <header className="page-heading">
-      <div><h1>Rekap Pembelian</h1><p>Daftar barang dari RPD yang disetujui, status pembelian, invoice, dan tanda terima barang.</p></div>
+      <div><h1>Rekap Pembelian</h1><p>Barang dari RPD yang disetujui: yang akan dibeli, sudah dibeli (invoice dan tanda terima), dibatalkan penjual, dan tidak jadi dibeli.</p></div>
       {canManage && <button type="button" className="button primary" onClick={syncApproved} disabled={syncing || saving || !selectedGroup || !missing}>
         {syncing ? <RefreshCcw size={16} /> : <Plus size={16} />} {selectedGroup ? 'Ambil Barang RPD #' + selectedGroup.request.id : 'Ambil Barang RPD'} {missing ? `(${missing})` : ''}
       </button>}
@@ -245,17 +341,23 @@ export default function PurchaseRekap({ state, api, write, saving }) {
       <div className="card stat-card"><span>Sudah Dibeli</span><strong>{summary.purchasedCount}</strong><small>{rupiah(summary.purchasedTotal)}</small></div>
       <div className="card stat-card"><span>Total Estimasi</span><strong>{rupiah(summary.total)}</strong></div>
     </section>
-    <section className="card purchase-filters">
+    <section className="card purchase-filters purchase-tabs-bar">
+      <div className="segmented purchase-tabs" role="group" aria-label="Status pembelian">
+        {PURCHASE_TABS.map(option => <button key={option.key} type="button" className="button" aria-pressed={tab === option.key} onClick={() => setTab(option.key)}>
+          {option.label} <span className="purchase-tab-count">{counts[option.key]}</span>
+        </button>)}
+      </div>
       <label className="field"><span>Cari barang/periset/proposal</span><input type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <label className="field"><span>Status</span><select value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
-        <option value="">Barang aktif</option>
-        {Object.entries(PURCHASE_STATUSES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select></label>
     </section>
     {canManage && missing > 0 && <p className="card empty">Ada {missing} barang dari RPD #{selectedGroup.request.id} yang belum masuk rekap. Tekan tombol Ambil Barang RPD #{selectedGroup.request.id} untuk menyalinnya.</p>}
-    <section className="purchase-list">
-      {filtered.length ? filtered.map(row => <PurchaseCard key={row.id} row={row} state={state} documents={documentsFor(row.id)} api={api} write={write} saving={saving} canManage={canManage} />)
-        : <p className="card empty"><CheckCircle2 size={17} aria-hidden="true" /> {rows.length ? 'Tidak ada barang yang cocok dengan filter.' : 'Belum ada barang pembelian untuk RPD ini.'}</p>}
+    <section className="purchase-list" aria-label={PURCHASE_TABS.find(option => option.key === tab).label}>
+      {tab === 'DIBATALKAN_PENJUAL' && !cancellationsAvailable
+        ? <p className="card empty">Riwayat Dibatalkan Penjual belum tersedia. Administrator perlu menerapkan migrasi supabase/migrations/202612300006_purchase_seller_cancellations.sql, lalu muat ulang halaman.</p>
+        : shown
+          ? tab === 'DIBATALKAN_PENJUAL'
+            ? tabCancellations.map(cancellation => <CancellationCard key={cancellation.id} cancellation={cancellation} state={state} documents={documentsForCancellation(cancellation.id)} api={api} write={write} saving={saving} canManage={canManage} />)
+            : tabRows.map(row => <PurchaseCard key={row.id} row={row} cancellations={cancellationsForItem.get(row.id) ?? []} cancellationsAvailable={cancellationsAvailable} state={state} documents={documentsFor(row.id)} api={api} write={write} saving={saving} canManage={canManage} />)
+          : <p className="card empty"><CheckCircle2 size={17} aria-hidden="true" /> {!rows.length ? 'Belum ada barang pembelian untuk RPD ini.' : tabTotal ? 'Tidak ada barang yang cocok dengan pencarian.' : emptyTabText[tab]}</p>}
     </section>
     </>}
     {!selectedResearcher && <p className="card empty">Pilih pusat riset (opsional) lalu periset untuk melihat barang dan rekap pembeliannya.</p>}

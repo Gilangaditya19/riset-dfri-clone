@@ -61,7 +61,7 @@ function fakeClient(rows, failure) {
           if (rows[table]?.error) return resolve(rows[table])
           // Tanpa data uji jenis anggaran, tabelnya dianggap belum dipasang (BKU/RIIM tetap berlaku).
           if (table === 'jenis_anggaran' && !Object.hasOwn(rows, table)) return resolve({ data: null, error: { code: 'PGRST205', message: "Could not find the table 'public.jenis_anggaran' in the schema cache" } })
-          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [], sppd_realizations: [], sppd_documents: [], tim_program_people: [] }[table]
+          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], purchase_cancellations: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [], sppd_realizations: [], sppd_documents: [], tim_program_people: [] }[table]
           if (query.single && Array.isArray(data)) {
             const row = data.find(row => query.filters.every(([column, value, operator]) =>
               operator === 'is' ? row[column] === value : value !== null && row[column] === value))
@@ -263,19 +263,64 @@ test('RPD review saves item marks and needs one purchasable item to approve', as
 test('loads purchase recap rows and documents for finance and admin', async () => {
   const purchase = { id: '20', rpd_request_id: '12', researcher_id: '2', proposal_id: '3', rpd_item_id: 'item-1', item_snapshot: rpdItems[0], status: 'BELUM_DIBELI', version: 1 }
   const document = { id: '30', purchase_item_id: '20', document_type: 'INVOICE', storage_path: 'operator/file.pdf', original_name: 'invoice.pdf', mime_type: 'application/pdf', size_bytes: 1024 }
+  const cancelled = { id: '31', purchase_item_id: '20', cancellation_id: '5', document_type: 'INVOICE', storage_path: 'operator/batal.pdf', original_name: 'batal.pdf', mime_type: 'application/pdf', size_bytes: 10 }
+  const cancellation = { id: '5', purchase_item_id: '20', note: 'Stok habis', cancelled_by: 'op', cancelled_at: '2026-12-29T03:00:00Z' }
   const { client, calls } = fakeClient({
-    profiles, periset, transactions: [], purchase_items: [purchase], purchase_documents: [document],
+    profiles, periset, transactions: [], purchase_items: [purchase], purchase_documents: [document, cancelled], purchase_cancellations: [cancellation],
     rpd_requests: [{ id: '12', researcher_id: '2', proposal_id: '3', items: rpdItems, status: 'APPROVED' }],
   })
   const state = await createDfriData(client).load(finance)
   assert.deepEqual(state.purchaseItems, [{ ...purchase, id: 20, rpd_request_id: 12, researcher_id: 2, proposal_id: 3 }])
-  assert.deepEqual(state.purchaseDocuments, [{ ...document, id: 30, purchase_item_id: 20 }])
+  assert.deepEqual(state.purchaseDocuments, [{ ...document, id: 30, purchase_item_id: 20, cancellation_id: null }, { ...cancelled, id: 31, purchase_item_id: 20, cancellation_id: 5 }])
+  assert.equal(state.purchaseCancellationsAvailable, true)
+  assert.deepEqual(state.purchaseCancellations, [{ ...cancellation, id: 5, purchase_item_id: 20, cancelled_by_name: 'Operator Demo' }])
   assert.ok(calls.some(call => call.table === 'purchase_items'))
   assert.ok(calls.some(call => call.table === 'purchase_documents'))
 
   const researcherState = await createDfriData(client).load(researcherUser)
   assert.deepEqual(researcherState.purchaseItems, [])
   assert.deepEqual(researcherState.purchaseDocuments, [])
+  assert.deepEqual(researcherState.purchaseCancellations, [])
+})
+
+test('keeps Rekap Pembelian working before the seller-cancellation table exists', async () => {
+  const { client } = fakeClient({ profiles, periset, transactions: [],
+    purchase_cancellations: { error: { code: 'PGRST205', message: 'Could not find public.purchase_cancellations' } } })
+  const state = await createDfriData(client).load(operator)
+  assert.equal(state.purchaseAvailable, true)
+  assert.equal(state.purchaseCancellationsAvailable, false)
+  assert.deepEqual(state.purchaseCancellations, [])
+})
+
+test('seller cancellation goes through the database function with the loaded version', async () => {
+  const calls = []
+  const api = createDfriData({ rpc(name, params) { calls.push([name, params]); return { data: '9', error: null } } })
+  const bought = { id: 20, status: 'SUDAH_DIBELI', version: 3 }
+  const state = { role: 'pic', purchaseItems: [bought, { id: 21, status: 'BELUM_DIBELI', version: 1 }] }
+  assert.equal(await api.cancelPurchaseBySeller(state, '20', '  Stok habis '), 9)
+  assert.equal(await api.cancelPurchaseBySeller(state, 20, '   '), 9)
+  assert.deepEqual(calls, [
+    ['cancel_purchase_by_seller', { p_purchase_item_id: 20, p_version: 3, p_note: 'Stok habis' }],
+    ['cancel_purchase_by_seller', { p_purchase_item_id: 20, p_version: 3, p_note: null }],
+  ])
+  await assert.rejects(api.cancelPurchaseBySeller(state, 21, ''), /sudah dibeli/)
+  await assert.rejects(api.cancelPurchaseBySeller(state, 20, 'x'.repeat(501)), /500 karakter/)
+  await assert.rejects(api.cancelPurchaseBySeller({ ...state, role: 'kapus' }, 20, ''), /operator, admin, atau PIC/)
+  assert.equal(calls.length, 2)
+})
+
+test('an optional invoice can be attached to a seller cancellation of the same item', async () => {
+  const { client, calls } = fakeClient({ purchase_documents: [] })
+  const api = createDfriData(client)
+  const state = { role: 'operator', auth: { user: { id: 'operator-id' } }, purchaseItems: [{ id: 20 }, { id: 21 }],
+    purchaseCancellations: [{ id: 5, purchase_item_id: 20 }] }
+  const file = new File(['%PDF'], 'batal.pdf', { type: 'application/pdf' })
+  await api.uploadPurchaseDocument(state, 20, 'INVOICE', file, 5)
+  assert.equal(calls.find(call => call.insert).insert.cancellation_id, 5)
+  await assert.rejects(api.uploadPurchaseDocument(state, 21, 'INVOICE', file, 5), /Pembatalan barang tidak ditemukan/)
+  await assert.rejects(api.uploadPurchaseDocument(state, 20, 'TANDA_TERIMA', file, 5), /Pembatalan barang tidak ditemukan/)
+  await api.uploadPurchaseDocument(state, 21, 'TANDA_TERIMA', file)
+  assert.equal(Object.hasOwn(calls.filter(call => call.insert).at(-1).insert, 'cancellation_id'), false)
 })
 
 test('keeps the workspace usable when either purchase table is missing', async () => {
@@ -327,10 +372,9 @@ test('updates purchase status with optimistic status and version checks', async 
   await api.updatePurchaseStatus({ role: 'operator', purchaseItems: [purchase] }, 20, 'DIBATALKAN')
   assert.deepEqual(calls[1].update, { status: 'DIBATALKAN' })
   assert.deepEqual(calls[1].filters, [['id', 20], ['status', 'BELUM_DIBELI'], ['version', 2]])
-  await api.updatePurchaseStatus({ role: 'operator', purchaseItems: [purchase] }, 20, 'DIBATALKAN_PENJUAL')
-  assert.deepEqual(calls[2].update, { status: 'DIBATALKAN_PENJUAL' })
-  assert.deepEqual(calls[2].filters, [['id', 20], ['status', 'BELUM_DIBELI'], ['version', 2]])
-  await assert.rejects(api.updatePurchaseStatus({ role: 'program', purchaseItems: [purchase] }, 20, 'DIBATALKAN_PENJUAL'), /operator, admin, atau PIC/)
+  // Dibatalkan penjual sekarang lewat cancelPurchaseBySeller, bukan status barang.
+  await assert.rejects(api.updatePurchaseStatus({ role: 'operator', purchaseItems: [purchase] }, 20, 'DIBATALKAN_PENJUAL'), /tidak valid/)
+  await assert.rejects(api.updatePurchaseStatus({ role: 'program', purchaseItems: [purchase] }, 20, 'DIBATALKAN'), /operator, admin, atau PIC/)
   await assert.rejects(api.updatePurchaseStatus({ role: 'researcher', purchaseItems: [purchase] }, 20, 'SUDAH_DIBELI'), /operator, admin, atau PIC/)
   await assert.rejects(api.updatePurchaseStatus({ role: 'operator', purchaseItems: [] }, 20, 'SUDAH_DIBELI'), /tidak ditemukan/)
 })
