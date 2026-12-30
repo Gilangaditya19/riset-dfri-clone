@@ -1014,10 +1014,10 @@ export default function RpdRequests({ state, api, write, saving }) {
           </div>
         </header>
         <dl className="rpd-print-meta">
-          <div><dt>Pusat Riset</dt><dd>{centerName || '—'}</dd></div>
-          <div><dt>Nomor Urut Proposal</dt><dd>{proposal?.contract_number || '—'}</dd></div>
-          <div><dt>Nama Ketua Tim Periset</dt><dd>{researcher?.name || proposal?.researcher_name || '—'}</dd></div>
-          <div><dt>Kontak</dt><dd>{researcher?.phone || 'Belum diisi'}</dd></div>
+          <div><dt>Pusat Riset</dt><span aria-hidden="true">:</span><dd>{centerName || '—'}</dd></div>
+          <div><dt>Nomor Urut Proposal</dt><span aria-hidden="true">:</span><dd>{proposal?.contract_number || '—'}</dd></div>
+          <div><dt>Nama Ketua Tim Periset</dt><span aria-hidden="true">:</span><dd>{researcher?.name || proposal?.researcher_name || '—'}</dd></div>
+          <div><dt>Kontak</dt><span aria-hidden="true">:</span><dd>{researcher?.phone || 'Belum diisi'}</dd></div>
         </dl>
         <table className="rpd-print-table">
           <colgroup>{rpdExportColumns.map(({ width, header }) => <col key={header} style={{ width: width / rpdExportTotalWidth * 100 + '%' }} />)}</colgroup>
