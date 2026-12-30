@@ -9,6 +9,13 @@ export function cashBalance(transactions) {
     : balance, 0)
 }
 
+// Saldo Kas sampai akhir tahun anggaran: semua transaksi disetujui (Kas Umum dan semua sumber dana) yang
+// bertanggal pada atau sebelum tahun itu. Sama dengan Saldo Kas Akhir di Rekap Realisasi.
+export function cashBalanceThrough(transactions, fiscalYear) {
+  const year = Number(fiscalYear)
+  return cashBalance(transactions.filter(transaction => Number(String(transaction.transaction_date ?? '').slice(0, 4)) <= year))
+}
+
 // A Debet is not limited by any pagu, so a typo such as extra zeros silently inflates Saldo Kas. The form
 // and the approval dialog ask for confirmation when a Debet reaches LARGE_DEBIT or exceeds the total pagu.
 export const LARGE_DEBIT = 1_000_000_000

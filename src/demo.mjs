@@ -24,13 +24,15 @@ export function canVerifyTransaction(state, trx) {
   return hasFullAccess(state.role) || picManagesResearcher(state, trx.researcher_id)
 }
 
+// Halaman Settings (profil, kata sandi, tampilan) yang dibuka dari menu akun periset dan PIC.
+const settingsPaths = ['/settings/profile', '/settings/password', '/settings/appearance']
 export function canAccessRoute(role, path) {
   const proposalDetails = /^\/proposals\/[1-9]\d*$/.test(path)
   if (hasFullAccess(role)) return true
-  if (role === 'pic') return ['/dashboard', '/proposals', '/periset', '/rpd', '/sppd', '/purchases', '/transactions/approvals', '/user-guide', '/settings/profile'].includes(path)
+  if (role === 'pic') return ['/dashboard', '/proposals', '/periset', '/rpd', '/sppd', '/purchases', '/transactions/approvals', '/user-guide', ...settingsPaths].includes(path)
     || proposalDetails || /^\/verifikasi\/[1-9]\d*$/.test(path)
   if (role === 'program') return ['/proposals', '/user-guide', chartsReportPath].includes(path) || proposalDetails
-  if (role === 'researcher') return ['/dashboard', '/proposals', '/user-guide', '/rpd', '/sppd', '/settings/profile'].includes(path) || proposalDetails
+  if (role === 'researcher') return ['/dashboard', '/proposals', '/user-guide', '/rpd', '/sppd', ...settingsPaths].includes(path) || proposalDetails
   return false
 }
 export const canManageResearchData = hasFullAccess
