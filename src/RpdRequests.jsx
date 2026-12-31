@@ -11,6 +11,7 @@ import { findRpdImportSheets, preferredRpdImportSheet, readRpdImportSheet, RPD_I
 import { excelImageToFile, rasterizeImage } from './rpd-image.mjs'
 import { waitForPrintImages } from './print-ready.mjs'
 import RupiahInput from './RupiahInput.jsx'
+import PrintLetterhead from './PrintLetterhead.jsx'
 import { MAX_IMAGE_INPUT_BYTES } from './image-compress.mjs'
 import { researcherOptionLabels } from './researcher-filter.mjs'
 import RequestTimeline from './RequestTimeline.jsx'
@@ -1013,15 +1014,7 @@ export default function RpdRequests({ state, api, write, saving }) {
       </section>}
     <section className="rpd-print-area" aria-hidden="true" ref={printArea}>
       {printRequestDetails.map(({ request, researcher, proposal, center, centerName }) => <article className="rpd-print-request" key={request.id}>
-        <header className="rpd-print-brand">
-          <img src="/kwitanku/brin_logo_official.svg" alt="Logo BRIN" />
-          <div>
-            <h1>ORGANISASI RISET PENERBANGAN DAN ANTARIKSA</h1>
-            <p>Jalan Raya Jakarta-Bogor KM. 46, Cibinong, Jawa Barat 16911</p>
-            <p>Telepon/WA: 081110684678 · Surel: orpa@brin.go.id</p>
-            <p>Laman: https://www.brin.go.id</p>
-          </div>
-        </header>
+        <PrintLetterhead />
         <dl className="rpd-print-meta">
           <div><dt>Pusat Riset</dt><span aria-hidden="true">:</span><dd>{centerName || '—'}</dd></div>
           <div><dt>Nomor Urut Proposal</dt><span aria-hidden="true">:</span><dd>{proposal?.contract_number || '—'}</dd></div>

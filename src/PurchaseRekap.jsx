@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import ExcelJS from 'exceljs'
 import toast from 'react-hot-toast'
-import { CheckCircle2, ExternalLink, FileText, PackageCheck, PackageX, Plus, RefreshCcw, RotateCcw, Trash2, Upload } from 'lucide-react'
+import { CheckCircle2, ExternalLink, FileSpreadsheet, FileText, PackageCheck, PackageX, Plus, Printer, RefreshCcw, RotateCcw, Trash2, Upload } from 'lucide-react'
 import { canManagePurchases, isPic, managesResearcher, rupiah } from './demo.mjs'
 import {
   PURCHASE_DOCUMENT_TYPES, PURCHASE_STATUSES, PURCHASE_TABS, cancellationsByItem, isCancelledPurchase, maxCancellationNoteLength,
@@ -9,6 +10,10 @@ import {
 import { researcherCenterOptions, researcherOptionLabels, researchersInCenter } from './researcher-filter.mjs'
 import { rpdAdminFeeFor } from './rpd.mjs'
 import RupiahInput from './RupiahInput.jsx'
+import PrintLetterhead from './PrintLetterhead.jsx'
+import { PURCHASE_EXPORT_COLUMNS, buildPurchaseWorkbook, purchaseExportData, purchaseExportFileName } from './purchase-export.mjs'
+import { rasterizeImage } from './rpd-image.mjs'
+import { waitForPrintImages } from './print-ready.mjs'
 
 const dateTime = value => value ? new Date(value).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '—'
 
@@ -283,6 +288,39 @@ const matchesQuery = (row, query) => {
   return searchable.toLocaleLowerCase('id-ID').includes(query.trim().toLocaleLowerCase('id-ID'))
 }
 
+const exportColumnClass = { no: 'center', quantity: 'num', unit: 'center', unit_price: 'num', total: 'num' }
+const exportTotalWidth = PURCHASE_EXPORT_COLUMNS.reduce((sum, column) => sum + column.width, 0)
+const exportLabelSpan = PURCHASE_EXPORT_COLUMNS.findIndex(column => column.key === 'total')
+
+// Area cetak PDF Rekap Pembelian: kop ORPA, data ajuan, tabel barang, total. Tanpa tanda tangan.
+function PurchasePrint({ printArea, title, meta, data }) {
+  return <section className="rpd-print-area" aria-hidden="true" ref={printArea}>
+    <article className="rpd-print-request">
+      <PrintLetterhead />
+      <h2 className="purchase-print-title">{title}</h2>
+      <dl className="rpd-print-meta">
+        {meta.map(([label, value]) => <div key={label}><dt>{label}</dt><span aria-hidden="true">:</span><dd>{value}</dd></div>)}
+      </dl>
+      <table className="rpd-print-table purchase-print-table">
+        <colgroup>{PURCHASE_EXPORT_COLUMNS.map(({ key, width }) => <col key={key} style={{ width: width / exportTotalWidth * 100 + '%' }} />)}</colgroup>
+        <thead><tr>{PURCHASE_EXPORT_COLUMNS.map(({ key, header }) => <th key={key}>{header}</th>)}</tr></thead>
+        <tbody>{data.lines.map(line => <tr key={line.id} className={line.active ? undefined : 'purchase-print-inactive'}>
+          {PURCHASE_EXPORT_COLUMNS.map(({ key }) => <td key={key} className={exportColumnClass[key]}>
+            {key === 'unit_price' || key === 'total' ? rupiah(line[key]) : line[key] || (key === 'no' ? line.no : '—')}
+          </td>)}
+        </tr>)}</tbody>
+        <tfoot>{data.summary.map(({ label, value }) => <tr key={label}>
+          <th scope="row" colSpan={exportLabelSpan} className="num">{label}</th>
+          <td className="num">{rupiah(value)}</td>
+          <td colSpan={PURCHASE_EXPORT_COLUMNS.length - exportLabelSpan - 1}></td>
+        </tr>)}</tfoot>
+      </table>
+      {/* Diisi saat Cetak PDF ditekan. */}
+      <p className="purchase-print-printed" data-printed-at=""></p>
+    </article>
+  </section>
+}
+
 const emptyTabText = {
   BELUM_DIBELI: 'Tidak ada barang yang menunggu dibeli.',
   SUDAH_DIBELI: 'Belum ada barang yang ditandai sudah dibeli.',
@@ -298,6 +336,9 @@ export default function PurchaseRekap({ state, api, write, saving }) {
   const [researcherId, setResearcherId] = useState('')
   const [requestId, setRequestId] = useState('')
   const [syncing, setSyncing] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [printing, setPrinting] = useState(false)
+  const printArea = useRef(null)
   // PIC membaca semua periset untuk dashboard, tetapi rekap pembeliannya hanya untuk periset pusat risetnya.
   const researchers = isPic(state.role) ? state.researchers.filter(row => managesResearcher(state, row)) : state.researchers
   const centerOptions = researcherCenterOptions(researchers, state.centers ?? [])
@@ -320,6 +361,52 @@ export default function PurchaseRekap({ state, api, write, saving }) {
   const documentsFor = purchaseId => state.purchaseDocuments.filter(document => document.purchase_item_id === purchaseId && document.cancellation_id == null)
   const documentsForCancellation = cancellationId => state.purchaseDocuments.filter(document => document.cancellation_id === cancellationId)
   const shown = tab === 'DIBATALKAN_PENJUAL' ? tabCancellations.length : tabRows.length
+  const exportData = selectedGroup ? purchaseExportData({ rows, cancellations, documents: state.purchaseDocuments,
+    adminFee: rpdAdminFeeFor(state.rpdAdminFees, selectedGroup.request.id) }) : null
+  const exportProposal = selectedGroup && state.proposals.find(row => row.id === selectedGroup.request.proposal_id)
+  const exportCenter = selectedResearcher && (state.centers ?? []).find(row => row.id === selectedResearcher.pusat_riset_id)
+  const exportDate = selectedGroup && (selectedGroup.request.submitted_at ?? selectedGroup.request.updated_at)
+  const exportTitle = selectedGroup ? 'REKAP PEMBELIAN RPD #' + selectedGroup.request.id : ''
+  const exportMeta = selectedGroup ? [
+    ['Pusat Riset', exportCenter?.name || '—'],
+    ['Nomor Urut Proposal', exportProposal?.contract_number || '—'],
+    ['Nama Ketua Tim Periset', selectedResearcher?.name || exportProposal?.researcher_name || '—'],
+    ['Ajuan RPD', '#' + selectedGroup.request.id + (exportDate ? ', diajukan ' + new Date(exportDate).toLocaleDateString('id-ID', { dateStyle: 'medium' }) : '')],
+  ] : []
+
+  async function exportExcel() {
+    if (exporting || !exportData?.lines.length) return
+    setExporting(true)
+    try {
+      const logo = await rasterizeImage('/kwitanku/brin_logo_official.svg', 600, 240)
+      const workbook = buildPurchaseWorkbook(ExcelJS, { title: exportTitle, meta: exportMeta, data: exportData, logo })
+      const buffer = await workbook.xlsx.writeBuffer()
+      const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = purchaseExportFileName(selectedGroup.request.id)
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      toast.success('Rekap Pembelian RPD #' + selectedGroup.request.id + ' berhasil diekspor ke Excel.')
+    } catch (err) {
+      toast.error('Gagal mengekspor Excel: ' + err.message)
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  async function printPdf() {
+    if (printing || !exportData?.lines.length) return
+    setPrinting(true)
+    try {
+      const printed = printArea.current?.querySelector('[data-printed-at]')
+      if (printed) printed.textContent = 'Dicetak ' + new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+      if (!await waitForPrintImages(printArea.current)) toast.error('Logo belum termuat. PDF tetap dibuat; cetak ulang bila logo belum muncul.')
+      window.print()
+    } finally {
+      setPrinting(false)
+    }
+  }
   const tabTotal = counts[tab]
 
   async function syncApproved() {
@@ -343,9 +430,15 @@ export default function PurchaseRekap({ state, api, write, saving }) {
   return <div className="purchase-page">
     <header className="page-heading">
       <div><h1>Rekap Pembelian</h1><p>Barang dari RPD yang disetujui: yang akan dibeli, sudah dibeli (invoice dan tanda terima), dibatalkan penjual, dan tidak jadi dibeli.</p></div>
-      {canManage && <button type="button" className="button primary" onClick={syncApproved} disabled={syncing || saving || !selectedGroup || !missing}>
-        {syncing ? <RefreshCcw size={16} /> : <Plus size={16} />} {selectedGroup ? 'Ambil Barang RPD #' + selectedGroup.request.id : 'Ambil Barang RPD'} {missing ? `(${missing})` : ''}
-      </button>}
+      <div className="purchase-heading-actions">
+        {selectedGroup && <>
+          <button type="button" className="button" onClick={exportExcel} disabled={exporting || !rows.length}><FileSpreadsheet size={16} /> {exporting ? 'Mengekspor…' : 'Ekspor Excel'}</button>
+          <button type="button" className="button" onClick={printPdf} disabled={printing || !rows.length}><Printer size={16} /> {printing ? 'Menyiapkan PDF…' : 'Cetak PDF'}</button>
+        </>}
+        {canManage && <button type="button" className="button primary" onClick={syncApproved} disabled={syncing || saving || !selectedGroup || !missing}>
+          {syncing ? <RefreshCcw size={16} /> : <Plus size={16} />} {selectedGroup ? 'Ambil Barang RPD #' + selectedGroup.request.id : 'Ambil Barang RPD'} {missing ? `(${missing})` : ''}
+        </button>}
+      </div>
     </header>
     <section className="card purchase-filters purchase-pickers">
       <label className="field"><span>Pusat riset</span><select value={centerId} disabled={syncing || saving} onChange={event => {
@@ -406,6 +499,7 @@ export default function PurchaseRekap({ state, api, write, saving }) {
           : <p className="card empty"><CheckCircle2 size={17} aria-hidden="true" /> {!rows.length ? 'Belum ada barang pembelian untuk RPD ini.' : tabTotal ? 'Tidak ada barang yang cocok dengan pencarian.' : emptyTabText[tab]}</p>}
     </section>
     </>}
+    {selectedGroup && rows.length > 0 && <PurchasePrint printArea={printArea} title={exportTitle} meta={exportMeta} data={exportData} />}
     {!selectedResearcher && <p className="card empty">Pilih pusat riset (opsional) lalu periset untuk melihat barang dan rekap pembeliannya.</p>}
     {selectedResearcher && groups.length > 0 && !selectedGroup && <p className="card empty">Pilih salah satu kelompok RPD di atas untuk menyiapkan belanja.</p>}
   </div>
