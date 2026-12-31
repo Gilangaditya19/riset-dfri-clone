@@ -3,7 +3,7 @@ import test from 'node:test'
 import ExcelJS from 'exceljs'
 import { isIsoDate, normalizePaymentInput, payableRows, paymentsForRequest, paymentsGrandTotal, purchasePaymentSummaries, rpdAdminFeeTotal } from './purchase-payments.mjs'
 import {
-  buildKwitansiWorkbook, cleanKwitansiSettings, fillKwitansiTemplate, formatLongDate, formatShortDate, kwitansiFileName,
+  buildKwitansiWorkbook, cleanKwitansiSettings, fillKwitansiTemplate, formatLongDate, formatShortDate, kwitansiDriveFileName, kwitansiFileName,
   kwitansiKode, kwitansiRekapLines, kwitansiSettingsValues, kwitansiVariables,
 } from './kwitansi-export.mjs'
 
@@ -150,4 +150,24 @@ test('builds one Kwitansi + Rekap sheet pair per payment', async () => {
   const single = buildKwitansiWorkbook(ExcelJS, { summaries: [summaries[0]], vars, settings, documents, tte: null }).getWorksheet('Rekap Pembelian 1')
   assert.equal(single.getCell('E13').value, null)
   assert.throws(() => buildKwitansiWorkbook(ExcelJS, { summaries: [], vars, settings, documents }), /Belum ada pembayaran/)
+})
+
+test('links Drive invoices in the rekap and names the Drive copy of each kwitansi', async () => {
+  const summaries = purchasePaymentSummaries({ payments, paymentItems, rows, cancellations, requestId: 7 })
+  const link = 'https://drive.google.com/file/d/AbCdEfGhIjKlMn/view'
+  const driveDocuments = documents.map(document => document.id === 1 ? { ...document, storage_provider: 'drive', drive_url: link } : document)
+  const [motor, baterai, admin] = kwitansiRekapLines(summaries[0], driveDocuments)
+  assert.deepEqual([motor.invoice, motor.invoiceLink, baterai.invoiceLink, admin.invoiceLink], [link, link, null, null])
+  const vars = kwitansiVariables({ researcher: { name: 'Peneliti Contoh', kode: 'CFC.2.4' }, proposal: { title: 'Perancangan', fiscal_year: 2026 }, request: { id: 7 } })
+  const workbook = buildKwitansiWorkbook(ExcelJS, { summaries, vars, settings: kwitansiSettingsValues(null), documents: driveDocuments, tte: null })
+  const loaded = new ExcelJS.Workbook()
+  await loaded.xlsx.load(await workbook.xlsx.writeBuffer())
+  const rekap = loaded.getWorksheet('Rekap Pembelian 1')
+  assert.deepEqual(rekap.getCell('K7').value, { text: link, hyperlink: link })
+  assert.equal(rekap.getCell('K8').value, 'inv-batal.pdf')
+
+  assert.equal(kwitansiDriveFileName([summaries[0]]), 'Pembelian 1 - 05-11-2026.xlsx')
+  assert.equal(kwitansiDriveFileName(summaries), 'Semua Pembelian.xlsx')
+  // Nama arsip harus lolos pemeriksaan nama file di purchase_kwitansi_files.
+  for (const name of [kwitansiDriveFileName([summaries[1]]), kwitansiDriveFileName(summaries)]) assert.match(name, /^[A-Za-z0-9 .,#&()_-]{1,150}\.xlsx$/)
 })

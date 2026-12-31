@@ -7,7 +7,7 @@ import RupiahInput from './RupiahInput.jsx'
 import KwitansiFields from './KwitansiFields.jsx'
 import { PURCHASE_STATUSES } from './purchase-rekap.mjs'
 import { defaultAdminFeeLabel, maxAdminFeeLabelLength, payableRows, paymentsGrandTotal, purchasePaymentSummaries } from './purchase-payments.mjs'
-import { buildKwitansiWorkbook, formatLongDate, kwitansiFileName, kwitansiSettingsValues, kwitansiVariables } from './kwitansi-export.mjs'
+import { buildKwitansiWorkbook, formatLongDate, kwitansiDriveFileName, kwitansiFileName, kwitansiSettingsValues, kwitansiVariables } from './kwitansi-export.mjs'
 import { rasterizeImage } from './rpd-image.mjs'
 
 const todayIso = () => {
@@ -88,11 +88,14 @@ function PaymentForm({ state, write, saving, request, rows, payment, number, onC
   </form>
 }
 
-function PaymentCard({ summary, canManage, busy, onEdit, onDelete, onDownload }) {
+const DriveLink = ({ file }) => file?.drive_url
+  ? <a className="text-link purchase-drive-saved" href={file.drive_url} target="_blank" rel="noreferrer">Tersimpan di Drive</a> : null
+
+function PaymentCard({ summary, driveFile, canManage, busy, onEdit, onDelete, onDownload }) {
   const { payment, number } = summary
   return <article className="purchase-payment">
     <div className="purchase-card-heading">
-      <div><h3>Pembelian {number}</h3><p>Dibayar {formatLongDate(payment.paid_on)} · {summary.entries.length} barang</p></div>
+      <div><h3>Pembelian {number}</h3><p>Dibayar {formatLongDate(payment.paid_on)} · {summary.entries.length} barang{driveFile ? ' · ' : ''}<DriveLink file={driveFile} /></p></div>
       <div className="purchase-payment-actions">
         <button type="button" className="button" disabled={busy} onClick={onDownload}><Download size={15} /> Unduh Kwitansi</button>
         {canManage && <>
@@ -125,7 +128,7 @@ function PaymentCard({ summary, canManage, busy, onEdit, onDelete, onDownload })
 }
 
 // Pembayaran satu ajuan RPD dan unduhan Kwitansi Pembelian N + Rekap Pembelian N.
-export default function PurchasePayments({ state, write, saving, canManage, request, rows, cancellations, researcher, proposal, center }) {
+export default function PurchasePayments({ state, api, write, saving, canManage, request, rows, cancellations, researcher, proposal, center }) {
   const [editing, setEditing] = useState(null)
   const [pending, setPending] = useState(false)
   const [kwitansi, setKwitansi] = useState(() => kwitansiSettingsValues(state.kwitansiSettings?.value))
@@ -133,6 +136,8 @@ export default function PurchasePayments({ state, write, saving, canManage, requ
   const busy = pending || saving
   const editable = canManage && request.status === 'APPROVED'
   const editingSummary = typeof editing === 'number' ? summaries.find(summary => summary.payment.id === editing) : null
+  const driveFiles = (state.purchaseKwitansiFiles ?? []).filter(file => file.rpd_request_id === request.id)
+  const driveFile = list => driveFiles.find(file => file.file_name === kwitansiDriveFileName(list))
 
   async function remove(summary) {
     if (busy || !window.confirm('Hapus Pembelian ' + summary.number + '? Barangnya kembali ke Akan Dibeli; invoice dan tanda terima tetap tersimpan.')) return
@@ -154,14 +159,26 @@ export default function PurchasePayments({ state, write, saving, canManage, requ
       const tte = kwitansi.tte ? await rasterizeImage('/tt-elektronik.png', 313, 60) : null
       const vars = kwitansiVariables({ researcher, proposal, center, request, paidOn: list[0].payment.paid_on })
       const workbook = buildKwitansiWorkbook(ExcelJS, { summaries: list, vars, settings: kwitansi, documents: state.purchaseDocuments, tte })
-      const buffer = await workbook.xlsx.writeBuffer()
-      const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+      const blob = new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
       link.download = kwitansiFileName(request.id, list)
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
       toast.success(list.length === 1 ? 'Kwitansi dan Rekap Pembelian ' + list[0].number + ' diunduh.' : list.length + ' pasang Kwitansi dan Rekap Pembelian diunduh.')
+      // Arsip di folder Kwitansi & Rekap Google Drive (bila sudah dipasang); file dengan nama sama ditimpa.
+      if (canManage && api) {
+        try {
+          const saved = await api.saveKwitansiToDrive(state, request.id, kwitansiDriveFileName(list), blob)
+          if (saved) {
+            toast.success('Kwitansi juga tersimpan di Google Drive.')
+            await write(() => {}).catch(() => {})
+          }
+        } catch (err) {
+          toast.error('Kwitansi sudah terunduh, tetapi gagal disimpan ke Google Drive: ' + err.message)
+        }
+      }
     } catch (err) {
       toast.error('Gagal membuat kwitansi: ' + err.message)
     } finally {
@@ -174,6 +191,7 @@ export default function PurchasePayments({ state, write, saving, canManage, requ
       <div><h2 id="purchase-payments-heading">Pembayaran &amp; Kwitansi</h2>
         <p>Setiap pembayaran (checkout) menjadi Pembelian N dengan Kwitansi Pembelian N dan Rekap Pembelian N. Barang yang kemudian dibatalkan penjual tetap tercatat sebagai pengembalian saldo. Biaya admin pembayaran dijumlahkan ke Biaya Admin di PDF dan Excel RPD.</p></div>
       {state.purchasePaymentsAvailable && <div className="purchase-payment-actions">
+        {summaries.length > 1 && <DriveLink file={driveFile(summaries)} />}
         {summaries.length > 0 && <button type="button" className="button" disabled={busy} onClick={() => download(summaries)}><Download size={15} /> Unduh Semua Kwitansi &amp; Rekap</button>}
         {editable && <button type="button" className="button primary" disabled={busy || editing !== null} onClick={() => setEditing('new')}><Plus size={15} /> Catat Pembayaran</button>}
       </div>}
@@ -184,7 +202,7 @@ export default function PurchasePayments({ state, write, saving, canManage, requ
         {editing === 'new' && <PaymentForm state={state} write={write} saving={saving} request={request} rows={rows} payment={null} number={summaries.length + 1} onClose={() => setEditing(null)} />}
         {editingSummary && <PaymentForm key={editingSummary.payment.id + ':' + editingSummary.payment.version} state={state} write={write} saving={saving} request={request} rows={rows}
           payment={editingSummary.payment} number={editingSummary.number} onClose={() => setEditing(null)} />}
-        {summaries.length ? summaries.map(summary => <PaymentCard key={summary.payment.id} summary={summary} canManage={editable} busy={busy || editing !== null}
+        {summaries.length ? summaries.map(summary => <PaymentCard key={summary.payment.id} summary={summary} driveFile={driveFile([summary])} canManage={editable} busy={busy || editing !== null}
           onEdit={() => setEditing(summary.payment.id)} onDelete={() => remove(summary)} onDownload={() => download([summary])} />)
           : editing === null && <p className="empty">Belum ada pembayaran untuk RPD #{request.id}.{editable ? ' Pilih Catat Pembayaran setelah checkout.' : ''}</p>}
         {summaries.length > 1 && <dl className="purchase-admin-fee-total purchase-payments-total"><div><dt>Jumlah total pengeluaran ({summaries.length} pembelian)</dt><dd>{rupiah(paymentsGrandTotal(summaries))}</dd></div></dl>}

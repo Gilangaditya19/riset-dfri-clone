@@ -22,6 +22,8 @@ export const formatExportDate = value => value
   : ''
 
 const names = documents => documents.map(document => document.original_name).join(', ')
+// Dokumen di Google Drive (202612310002) diberi hyperlink di Excel: link dokumen Drive pertama pada sel itu.
+const driveLink = documents => documents.find(document => document.drive_url)?.drive_url ?? null
 
 /**
  * rows: purchaseRows() of one RPD request; cancellations: purchaseCancellationRows() of the same rows;
@@ -55,6 +57,10 @@ export function purchaseExportData({ rows, cancellations = [], documents = [], a
       seller_cancellations: history.join('; '),
       invoices: names(current.filter(document => document.document_type === 'INVOICE')),
       receipts: names(current.filter(document => document.document_type === 'TANDA_TERIMA')),
+      links: {
+        invoices: driveLink(current.filter(document => document.document_type === 'INVOICE')),
+        receipts: driveLink(current.filter(document => document.document_type === 'TANDA_TERIMA')),
+      },
     }
   })
   const activeTotal = lines.filter(line => line.active).reduce((sum, line) => sum + line.total, 0)
@@ -150,6 +156,10 @@ export function buildPurchaseWorkbook(ExcelJS, { title, meta, data, logo, printe
       cell.alignment = { vertical: 'top', wrapText: true, horizontal: numeric.has(key) ? 'right' : key === 'no' ? 'center' : 'left' }
       cell.border = { top: border, right: border, bottom: border, left: border }
       if (key === 'unit_price' || key === 'total') cell.numFmt = '#,##0'
+      if (line.links?.[key]) {
+        cell.value = { text: line[key], hyperlink: line.links[key] }
+        cell.font = font({ underline: true, color: { argb: line.active ? 'FF0563C1' : 'FF6B7280' }, strike: !line.active })
+      }
     })
   }
 

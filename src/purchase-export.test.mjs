@@ -66,3 +66,19 @@ test('builds the Excel workbook with the ORPA letterhead, details, items and tot
   ])
   assert.equal(purchaseExportFileName(12, new Date('2026-12-31T08:00:00Z')), 'Rekap_Pembelian_RPD_12_2026-12-31.xlsx')
 })
+
+test('links invoices and receipts stored in Google Drive', async () => {
+  const link = 'https://drive.google.com/file/d/AbCdEfGhIjKlMn/view'
+  const driveDocuments = documents.map(document => document.id === 2 ? { ...document, storage_provider: 'drive', drive_url: link } : document)
+  const data = purchaseExportData({ rows, cancellations, documents: driveDocuments })
+  assert.deepEqual(data.lines[0].links, { invoices: null, receipts: link })
+  const meta = [['Pusat Riset', 'Pusat Riset Contoh'], ['Ajuan RPD', '#12']]
+  const workbook = buildPurchaseWorkbook(ExcelJS, { title: 'REKAP PEMBELIAN RPD #12', meta, data, printedAt: new Date('2026-12-31T08:00:00Z') })
+  const reread = new ExcelJS.Workbook()
+  await reread.xlsx.load(await workbook.xlsx.writeBuffer())
+  const motor = reread.getWorksheet('Rekap Pembelian').getRow(14)
+  const column = key => PURCHASE_EXPORT_COLUMNS.findIndex(entry => entry.key === key) + 1
+  assert.equal(motor.getCell(column('invoices')).value, 'inv-motor.pdf')
+  assert.deepEqual(motor.getCell(column('receipts')).value, { text: 'terima-motor.jpg', hyperlink: link })
+  assert.equal(motor.getCell(column('receipts')).font.underline, true)
+})

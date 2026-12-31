@@ -36,7 +36,46 @@ function PurchaseImage({ api, path, name }) {
   return <a href={result.url} target="_blank" rel="noreferrer"><img className="purchase-item-image" src={result.url} alt={'Gambar ' + name} onError={event => { event.currentTarget.hidden = true; setResult({ path, error: true }) }} /></a>
 }
 
+// Dokumen di Google Drive dibuka lewat Edge Function (hak akses aplikasi), dengan tautan Drive untuk anggota Shared Drive.
+function DriveDocumentLink({ api, document }) {
+  const [opening, setOpening] = useState(false)
+  async function open(event) {
+    event.preventDefault()
+    if (opening) return
+    const tab = window.open('', '_blank')
+    setOpening(true)
+    try {
+      const url = URL.createObjectURL(await api.downloadPurchaseDocument(document))
+      if (tab) tab.location.href = url
+      else {
+        // Jendela baru diblokir peramban: unduh berkasnya saja.
+        const link = window.document.createElement('a')
+        link.href = url
+        link.download = document.original_name
+        link.click()
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
+    } catch (err) {
+      tab?.close()
+      toast.error(err.message)
+    } finally {
+      setOpening(false)
+    }
+  }
+  return <span className="purchase-document-link">
+    <a className="text-link" href={document.drive_url ?? '#'} onClick={open} aria-busy={opening}>
+      <ExternalLink size={13} aria-hidden="true" /> {opening ? 'Membuka…' : document.original_name}
+    </a>
+    {document.drive_url && <a className="purchase-drive-link" href={document.drive_url} target="_blank" rel="noreferrer" title="Buka di Google Drive">Drive</a>}
+  </span>
+}
+
 function PurchaseDocumentLink({ api, document }) {
+  if (document.storage_provider === 'drive') return <DriveDocumentLink api={api} document={document} />
+  return <StorageDocumentLink api={api} document={document} />
+}
+
+function StorageDocumentLink({ api, document }) {
   const [result, setResult] = useState(null)
   useEffect(() => {
     let active = true
@@ -494,7 +533,7 @@ export default function PurchaseRekap({ state, api, write, saving }) {
       <div className="card stat-card"><span>Total Estimasi</span><strong>{rupiah(summary.total)}</strong></div>
     </section>
     {showLegacyAdminFee && <AdminFeeCard key={selectedGroup.request.id + ':' + (rpdAdminFeeFor(state.rpdAdminFees, selectedGroup.request.id) ?? '')} request={selectedGroup.request} state={state} write={write} saving={saving} canManage={canManage} itemsTotal={summary.total} />}
-    <PurchasePayments key={selectedGroup.request.id + ':' + (state.kwitansiSettings?.version ?? 0)} state={state} write={write} saving={saving} canManage={canManage}
+    <PurchasePayments key={selectedGroup.request.id + ':' + (state.kwitansiSettings?.version ?? 0)} state={state} api={api} write={write} saving={saving} canManage={canManage}
       request={selectedGroup.request} rows={rows} cancellations={cancellations} researcher={selectedResearcher} proposal={exportProposal} center={exportCenter} />
     <section className="card purchase-filters purchase-tabs-bar">
       <div className="segmented purchase-tabs" role="group" aria-label="Status pembelian">

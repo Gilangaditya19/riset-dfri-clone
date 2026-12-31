@@ -120,6 +120,28 @@ async function loadPurchasePayments(client, withItems) {
   }
 }
 
+// Arsip Kwitansi & Rekap di Google Drive (migrasi 202612310002).
+async function loadPurchaseKwitansiFiles(client) {
+  try {
+    return { rows: await allRows(client, 'purchase_kwitansi_files', true, '*', 'rpd_request_id'), available: true }
+  } catch (error) {
+    if (!['PGRST205', '42P01'].includes(error.code) || !/\bpurchase_kwitansi_files\b/i.test(error.message)) throw error
+    return { rows: [], available: false }
+  }
+}
+
+// Edge Function drive-storage (Google Drive, 202612310002_drive_storage.sql). unavailable berarti fungsinya belum
+// dipasang atau secret Google belum diisi, sehingga pemanggil memakai Supabase Storage seperti sebelumnya.
+async function invokeDrive(client, body) {
+  if (!client.functions?.invoke) return { unavailable: true }
+  const { data, error } = await client.functions.invoke('drive-storage', { method: 'POST', body })
+  if (!error) return { data }
+  const payload = await error.context?.json?.().catch(() => null)
+  if (!error.context || payload?.code === 'DRIVE_NOT_CONFIGURED' || payload?.code === 'NOT_FOUND'
+    || (error.context.status === 404 && !payload?.error)) return { unavailable: true }
+  throw Object.assign(new Error(payload?.error ?? error.message), { code: payload?.code })
+}
+
 // Data tetap Kwitansi & Rekap Pembelian (migrasi 202612310001), satu baris.
 async function loadKwitansiSettings(client) {
   try {
@@ -327,7 +349,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       const profile = profiles.find(p => p.id === user.id)
       if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin', 'pic', 'kapus'].includes(profile.role)) throw new Error('Akun ini belum diberi role DFRI. Minta Administrator atau Operator mengaturnya di Kelola Akun.')
       const role = profile.role === 'ketua_divisi' ? 'ketua' : profile.role
-      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap, timProgram, fundingTypes, adminFees, payments, kwitansiSettings] = await Promise.all([
+      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap, timProgram, fundingTypes, adminFees, payments, kwitansiSettings, kwitansiFiles] = await Promise.all([
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
         allRows(client, 'researchers', true), allRows(client, 'rpd_requests', false),
         canViewPurchases(profile.role) ? loadPurchases(client) : { items: [], documents: [], available: false, cancellations: [], cancellationsAvailable: false },
@@ -340,6 +362,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         loadRpdAdminFees(client),
         loadPurchasePayments(client, canViewPurchases(profile.role)),
         loadKwitansiSettings(client),
+        canViewPurchases(profile.role) ? loadPurchaseKwitansiFiles(client) : { rows: [], available: false },
       ])
       const researchers = researcherRows.map(row => ({ ...row, id: Number(row.id), proposal_id: Number(row.proposal_id),
         pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) }))
@@ -378,6 +401,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
           admin_fee: Number(row.admin_fee), version: Number(row.version) })),
         purchasePaymentItems: payments.items.map(row => ({ purchase_item_id: Number(row.purchase_item_id), payment_id: Number(row.payment_id), amount: Number(row.amount) })),
         kwitansiSettings: kwitansiSettings,
+        purchaseKwitansiFiles: kwitansiFiles.rows.map(row => ({ ...row, rpd_request_id: Number(row.rpd_request_id) })),
         rpdSignatureAvailable: signatures.available,
         rpdSignatureStatuses: signatures.rows.map(row => ({ ...row, rpd_request_id: Number(row.rpd_request_id), version: Number(row.version) })),
         sppdAvailable: sppd.available,
@@ -725,6 +749,15 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       }
       file = await prepareImage(file)
       const extension = validatePurchaseDocument(file)
+      // Google Drive bila sudah dipasang; bila belum, Supabase Storage seperti sebelumnya.
+      const form = new FormData()
+      form.append('action', 'upload')
+      form.append('purchase_item_id', String(Number(purchaseItemId)))
+      form.append('document_type', documentType)
+      if (cancellationId != null) form.append('cancellation_id', String(Number(cancellationId)))
+      form.append('file', file, file.name)
+      const drive = await invokeDrive(client, form)
+      if (!drive.unavailable) return drive.data?.drive_url ?? null
       const path = state.auth.user.id + '/' + createRpdId() + '.' + extension
       const { data, error } = await client.storage.from('purchase-documents').upload(path, file, {
         cacheControl: '3600', upsert: false, contentType: file.type,
@@ -750,9 +783,43 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       if (!canManagePurchases(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat menghapus dokumen pembelian.')
       const document = state.purchaseDocuments.find(row => row.id === Number(id))
       if (!document) throw new Error('Dokumen pembelian tidak ditemukan.')
+      if (document.storage_provider === 'drive') {
+        const drive = await invokeDrive(client, { action: 'remove', document_id: document.id })
+        if (drive.unavailable) throw new Error('Google Drive sedang tidak tersedia, jadi dokumen ini belum dapat dihapus.')
+        return
+      }
       await requireChanged(client.from('purchase_documents').delete().eq('id', document.id))
       const { error } = await client.storage.from('purchase-documents').remove([document.storage_path])
       if (error) throw Object.assign(new Error(error.message), { code: error.code })
+    },
+    // Dokumen Drive dibuka lewat Edge Function, jadi akun yang berhak di aplikasi tidak perlu menjadi anggota Shared Drive.
+    async downloadPurchaseDocument(document) {
+      const drive = await invokeDrive(client, { action: 'download', document_id: Number(document.id) })
+      if (drive.unavailable) throw new Error('Google Drive sedang tidak tersedia. Coba lagi beberapa saat.')
+      return new Blob([drive.data], { type: document.mime_type || 'application/octet-stream' })
+    },
+    // Menyimpan (atau menimpa) Kwitansi & Rekap di folder RPD-nya. null bila Drive belum dipasang.
+    async saveKwitansiToDrive(state, requestId, fileName, blob) {
+      if (!canManagePurchases(state.role)) return null
+      const form = new FormData()
+      form.append('action', 'save_kwitansi')
+      form.append('rpd_request_id', String(Number(requestId)))
+      form.append('file_name', fileName)
+      form.append('file', new File([blob], fileName, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+      const drive = await invokeDrive(client, form)
+      return drive.unavailable ? null : drive.data?.drive_url ?? null
+    },
+    async driveStatus(state) {
+      if (!hasFullAccess(state.role)) throw new Error('Hanya akun berakses penuh yang dapat mengatur Google Drive.')
+      const drive = await invokeDrive(client, { action: 'status' })
+      return drive.unavailable ? { deployed: false, configured: false } : { deployed: true, ...drive.data }
+    },
+    // Memindahkan dokumen lama dari Supabase Storage ke Drive, beberapa dokumen per panggilan.
+    async migrateDriveDocuments(state, after = 0) {
+      if (!hasFullAccess(state.role)) throw new Error('Hanya akun berakses penuh yang dapat memindahkan dokumen ke Google Drive.')
+      const drive = await invokeDrive(client, { action: 'migrate', after: Number(after) || 0, limit: 5 })
+      if (drive.unavailable) throw new Error('Google Drive belum dipasang.')
+      return drive.data
     },
     async getPurchaseDocumentUrl(path) {
       const { data, error } = await client.storage.from('purchase-documents').createSignedUrl(path, 3600)
