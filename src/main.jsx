@@ -26,6 +26,7 @@ import { guideSectionId, normalizeGuidePath } from './user-guide.mjs'
 import { roleLabel } from './accounts.mjs'
 import { handoffToken, timProgramHandoffPath, timProgramLoginUrl, timProgramWebUrl } from './tim-program-login.mjs'
 import { isChunkLoadError, reloadOnceForStaleChunk } from './stale-chunk.mjs'
+import KwitansiSettings from './KwitansiSettings.jsx'
 import '@fontsource-variable/roboto-condensed'
 import '@fontsource-variable/source-serif-4'
 import '@fontsource-variable/source-code-pro'
@@ -67,7 +68,7 @@ const titles = {
   '/reports/budget-card': 'Kartu Kendali Anggaran', [chartsReportPath]: 'Laporan Diagram', [realizationRecapPath]: 'Rekap Realisasi', '/user-guide': 'Panduan Pengguna',
   '/settings/profile': 'Profile settings', '/settings/password': 'Password settings', '/settings/appearance': 'Appearance settings',
   '/kwitanku': 'Kwitanku',
-  '/periset': 'Data Periset', '/transactions/create': 'Tambah Transaksi', '/accounts': 'Kelola Akun', '/jenis-anggaran': 'Jenis Anggaran',
+  '/periset': 'Data Periset', '/transactions/create': 'Tambah Transaksi', '/accounts': 'Kelola Akun', '/jenis-anggaran': 'Jenis Anggaran', '/pengaturan-kwitansi': 'Pengaturan Kwitansi',
 }
 function navigateLink(to) {
   return e => {
@@ -251,6 +252,7 @@ function Workspace({ api, user }) {
   } else if (path === '/dashboard') page = role === 'researcher' ? <ResearcherDashboard state={state} /> : <Dashboard state={state} />
   else if (path === '/periset') page = <Researchers {...props} />
   else if (path === '/jenis-anggaran') page = <Suspense fallback={<RocketLoader />}><FundingTypes state={state} write={write} saving={saving} /></Suspense>
+  else if (path === '/pengaturan-kwitansi') page = <KwitansiSettings state={state} write={write} saving={saving} />
   else if (path === '/accounts') page = <Suspense fallback={<RocketLoader />}><AccountManagement state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/rpd') page = <Suspense fallback={<RocketLoader />}><RpdRequests state={state} api={api} write={write} saving={saving} /></Suspense>
   else if (path === '/sppd') page = <Suspense fallback={<RocketLoader />}><SppdRequests state={state} write={write} saving={saving} /></Suspense>
@@ -402,7 +404,7 @@ function Login({ signin }) {
 }
 const navGroups = [
   ['Manajemen Riset', ClipboardList, [['Daftar Proposal', '/proposals'], ['Jenis Anggaran', '/jenis-anggaran'], ['Data Periset', '/periset'], ['Data RPD', '/rpd'], ['Pengajuan SPPD', '/sppd'], ['Kelola Akun', '/accounts']]],
-  ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Pengajuan RPD', '/transactions/rpd'], ['Rekap Pembelian', '/purchases'], ['Rekap SPPD', '/transactions/sppd'], ['Kwitanku', '/kwitanku']]],
+  ['Transaksi & Keuangan', Wallet, [['Verifikasi Pembayaran', '/transactions/approvals'], ['Pengajuan RPD', '/transactions/rpd'], ['Rekap Pembelian', '/purchases'], ['Pengaturan Kwitansi', '/pengaturan-kwitansi'], ['Rekap SPPD', '/transactions/sppd'], ['Kwitanku', '/kwitanku']]],
   ['Laporan & Monitoring', ChartNoAxesCombined, [['Kartu Kendali Anggaran', '/reports/budget-card'], ['Laporan Diagram', chartsReportPath], ['Rekap Realisasi', realizationRecapPath]]],
 ]
 function navLink(label, href, path) {
@@ -1340,6 +1342,7 @@ function Guide() {
       <p><strong>Transaksi &amp; Keuangan → Pengajuan RPD</strong> memuat RPD yang sudah disetujui. Cetak RPD dari <strong>Data RPD</strong>, mintakan tanda tangan, lalu centang tanda tangan <strong>Kepala Pusat Riset</strong> (Menyetujui) dan <strong>Ketua Tim Periset</strong> (Pengusul) yang sudah ada, dan unggah dokumen bertanda tangan dengan <strong>Unggah Dokumen TTD</strong>. Setelah ajuan RPD disetujui, cetak PDF dan ekspor Excel otomatis memuat tanda <strong>TT ELEKTRONIK</strong> di kolom Menyetujui dan Pengusul; ajuan yang belum disetujui tetap dengan ruang tanda tangan kosong.</p>
       <p>Periset juga membuka <strong>Transaksi &amp; Keuangan → Pengajuan RPD</strong> untuk RPD miliknya: setelah mendapat tanda tangan Kepala Pusat Riset, periset mengunggah dokumennya dengan <strong>Unggah Dokumen TTD</strong>. Periset hanya dapat menghapus dokumen yang diunggahnya sendiri; centang TTD tetap dicatat pengelola setelah memeriksa dokumen.</p>
       <p><strong>Transaksi &amp; Keuangan → Rekap Pembelian</strong> memuat barang dari RPD yang disetujui, dikelompokkan per ajuan. Pilih pusat riset, periset, dan kelompok RPD. Barang dibagi dalam empat tab. Di <strong>Akan Dibeli</strong>, pilih <strong>Tandai Sudah Dibeli</strong> setelah memesan. Di <strong>Sudah Dibeli</strong>, unggah <strong>Invoice</strong> dan <strong>Tanda Terima Barang</strong>; jika penjual membatalkan pesanan, pilih <strong>Dibatalkan Penjual</strong> (catatan opsional). Barang itu kembali ke Akan Dibeli dengan tanda dibatalkan penjual, sedangkan riwayat dan invoicenya (opsional) ada di tab <strong>Dibatalkan Penjual</strong>. <strong>Tidak Jadi Dibeli</strong> berisi barang yang memang tidak dibeli; barang dapat dipulihkan ke Akan Dibeli. <strong>Ekspor Excel</strong> dan <strong>Cetak PDF</strong> membuat rekap RPD yang sedang dibuka: semua barang dengan status, tanggal beli, riwayat dibatalkan penjual, nama file invoice dan tanda terima, serta biaya admin bila diisi. Rekap Pembelian tidak membuat transaksi: catat pembayarannya sebagai transaksi Kredit.</p>
+      <p>Di kartu <strong>Pembayaran &amp; Kwitansi</strong>, pilih <strong>Catat Pembayaran</strong> setelah checkout: isi tanggal bayar, biaya admin beserta keterangannya (misalnya Biaya Admin Tokopedia, opsional), lalu centang barang yang dibayar bersamaan dan sesuaikan nominal yang benar-benar dibayar (awalnya estimasi RPD). Barang itu menjadi Sudah Dibeli dan satu pembayaran menjadi <strong>Pembelian N</strong>. Bila penjual kemudian membatalkan barangnya, barang kembali ke Akan Dibeli dan nominalnya tercatat sebagai <strong>pengembalian saldo</strong> pada pembelian itu. <strong>Unduh Kwitansi</strong> membuat Excel berisi Kwitansi Pembelian N dan Rekap Pembelian N; <strong>Unduh Semua Kwitansi &amp; Rekap</strong> membuat semua pasangan dalam satu file. Uang sejumlah pada kwitansi adalah jumlah pembelian berhasil (jumlah total dikurangi pengembalian saldo). Biaya Admin di PDF dan Excel RPD adalah jumlah biaya admin semua pembayarannya. Data tetap kwitansi (penanda tangan, NIP, kota, kode output, kode akun, format nomor bukti) diisi sekali oleh pengelola di <strong>Transaksi &amp; Keuangan → Pengaturan Kwitansi</strong> dan dapat diubah sebelum mengunduh.</p>
     </div> },
     { title: 'Rekap SPPD', Icon: History, content: <div className="card">
       <p>Setelah perjalanan, buka <strong>Transaksi &amp; Keuangan → Rekap SPPD</strong> (hanya memuat SPPD yang disetujui) dan pilih SPPD di <strong>Pilih SPPD</strong>. Unggah dokumen pendukung (Surat Tugas, tiket, invoice penginapan, <strong>Kwitansi</strong> yang wajib, laporan perjalanan, atau dokumen lain; PDF/JPG/PNG/WebP, maksimal 10 MB), isi realisasi setiap komponen di <strong>Rincian biaya</strong> (atau <strong>Isi sesuai estimasi</strong>), pilih pos anggaran dan tanggal realisasi, lalu pilih <strong>Ajukan Realisasi</strong>.</p>

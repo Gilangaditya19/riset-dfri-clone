@@ -5,13 +5,14 @@ import { Download, FileSpreadsheet, Plus, Printer, Save, Send, Trash2, Upload } 
 import { canManageRpd, canReviewRpd, isKapus, isPic, managesResearcher, rupiah } from './demo.mjs'
 import {
   createRpdId, EMU_PER_PIXEL, excelCenteredAnchor, isRpdItemPurchasable, normalizeRpdItems, rpdExportRows, rpdItemMarks, rpdItemsTotal, rpdHpsItemAmounts, rpdHpsOrigin,
-  rpdAdminFeeFor, rpdPurchasableTotal, rpdSignatures, RPD_HPS_ORIGINS, RPD_ITEM_CATEGORIES, RPD_RECEIVING_LOCATIONS,
+  rpdPurchasableTotal, rpdSignatures, RPD_HPS_ORIGINS, RPD_ITEM_CATEGORIES, RPD_RECEIVING_LOCATIONS,
 } from './rpd.mjs'
 import { findRpdImportSheets, preferredRpdImportSheet, readRpdImportSheet, RPD_IMPORT_HEADERS } from './rpd-import.mjs'
 import { excelImageToFile, rasterizeImage } from './rpd-image.mjs'
 import { waitForPrintImages } from './print-ready.mjs'
 import RupiahInput from './RupiahInput.jsx'
 import PrintLetterhead from './PrintLetterhead.jsx'
+import { rpdAdminFeeTotal } from './purchase-payments.mjs'
 import { MAX_IMAGE_INPUT_BYTES } from './image-compress.mjs'
 import { researcherOptionLabels } from './researcher-filter.mjs'
 import RequestTimeline from './RequestTimeline.jsx'
@@ -236,7 +237,7 @@ function RpdRequestCard({ request, researcher, proposal, centerName, api, state,
       <div><dt>Nama Ketua Tim Periset</dt><dd>{researcher?.name || proposal?.researcher_name || '—'}</dd></div>
       <div><dt>Kontak</dt><dd>{researcher?.phone || 'Belum diisi'}</dd></div>
     </dl>
-    <RpdItemTable items={shownItems} api={api} onMarkChange={reviewing ? changeMark : undefined} disabled={saving || pending} adminFee={rpdAdminFeeFor(state.rpdAdminFees, request.id)} />
+    <RpdItemTable items={shownItems} api={api} onMarkChange={reviewing ? changeMark : undefined} disabled={saving || pending} adminFee={rpdAdminFeeTotal(state, request.id)} />
     {reviewing && <p className="rpd-review-hint">Hapus centang <strong>Dapat dibeli</strong> untuk barang yang tidak dapat dibeli; barang itu tetap tercatat di ajuan tetapi tidak masuk Rekap Pembelian. Pilih jenis <strong>Modal</strong> atau <strong>Bahan</strong> untuk setiap barang. Tanda tersimpan saat ajuan disetujui atau dikembalikan, atau dengan <strong>Simpan Tanda</strong>.</p>}
     {reviewing && <div className="rpd-review-controls">
       <Field label="Catatan verifikasi (wajib jika dikembalikan)"><textarea value={note} onChange={event => setNote(event.target.value)} maxLength={2000} /></Field>
@@ -538,7 +539,7 @@ export default function RpdRequests({ state, api, write, saving }) {
         if (!Number.isFinite(total) || total > Number.MAX_SAFE_INTEGER) {
           throw new Error((isHps ? 'Total HPS' : 'Total perkiraan harga RPD') + ' melebihi batas nilai yang didukung.')
         }
-        const adminFee = isHps ? null : rpdAdminFeeFor(state.rpdAdminFees, request.id)
+        const adminFee = isHps ? null : rpdAdminFeeTotal(state, request.id)
         // Biaya admin pembelian (opsional) tampil di bawah Total, lalu Total + Biaya Admin.
         const summaryRows = [['Total', total], ...(adminFee ? [['Biaya Admin', adminFee], ['Total + Biaya Admin', total + adminFee]] : [])]
         for (const [label, value] of summaryRows) {
@@ -1041,9 +1042,9 @@ export default function RpdRequests({ state, api, write, saving }) {
             <td>{item.reference_url ? <a href={item.reference_url}>{item.reference_url}</a> : '—'}</td>
           </tr>)}          </tbody><tfoot><tr>
             <td colSpan={RPD_COL.price - 1}></td><th scope="row">Total</th><td>{rupiah(rpdPurchasableTotal(request.items))}</td><td colSpan={2}></td>
-          </tr>{rpdAdminFeeFor(state.rpdAdminFees, request.id) && <>
-            <tr><td colSpan={RPD_COL.price - 1}></td><th scope="row">Biaya Admin</th><td>{rupiah(rpdAdminFeeFor(state.rpdAdminFees, request.id))}</td><td colSpan={2}></td></tr>
-            <tr><td colSpan={RPD_COL.price - 1}></td><th scope="row">Total + Biaya Admin</th><td>{rupiah(rpdPurchasableTotal(request.items) + rpdAdminFeeFor(state.rpdAdminFees, request.id))}</td><td colSpan={2}></td></tr>
+          </tr>{rpdAdminFeeTotal(state, request.id) && <>
+            <tr><td colSpan={RPD_COL.price - 1}></td><th scope="row">Biaya Admin</th><td>{rupiah(rpdAdminFeeTotal(state, request.id))}</td><td colSpan={2}></td></tr>
+            <tr><td colSpan={RPD_COL.price - 1}></td><th scope="row">Total + Biaya Admin</th><td>{rupiah(rpdPurchasableTotal(request.items) + rpdAdminFeeTotal(state, request.id))}</td><td colSpan={2}></td></tr>
           </>}</tfoot>
         </table>
         <RpdSignatureBlock signatures={rpdSignatures({ request, researcher, proposal, center })} />
