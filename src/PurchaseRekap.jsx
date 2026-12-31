@@ -9,6 +9,8 @@ import {
 } from './purchase-rekap.mjs'
 import { researcherCenterOptions, researcherOptionLabels, researchersInCenter } from './researcher-filter.mjs'
 import { rpdAdminFeeFor } from './rpd.mjs'
+import { paymentLinksByItem, paymentsForRequest, rpdAdminFeeTotal } from './purchase-payments.mjs'
+import PurchasePayments from './PurchasePayments.jsx'
 import RupiahInput from './RupiahInput.jsx'
 import PrintLetterhead from './PrintLetterhead.jsx'
 import { PURCHASE_EXPORT_COLUMNS, buildPurchaseWorkbook, purchaseExportData, purchaseExportFileName } from './purchase-export.mjs'
@@ -136,7 +138,7 @@ function SellerCancelForm({ itemName, disabled, onCancel, onSubmit }) {
   </form>
 }
 
-function PurchaseCard({ row, cancellations, cancellationsAvailable, state, documents, api, write, saving, canManage }) {
+function PurchaseCard({ row, payment, cancellations, cancellationsAvailable, state, documents, api, write, saving, canManage }) {
   const docs = useDocumentActions({ state, write, saving, purchaseItemId: row.id })
   const { pending, setPending } = docs
   const [cancelling, setCancelling] = useState(false)
@@ -172,6 +174,7 @@ function PurchaseCard({ row, cancellations, cancellationsAvailable, state, docum
         {row.requestChanged && <p className="purchase-warning">Ajuan RPD sumber telah berubah setelah snapshot ini dibuat. Periksa ulang sebelum pengadaan.</p>}
       </div>
       <span className="purchase-badges">
+        {payment && <span className="status purchase-status purchase-payment-badge">Pembelian {payment.number} · {rupiah(payment.amount)}</span>}
         {latestCancellation && <span className="status purchase-status dibatalkan_penjual">Dibatalkan penjual{cancellations.length > 1 ? ' ' + cancellations.length + '×' : ''}</span>}
         <span className={'status purchase-status ' + row.status.toLowerCase()}>{PURCHASE_STATUSES[row.status] ?? row.status}</span>
       </span>
@@ -207,7 +210,7 @@ function PurchaseCard({ row, cancellations, cancellationsAvailable, state, docum
 
 const rebuyStatus = { BELUM_DIBELI: 'Menunggu dibeli ulang', SUDAH_DIBELI: 'Sudah dibeli ulang', DIBATALKAN: 'Tidak jadi dibeli' }
 
-function CancellationCard({ cancellation, state, documents, api, write, saving, canManage }) {
+function CancellationCard({ cancellation, paymentNumber, state, documents, api, write, saving, canManage }) {
   const { row } = cancellation
   const item = row.item_snapshot
   const docs = useDocumentActions({ state, write, saving, purchaseItemId: row.id, cancellationId: cancellation.id })
@@ -226,6 +229,7 @@ function CancellationCard({ cancellation, state, documents, api, write, saving, 
       <div><dt>Dibatalkan</dt><dd>{dateTime(cancellation.cancelled_at)}</dd></div>
       <div><dt>Dicatat oleh</dt><dd>{cancellation.cancelled_by_name ?? '—'}</dd></div>
       <div><dt>Catatan</dt><dd>{cancellation.note || '—'}</dd></div>
+      {cancellation.payment_id != null && <div><dt>Pengembalian saldo</dt><dd>{rupiah(cancellation.refund_amount ?? 0)}{paymentNumber ? ' (Pembelian ' + paymentNumber + ')' : ''}</dd></div>}
       <div><dt>Jumlah</dt><dd>{item.quantity} {item.unit}</dd></div>
       <div><dt>Estimasi Harga</dt><dd>{rupiah(item.estimated_total)}</dd></div>
     </dl>
@@ -362,7 +366,17 @@ export default function PurchaseRekap({ state, api, write, saving }) {
   const documentsForCancellation = cancellationId => state.purchaseDocuments.filter(document => document.cancellation_id === cancellationId)
   const shown = tab === 'DIBATALKAN_PENJUAL' ? tabCancellations.length : tabRows.length
   const exportData = selectedGroup ? purchaseExportData({ rows, cancellations, documents: state.purchaseDocuments,
-    adminFee: rpdAdminFeeFor(state.rpdAdminFees, selectedGroup.request.id) }) : null
+    adminFee: rpdAdminFeeTotal(state, selectedGroup.request.id) }) : null
+  const requestPayments = selectedGroup ? paymentsForRequest(state.purchasePayments, selectedGroup.request.id) : []
+  const paymentNumbers = new Map(requestPayments.map(payment => [payment.id, payment.number]))
+  const paymentLinks = paymentLinksByItem(state.purchasePaymentItems)
+  const paymentFor = rowId => {
+    const link = paymentLinks.get(rowId)
+    return link && paymentNumbers.has(link.payment_id) ? { number: paymentNumbers.get(link.payment_id), amount: link.amount } : null
+  }
+  // Biaya admin per ajuan (lama) hanya ditampilkan sebelum ada pembayaran, atau bila tabel pembayaran belum ada.
+  const showLegacyAdminFee = selectedGroup && (!state.purchasePaymentsAvailable
+    || (!requestPayments.length && rpdAdminFeeFor(state.rpdAdminFees, selectedGroup.request.id) !== null))
   const exportProposal = selectedGroup && state.proposals.find(row => row.id === selectedGroup.request.proposal_id)
   const exportCenter = selectedResearcher && (state.centers ?? []).find(row => row.id === selectedResearcher.pusat_riset_id)
   const exportDate = selectedGroup && (selectedGroup.request.submitted_at ?? selectedGroup.request.updated_at)
@@ -479,7 +493,9 @@ export default function PurchaseRekap({ state, api, write, saving }) {
       <div className="card stat-card"><span>Sudah Dibeli</span><strong>{summary.purchasedCount}</strong><small>{rupiah(summary.purchasedTotal)}</small></div>
       <div className="card stat-card"><span>Total Estimasi</span><strong>{rupiah(summary.total)}</strong></div>
     </section>
-    <AdminFeeCard key={selectedGroup.request.id + ':' + (rpdAdminFeeFor(state.rpdAdminFees, selectedGroup.request.id) ?? '')} request={selectedGroup.request} state={state} write={write} saving={saving} canManage={canManage} itemsTotal={summary.total} />
+    {showLegacyAdminFee && <AdminFeeCard key={selectedGroup.request.id + ':' + (rpdAdminFeeFor(state.rpdAdminFees, selectedGroup.request.id) ?? '')} request={selectedGroup.request} state={state} write={write} saving={saving} canManage={canManage} itemsTotal={summary.total} />}
+    <PurchasePayments key={selectedGroup.request.id + ':' + (state.kwitansiSettings?.version ?? 0)} state={state} write={write} saving={saving} canManage={canManage}
+      request={selectedGroup.request} rows={rows} cancellations={cancellations} researcher={selectedResearcher} proposal={exportProposal} center={exportCenter} />
     <section className="card purchase-filters purchase-tabs-bar">
       <div className="segmented purchase-tabs" role="group" aria-label="Status pembelian">
         {PURCHASE_TABS.map(option => <button key={option.key} type="button" className="button" aria-pressed={tab === option.key} onClick={() => setTab(option.key)}>
@@ -494,8 +510,8 @@ export default function PurchaseRekap({ state, api, write, saving }) {
         ? <p className="card empty">Riwayat Dibatalkan Penjual belum tersedia. Administrator perlu menerapkan migrasi supabase/migrations/202612300006_purchase_seller_cancellations.sql, lalu muat ulang halaman.</p>
         : shown
           ? tab === 'DIBATALKAN_PENJUAL'
-            ? tabCancellations.map(cancellation => <CancellationCard key={cancellation.id} cancellation={cancellation} state={state} documents={documentsForCancellation(cancellation.id)} api={api} write={write} saving={saving} canManage={canManage} />)
-            : tabRows.map(row => <PurchaseCard key={row.id} row={row} cancellations={cancellationsForItem.get(row.id) ?? []} cancellationsAvailable={cancellationsAvailable} state={state} documents={documentsFor(row.id)} api={api} write={write} saving={saving} canManage={canManage} />)
+            ? tabCancellations.map(cancellation => <CancellationCard key={cancellation.id} cancellation={cancellation} paymentNumber={paymentNumbers.get(cancellation.payment_id)} state={state} documents={documentsForCancellation(cancellation.id)} api={api} write={write} saving={saving} canManage={canManage} />)
+            : tabRows.map(row => <PurchaseCard key={row.id} row={row} payment={paymentFor(row.id)} cancellations={cancellationsForItem.get(row.id) ?? []} cancellationsAvailable={cancellationsAvailable} state={state} documents={documentsFor(row.id)} api={api} write={write} saving={saving} canManage={canManage} />)
           : <p className="card empty"><CheckCircle2 size={17} aria-hidden="true" /> {!rows.length ? 'Belum ada barang pembelian untuk RPD ini.' : tabTotal ? 'Tidak ada barang yang cocok dengan pencarian.' : emptyTabText[tab]}</p>}
     </section>
     </>}

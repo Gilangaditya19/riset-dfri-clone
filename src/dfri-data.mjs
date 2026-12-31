@@ -1,7 +1,9 @@
-import { approvedTotal, canManageAccounts, canManagePurchases, canManageResearchData, canManageResearchers, canManageRpd, canManageRpdSignatures, canReviewRpd, canReviewSppd, canUploadRpdSignedDocuments, canVerifyTransaction, canViewRpdSignatures, reviewsResearcher, managesResearcher, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, isPic, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
+import { approvedTotal, canManageAccounts, hasFullAccess, canManagePurchases, canManageResearchData, canManageResearchers, canManageRpd, canManageRpdSignatures, canReviewRpd, canReviewSppd, canUploadRpdSignedDocuments, canVerifyTransaction, canViewRpdSignatures, reviewsResearcher, managesResearcher, canManageSppdRekap, canViewPurchases, canViewSppd, canViewSppdRekap, isPic, organizations, reviewTransaction, rupiah, saveProposal, saveTransaction, types } from './demo.mjs'
 import { isDebit } from './transaction-ledger.mjs'
 import { applyRpdItemMarks, createRpdId, isRpdItemPurchasable, normalizeNip, normalizeRpdItems, parseRpdAdminFee } from './rpd.mjs'
 import { cleanCancellationNote, validatePurchaseDocument } from './purchase-rekap.mjs'
+import { normalizePaymentInput } from './purchase-payments.mjs'
+import { cleanKwitansiSettings } from './kwitansi-export.mjs'
 import { normalizeSppdInput } from './sppd.mjs'
 import { SPPD_DOCUMENT_TYPES, normalizeRealizationInput } from './sppd-rekap.mjs'
 import { researcherDeleteBlockers, researcherDeleteMessage } from './researcher-delete.mjs'
@@ -100,6 +102,33 @@ async function loadRpdAdminFees(client) {
   } catch (error) {
     if (!['PGRST205', '42P01'].includes(error.code) || !/\brpd_admin_fees\b/i.test(error.message)) throw error
     return { rows: [], available: false }
+  }
+}
+
+// Pembayaran pembelian (migrasi 202612310001). Semua akun membaca pembayaran ajuan yang dapat dilihatnya
+// (biaya admin tercetak di RPD); rincian barangnya hanya untuk akun Rekap Pembelian.
+async function loadPurchasePayments(client, withItems) {
+  try {
+    const [payments, items] = await Promise.all([
+      allRows(client, 'purchase_payments', true),
+      withItems ? allRows(client, 'purchase_payment_items', true, '*', 'purchase_item_id') : [],
+    ])
+    return { payments, items, available: true }
+  } catch (error) {
+    if (!['PGRST205', '42P01'].includes(error.code) || !/\bpurchase_payment(s|_items)\b/i.test(error.message)) throw error
+    return { payments: [], items: [], available: false }
+  }
+}
+
+// Data tetap Kwitansi & Rekap Pembelian (migrasi 202612310001), satu baris.
+async function loadKwitansiSettings(client) {
+  try {
+    const rows = await result(client.from('kwitansi_settings').select('value,version,updated_at'))
+    const row = rows?.[0]
+    return { available: true, value: row?.value ?? null, version: row ? Number(row.version) : 0, updated_at: row?.updated_at ?? null }
+  } catch (error) {
+    if (!['PGRST205', '42P01'].includes(error.code) || !/\bkwitansi_settings\b/i.test(error.message)) throw error
+    return { available: false, value: null, version: 0, updated_at: null }
   }
 }
 
@@ -242,7 +271,12 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       const channel = client.channel('dfri-purchase-items:' + ++transactionSubscription)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'purchase_items' }, () => onChange())
         .subscribe(status => { if (status === 'SUBSCRIBED') onChange() })
-      return () => { void client.removeChannel(channel) }
+      // Kanal terpisah: sebelum migrasi 202612310001 tabel pembayaran belum ada dan kanal ini saja yang gagal.
+      const payments = client.channel('dfri-purchase-payments:' + ++transactionSubscription)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'purchase_payments' }, () => onChange())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'purchase_payment_items' }, () => onChange())
+        .subscribe()
+      return () => { void client.removeChannel(channel); void client.removeChannel(payments) }
     },
     async loadNotificationTransactions() {
       // researcher_id membatasi antrean PIC dan Kapus pada periset pusat risetnya.
@@ -293,7 +327,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       const profile = profiles.find(p => p.id === user.id)
       if (!profile || !['operator', 'ketua_divisi', 'researcher', 'program', 'finance', 'admin', 'pic', 'kapus'].includes(profile.role)) throw new Error('Akun ini belum diberi role DFRI. Minta Administrator atau Operator mengaturnya di Kelola Akun.')
       const role = profile.role === 'ketua_divisi' ? 'ketua' : profile.role
-      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap, timProgram, fundingTypes, adminFees] = await Promise.all([
+      const [proposals, transactions, centers, researcherRows, rpdRequests, purchases, signatures, signedDocuments, sppd, sppdRekap, timProgram, fundingTypes, adminFees, payments, kwitansiSettings] = await Promise.all([
         allRows(client, 'periset', true), allRows(client, 'transactions', false), allRows(client, 'pusat_riset', true),
         allRows(client, 'researchers', true), allRows(client, 'rpd_requests', false),
         canViewPurchases(profile.role) ? loadPurchases(client) : { items: [], documents: [], available: false, cancellations: [], cancellationsAvailable: false },
@@ -304,6 +338,8 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
         role !== 'researcher' ? loadTimProgramPeople(client) : { rows: [], available: false },
         loadFundingTypes(client),
         loadRpdAdminFees(client),
+        loadPurchasePayments(client, canViewPurchases(profile.role)),
+        loadKwitansiSettings(client),
       ])
       const researchers = researcherRows.map(row => ({ ...row, id: Number(row.id), proposal_id: Number(row.proposal_id),
         pusat_riset_id: row.pusat_riset_id == null ? null : Number(row.pusat_riset_id) }))
@@ -337,6 +373,11 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
           proposal_id: Number(row.proposal_id), items: Array.isArray(row.items) ? row.items : [] })),
         rpdAdminFeesAvailable: adminFees.available,
         rpdAdminFees: adminFees.rows.map(row => ({ ...row, rpd_request_id: Number(row.rpd_request_id), amount: Number(row.amount) })),
+        purchasePaymentsAvailable: payments.available,
+        purchasePayments: payments.payments.map(row => ({ ...row, id: Number(row.id), rpd_request_id: Number(row.rpd_request_id),
+          admin_fee: Number(row.admin_fee), version: Number(row.version) })),
+        purchasePaymentItems: payments.items.map(row => ({ purchase_item_id: Number(row.purchase_item_id), payment_id: Number(row.payment_id), amount: Number(row.amount) })),
+        kwitansiSettings: kwitansiSettings,
         rpdSignatureAvailable: signatures.available,
         rpdSignatureStatuses: signatures.rows.map(row => ({ ...row, rpd_request_id: Number(row.rpd_request_id), version: Number(row.version) })),
         sppdAvailable: sppd.available,
@@ -355,6 +396,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
           cancellation_id: row.cancellation_id == null ? null : Number(row.cancellation_id) })),
         purchaseCancellationsAvailable: purchases.cancellationsAvailable,
         purchaseCancellations: purchases.cancellations.map(row => ({ ...row, id: Number(row.id), purchase_item_id: Number(row.purchase_item_id),
+          payment_id: row.payment_id == null ? null : Number(row.payment_id), refund_amount: row.refund_amount == null ? null : Number(row.refund_amount),
           cancelled_by_name: row.cancelled_by ? profileName(row.cancelled_by) : null })),
         centers: centers.map(row => ({ ...row, id: Number(row.id), head_profile_id: row.head_profile_id ?? null,
           head_account_name: row.head_profile_id ? profileName(row.head_profile_id) : null })).sort((a, b) => a.name.localeCompare(b.name, 'id')) }
@@ -613,6 +655,35 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       const { data, error } = await client.rpc('set_rpd_admin_fee', { p_request_id: id, p_amount: parseRpdAdminFee(value) })
       if (error) throw Object.assign(new Error(error.message), { code: error.code })
       return data == null ? null : Number(data)
+    },
+    // Catat atau ubah satu pembayaran (checkout): barang yang dipilih menjadi Sudah Dibeli, barang yang dikeluarkan kembali ke Akan Dibeli.
+    async savePurchasePayment(state, input) {
+      if (!canManagePurchases(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat mencatat pembayaran.')
+      const requestId = Number(input.requestId)
+      if (!state.rpdRequests.some(row => row.id === requestId && row.status === 'APPROVED')) throw new Error('Pembayaran hanya dapat dicatat untuk ajuan RPD yang disetujui.')
+      const previous = input.paymentId == null ? null : (state.purchasePayments ?? []).find(row => row.id === Number(input.paymentId))
+      if (input.paymentId != null && (!previous || previous.rpd_request_id !== requestId)) throw new Error('Pembayaran tidak ditemukan.')
+      const ids = new Set(state.purchaseItems.filter(row => row.rpd_request_id === requestId).map(row => row.id))
+      if ((input.items ?? []).some(entry => !ids.has(Number(entry.id)))) throw new Error('Barang pembayaran harus berasal dari ajuan RPD ini.')
+      const { data, error } = await client.rpc('save_purchase_payment', {
+        p_payment_id: previous?.id ?? null, p_request_id: requestId, p_version: previous?.version ?? null, ...normalizePaymentInput(input),
+      })
+      if (error) throw Object.assign(new Error(error.message), { code: error.code })
+      return Number(data)
+    },
+    async deletePurchasePayment(state, id) {
+      if (!canManagePurchases(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat menghapus pembayaran.')
+      const previous = (state.purchasePayments ?? []).find(row => row.id === Number(id))
+      if (!previous) throw new Error('Pembayaran tidak ditemukan.')
+      const { error } = await client.rpc('delete_purchase_payment', { p_payment_id: previous.id, p_version: previous.version })
+      if (error) throw Object.assign(new Error(error.message), { code: error.code })
+    },
+    async saveKwitansiSettings(state, input) {
+      if (!hasFullAccess(state.role)) throw new Error('Hanya pengelola yang dapat mengubah Pengaturan Kwitansi.')
+      if (!state.kwitansiSettings?.available) throw new Error('Pengaturan Kwitansi belum tersedia. Terapkan migrasi 202612310001_purchase_payments.sql.')
+      const { data, error } = await client.rpc('save_kwitansi_settings', { p_value: cleanKwitansiSettings(input), p_version: state.kwitansiSettings.version })
+      if (error) throw Object.assign(new Error(error.message), { code: error.code })
+      return Number(data)
     },
     async syncPurchaseItemsFromRpdRequest(state, requestId) {
       if (!canManagePurchases(state.role)) throw new Error('Hanya operator, admin, atau PIC pusat riset yang dapat mengelola rekap pembelian.')

@@ -61,7 +61,7 @@ function fakeClient(rows, failure) {
           if (rows[table]?.error) return resolve(rows[table])
           // Tanpa data uji jenis anggaran, tabelnya dianggap belum dipasang (BKU/RIIM tetap berlaku).
           if (table === 'jenis_anggaran' && !Object.hasOwn(rows, table)) return resolve({ data: null, error: { code: 'PGRST205', message: "Could not find the table 'public.jenis_anggaran' in the schema cache" } })
-          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], purchase_cancellations: [], rpd_admin_fees: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [], sppd_realizations: [], sppd_documents: [], tim_program_people: [] }[table]
+          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], purchase_cancellations: [], rpd_admin_fees: [], purchase_payments: [], purchase_payment_items: [], kwitansi_settings: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [], sppd_realizations: [], sppd_documents: [], tim_program_people: [] }[table]
           if (query.single && Array.isArray(data)) {
             const row = data.find(row => query.filters.every(([column, value, operator]) =>
               operator === 'is' ? row[column] === value : value !== null && row[column] === value))
@@ -273,7 +273,7 @@ test('loads purchase recap rows and documents for finance and admin', async () =
   assert.deepEqual(state.purchaseItems, [{ ...purchase, id: 20, rpd_request_id: 12, researcher_id: 2, proposal_id: 3 }])
   assert.deepEqual(state.purchaseDocuments, [{ ...document, id: 30, purchase_item_id: 20, cancellation_id: null }, { ...cancelled, id: 31, purchase_item_id: 20, cancellation_id: 5 }])
   assert.equal(state.purchaseCancellationsAvailable, true)
-  assert.deepEqual(state.purchaseCancellations, [{ ...cancellation, id: 5, purchase_item_id: 20, cancelled_by_name: 'Operator Demo' }])
+  assert.deepEqual(state.purchaseCancellations, [{ ...cancellation, id: 5, purchase_item_id: 20, payment_id: null, refund_amount: null, cancelled_by_name: 'Operator Demo' }])
   assert.ok(calls.some(call => call.table === 'purchase_items'))
   assert.ok(calls.some(call => call.table === 'purchase_documents'))
 
@@ -1344,4 +1344,56 @@ test('loads the Kepala Pusat Riset center from the head account of pusat_riset',
   assert.equal(state.sppdAvailable, true)
   const unlinked = await createDfriData(fakeClient({ profiles: [{ id: kapus.id, role: 'kapus', display_name: 'Kapus Demo' }], periset, transactions: [] }).client).load(kapus)
   assert.equal(unlinked.picCenterId, null)
+})
+
+test('loads payments, payment items and kwitansi settings, and keeps working without the tables', async () => {
+  const { client } = fakeClient({ profiles, periset, transactions: [],
+    purchase_payments: [{ id: '4', rpd_request_id: '12', paid_on: '2026-11-05', admin_fee: '2500', admin_fee_label: 'Biaya Admin Tokopedia', version: '2' }],
+    purchase_payment_items: [{ purchase_item_id: '20', payment_id: '4', amount: '950' }],
+    kwitansi_settings: [{ value: { kotaRekap: 'Serpong' }, version: '3', updated_at: '2026-12-31T01:00:00Z' }] })
+  const state = await createDfriData(client).load(finance)
+  assert.equal(state.purchasePaymentsAvailable, true)
+  assert.deepEqual(state.purchasePayments, [{ id: 4, rpd_request_id: 12, paid_on: '2026-11-05', admin_fee: 2500, admin_fee_label: 'Biaya Admin Tokopedia', version: 2 }])
+  assert.deepEqual(state.purchasePaymentItems, [{ purchase_item_id: 20, payment_id: 4, amount: 950 }])
+  assert.deepEqual(state.kwitansiSettings, { available: true, value: { kotaRekap: 'Serpong' }, version: 3, updated_at: '2026-12-31T01:00:00Z' })
+  const researcherState = await createDfriData(client).load(researcherUser)
+  assert.equal(researcherState.purchasePayments.length, 1)
+  assert.deepEqual(researcherState.purchasePaymentItems, [])
+
+  const missing = fakeClient({ profiles, periset, transactions: [],
+    purchase_payments: { error: { code: 'PGRST205', message: "Could not find the table 'public.purchase_payments' in the schema cache" } },
+    kwitansi_settings: { error: { code: '42P01', message: 'relation "public.kwitansi_settings" does not exist' } } })
+  const fallback = await createDfriData(missing.client).load(operator)
+  assert.equal(fallback.purchasePaymentsAvailable, false)
+  assert.deepEqual([fallback.purchasePayments, fallback.purchasePaymentItems], [[], []])
+  assert.deepEqual(fallback.kwitansiSettings, { available: false, value: null, version: 0, updated_at: null })
+})
+
+test('saves and deletes purchase payments and kwitansi settings through database functions', async () => {
+  const calls = []
+  const api = createDfriData({ rpc(name, params) { calls.push([name, params]); return { data: name === 'delete_purchase_payment' ? null : '4', error: null } } })
+  const state = { role: 'pic', rpdRequests: [{ id: 7, status: 'APPROVED' }, { id: 8, status: 'PENDING' }],
+    purchaseItems: [{ id: 1, rpd_request_id: 7 }, { id: 2, rpd_request_id: 8 }],
+    purchasePayments: [{ id: 4, rpd_request_id: 7, version: 3 }], kwitansiSettings: { available: true, version: 2 } }
+  const input = { requestId: 7, paidOn: '2026-11-05', adminFee: '2500', adminFeeLabel: 'Biaya Admin', items: [{ id: 1, amount: '950' }] }
+  assert.equal(await api.savePurchasePayment(state, input), 4)
+  assert.equal(await api.savePurchasePayment(state, { ...input, paymentId: 4 }), 4)
+  await api.deletePurchasePayment(state, 4)
+  assert.deepEqual(calls.slice(0, 3), [
+    ['save_purchase_payment', { p_payment_id: null, p_request_id: 7, p_version: null, p_paid_on: '2026-11-05', p_admin_fee: 2500, p_admin_fee_label: 'Biaya Admin', p_items: [{ id: 1, amount: 950 }] }],
+    ['save_purchase_payment', { p_payment_id: 4, p_request_id: 7, p_version: 3, p_paid_on: '2026-11-05', p_admin_fee: 2500, p_admin_fee_label: 'Biaya Admin', p_items: [{ id: 1, amount: 950 }] }],
+    ['delete_purchase_payment', { p_payment_id: 4, p_version: 3 }],
+  ])
+  await assert.rejects(api.savePurchasePayment(state, { ...input, items: [{ id: 2, amount: '1' }] }), /ajuan RPD ini/)
+  await assert.rejects(api.savePurchasePayment(state, { ...input, requestId: 8 }), /disetujui/)
+  await assert.rejects(api.savePurchasePayment({ ...state, role: 'kapus' }, input), /operator, admin, atau PIC/)
+  await assert.rejects(api.deletePurchasePayment(state, 99), /tidak ditemukan/)
+  await assert.rejects(api.saveKwitansiSettings(state, {}), /pengelola/)
+  assert.equal(await api.saveKwitansiSettings({ ...state, role: 'finance' }, { kotaRekap: ' Serpong ' }), 4)
+  const [name, params] = calls.at(-1)
+  assert.equal(name, 'save_kwitansi_settings')
+  assert.equal(params.p_version, 2)
+  assert.equal(params.p_value.kotaRekap, 'Serpong')
+  assert.equal(params.p_value.tte, true)
+  assert.equal(calls.length, 4)
 })
