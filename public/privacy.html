@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/kwitanku/brin_emblem.svg" />
+    <title>Kebijakan Privasi · Pendanaan Riset ORPA</title>
+    <style>
+      body { margin: 0; background: #f4f5f7; color: #192b42; font: 16px/1.6 Arial, Helvetica, sans-serif; }
+      main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+      article { background: #fff; border: 1px solid #dce3ed; border-radius: 12px; padding: 28px 32px; }
+      h1 { margin: 0 0 4px; font: 700 28px/1.25 Georgia, serif; }
+      h2 { margin: 28px 0 8px; font-size: 18px; }
+      p, li { margin: 0 0 10px; }
+      ul { padding-left: 22px; }
+      .muted { color: #596b80; font-size: 14px; }
+      a { color: #1e3a7b; }
+      code { background: #edf2fa; border-radius: 4px; padding: 1px 5px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <article>
+        <h1>Kebijakan Privasi</h1>
+        <p class="muted">Aplikasi Pendanaan Riset Organisasi Riset Penerbangan dan Antariksa (ORPA) · berlaku sejak 1 Januari 2027</p>
+
+        <h2>Tentang aplikasi</h2>
+        <p>Aplikasi ini dipakai untuk administrasi internal pendanaan riset ORPA: proposal dan pagu, Rencana Penggunaan Dana (RPD), perjalanan dinas, rekap pembelian, serta kwitansi. Hanya akun yang dibuat oleh pengelola aplikasi yang dapat masuk.</p>
+
+        <h2>Data yang disimpan</h2>
+        <ul>
+          <li>Data akun: nama tampilan, alamat email, dan peran.</li>
+          <li>Data periset dan pendanaan yang dimasukkan pengguna, misalnya nama, NIP, pusat riset, anggaran, dan transaksi.</li>
+          <li>Dokumen pembelian: invoice, tanda terima, serta Kwitansi &amp; Rekap Pembelian.</li>
+        </ul>
+        <p>Data disimpan di Supabase (basis data dan penyimpanan file) dan, bila diaktifkan oleh pengelola, dokumen pembelian disimpan di Google Drive.</p>
+
+        <h2>Penggunaan Google Drive</h2>
+        <p>Aplikasi terhubung ke satu akun Google milik pengelola dengan izin <code>drive.file</code>. Dengan izin ini aplikasi hanya dapat membuat, membaca, mengubah, dan memindahkan ke Sampah file serta folder yang dibuatnya sendiri (folder <em>DFRI PEMBELIAN</em> beserta isinya). Aplikasi tidak dapat membaca file lain di Google Drive, email, kontak, atau data Google lainnya.</p>
+        <p>Data dari Google Drive hanya dipakai untuk menyimpan dan menampilkan dokumen pembelian kepada pengguna aplikasi yang berhak melihatnya. Data tersebut tidak dijual, tidak dibagikan kepada pihak ketiga, tidak dipakai untuk iklan, dan tidak dipakai untuk melatih model kecerdasan buatan. Penggunaan dan pemindahan informasi yang diterima dari Google API mengikuti <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noreferrer">Kebijakan Data Pengguna Layanan Google API</a>, termasuk persyaratan Penggunaan Terbatas (<em>Limited Use</em>).</p>
+        <p>Pengguna aplikasi tidak memerlukan akun Google. Dokumen dibuka melalui server aplikasi setelah hak aksesnya diperiksa.</p>
+
+        <h2>Keamanan</h2>
+        <ul>
+          <li>Kredensial Google hanya disimpan di server aplikasi, tidak pernah dikirim ke peramban.</li>
+          <li>Akses ke data dan dokumen dibatasi menurut peran akun.</li>
+          <li>Semua koneksi memakai HTTPS.</li>
+        </ul>
+
+        <h2>Penyimpanan dan penghapusan</h2>
+        <p>Data dan dokumen disimpan selama diperlukan untuk administrasi dan pertanggungjawaban keuangan. Pengelola dapat menghapus dokumen dari aplikasi; file Drive-nya ikut dipindahkan ke Sampah. Pemilik akun Google yang terhubung dapat mencabut akses aplikasi kapan saja melalui <a href="https://myaccount.google.com/permissions" rel="noreferrer">pengaturan akun Google</a>.</p>
+
+        <h2>Kontak</h2>
+        <p>Pertanyaan atau permintaan terkait data di aplikasi ini disampaikan kepada pengelola (administrator) aplikasi di lingkungan ORPA.</p>
+
+        <p class="muted"><a href="/terms.html">Ketentuan Layanan</a> · <a href="/">Kembali ke aplikasi</a></p>
+      </article>
+    </main>
+  </body>
+</html>
