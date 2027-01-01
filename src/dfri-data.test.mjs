@@ -30,7 +30,12 @@ function fakeClient(rows, failure) {
   const calls = []
   const client = {
     functions: {
-      invoke(name, options) { calls.push({ invoke: name, options }); return Promise.resolve(rows.__invoke ?? { data: null, error: null }) },
+      invoke(name, options) {
+        calls.push({ invoke: name, options })
+        // drive-storage dianggap belum dipasang kecuali data uji memberi __drive.
+        if (name === 'drive-storage') return Promise.resolve(rows.__drive ?? { data: null, error: { context: { status: 503, json: async () => ({ code: 'DRIVE_NOT_CONFIGURED' }) } } })
+        return Promise.resolve(rows.__invoke ?? { data: null, error: null })
+      },
     },
     storage: {
       from(bucket) {
@@ -61,7 +66,7 @@ function fakeClient(rows, failure) {
           if (rows[table]?.error) return resolve(rows[table])
           // Tanpa data uji jenis anggaran, tabelnya dianggap belum dipasang (BKU/RIIM tetap berlaku).
           if (table === 'jenis_anggaran' && !Object.hasOwn(rows, table)) return resolve({ data: null, error: { code: 'PGRST205', message: "Could not find the table 'public.jenis_anggaran' in the schema cache" } })
-          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], purchase_cancellations: [], rpd_admin_fees: [], purchase_payments: [], purchase_payment_items: [], kwitansi_settings: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [], sppd_realizations: [], sppd_documents: [], tim_program_people: [] }[table]
+          const data = Object.hasOwn(rows, table) ? rows[table] : { pusat_riset, researchers, rpd_requests: [], purchase_items: [], purchase_documents: [], purchase_cancellations: [], rpd_admin_fees: [], purchase_payments: [], purchase_payment_items: [], kwitansi_settings: [], purchase_kwitansi_files: [], rpd_signature_status: [], rpd_signed_documents: [], sppd_requests: [], sppd_realizations: [], sppd_documents: [], tim_program_people: [] }[table]
           if (query.single && Array.isArray(data)) {
             const row = data.find(row => query.filters.every(([column, value, operator]) =>
               operator === 'is' ? row[column] === value : value !== null && row[column] === value))
@@ -1396,4 +1401,52 @@ test('saves and deletes purchase payments and kwitansi settings through database
   assert.equal(params.p_value.kotaRekap, 'Serpong')
   assert.equal(params.p_value.tte, true)
   assert.equal(calls.length, 4)
+})
+
+test('uploads purchase documents to Google Drive when the drive-storage function is configured', async () => {
+  const { client, calls } = fakeClient({ purchase_documents: [], __drive: { data: { id: 41, drive_url: 'https://drive.google.com/file/d/x/view' }, error: null } })
+  const api = createDfriData(client)
+  const state = { role: 'pic', auth: { user: { id: 'pic-id' } }, purchaseItems: [{ id: 20 }], purchaseCancellations: [{ id: 5, purchase_item_id: 20 }] }
+  const file = new File(['%PDF'], 'inv.pdf', { type: 'application/pdf' })
+  assert.equal(await api.uploadPurchaseDocument(state, 20, 'INVOICE', file, 5), 'https://drive.google.com/file/d/x/view')
+  const call = calls.find(entry => entry.invoke === 'drive-storage')
+  const form = call.options.body
+  assert.deepEqual([form.get('action'), form.get('purchase_item_id'), form.get('document_type'), form.get('cancellation_id'), form.get('file').name],
+    ['upload', '20', 'INVOICE', '5', 'inv.pdf'])
+  // Tidak ada upload ke Supabase Storage maupun insert langsung.
+  assert.equal(calls.some(entry => entry.upload || entry.insert), false)
+
+  const refused = fakeClient({ __drive: { data: null, error: { context: { status: 403, json: async () => ({ error: 'Barang pembelian tidak dapat dikelola akun ini.' }) } } } })
+  await assert.rejects(createDfriData(refused.client).uploadPurchaseDocument(state, 20, 'INVOICE', file), /tidak dapat dikelola/)
+  const notDeployed = fakeClient({ purchase_documents: [], __drive: { data: null, error: { context: { status: 404, json: async () => ({ code: 'NOT_FOUND', message: 'Requested function was not found' }) } } } })
+  await createDfriData(notDeployed.client).uploadPurchaseDocument(state, 20, 'INVOICE', file)
+  assert.ok(notDeployed.calls.some(entry => entry.upload))
+})
+
+test('opens, removes and archives Drive documents through drive-storage', async () => {
+  const pdf = new Blob(['%PDF'])
+  const { client, calls } = fakeClient({ __drive: { data: pdf, error: null } })
+  const api = createDfriData(client)
+  const document = { id: 7, storage_provider: 'drive', mime_type: 'application/pdf', storage_path: null }
+  const state = { role: 'operator', purchaseDocuments: [document] }
+  const blob = await api.downloadPurchaseDocument(document)
+  assert.equal(blob.type, 'application/pdf')
+  await api.removePurchaseDocument(state, 7)
+  assert.deepEqual(calls.filter(entry => entry.invoke).map(entry => entry.options.body), [{ action: 'download', document_id: 7 }, { action: 'remove', document_id: 7 }])
+  assert.equal(calls.some(entry => entry.remove || entry.delete), false)
+
+  const saved = fakeClient({ __drive: { data: { drive_url: 'https://drive.google.com/file/d/k/view' }, error: null } })
+  const savedApi = createDfriData(saved.client)
+  assert.equal(await savedApi.saveKwitansiToDrive({ role: 'pic' }, 7, 'Pembelian 1 - 05-11-2026.xlsx', new Blob(['PK'])), 'https://drive.google.com/file/d/k/view')
+  const form = saved.calls.find(entry => entry.invoke).options.body
+  assert.deepEqual([form.get('action'), form.get('rpd_request_id'), form.get('file_name'), form.get('file').type],
+    ['save_kwitansi', '7', 'Pembelian 1 - 05-11-2026.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
+  assert.equal(await savedApi.saveKwitansiToDrive({ role: 'kapus' }, 7, 'x.xlsx', new Blob(['PK'])), null)
+
+  const unconfigured = createDfriData(fakeClient({}).client)
+  assert.equal(await unconfigured.saveKwitansiToDrive({ role: 'operator' }, 7, 'x.xlsx', new Blob(['PK'])), null)
+  assert.deepEqual(await unconfigured.driveStatus({ role: 'finance' }), { deployed: false, configured: false })
+  await assert.rejects(unconfigured.driveStatus({ role: 'pic' }), /berakses penuh/)
+  await assert.rejects(unconfigured.migrateDriveDocuments({ role: 'admin' }), /belum dipasang/)
+  await assert.rejects(unconfigured.removePurchaseDocument(state, 7), /belum dapat dihapus/)
 })

@@ -509,6 +509,20 @@ p.notice{margin:0;padding:9px 12px;border:1px solid var(--border);border-radius:
 .purchase-documents ul{display:grid;gap:6px;margin:0;padding:0;list-style:none}
 .purchase-documents li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--border)}
 .purchase-document-link{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow-wrap:anywhere}
+.purchase-drive-link{flex:none;padding:1px 7px;border:1px solid var(--border);border-radius:999px;font-size:11px;font-weight:600;color:var(--muted);text-decoration:none}
+.purchase-drive-link:hover{color:var(--button);border-color:currentColor}
+.drive-storage-note{margin:0;color:var(--muted)}
+.purchase-drive-saved{font-size:13px}
+.drive-storage-card{display:grid;gap:12px;margin-top:16px}
+.drive-storage-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.drive-storage-head h2{margin:0 0 4px}
+.drive-storage-head p{margin:0;color:var(--muted)}
+.drive-storage-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:0}
+.drive-storage-facts div{padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
+.drive-storage-facts dt{font-size:12px;color:var(--muted)}
+.drive-storage-facts dd{margin:3px 0 0;font-weight:600}
+.drive-storage-account{overflow-wrap:anywhere;font-size:13px}
+@media(max-width:700px){.drive-storage-head{flex-direction:column}}
 .purchase-document-delete{min-height:28px;padding:2px 8px;font-size:12px}
 .purchase-upload{display:flex;align-items:center;gap:8px;margin-top:auto}
 .purchase-upload input{flex:1;min-width:0}

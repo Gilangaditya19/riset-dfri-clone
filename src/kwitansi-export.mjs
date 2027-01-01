@@ -106,26 +106,35 @@ export function kwitansiFileName(requestId, summaries) {
   return 'Kwitansi-Rekap-RPD-' + requestId + suffix.replace(/\s+/g, '-') + '.xlsx'
 }
 
+// Nama arsip di folder Kwitansi & Rekap Google Drive; diunduh ulang berarti file yang sama ditimpa.
+export function kwitansiDriveFileName(summaries) {
+  if (summaries.length !== 1) return 'Semua Pembelian.xlsx'
+  const [year, month, day] = String(summaries[0].payment.paid_on).split('-')
+  return 'Pembelian ' + summaries[0].number + ' - ' + day + '-' + month + '-' + year + '.xlsx'
+}
+
 // Baris rekap satu pembayaran: barang (termasuk yang dibatalkan penjual) lalu biaya admin bila ada.
-// documents: state.purchaseDocuments; nama file invoice ditulis di kolom INVOICE.
+// documents: state.purchaseDocuments. Kolom INVOICE berisi link Google Drive (dokumen di Drive) atau nama file
+// (dokumen lama di Supabase Storage); link pertama juga menjadi hyperlink sel.
 export function kwitansiRekapLines(summary, documents, defaultAdminLabel = 'Biaya Admin') {
-  const invoices = entry => (documents ?? []).filter(document => document.document_type === 'INVOICE'
+  const invoiceDocuments = entry => (documents ?? []).filter(document => document.document_type === 'INVOICE'
     && document.purchase_item_id === entry.row.id
     && (entry.cancelled ? document.cancellation_id === entry.cancellation.id : document.cancellation_id == null))
-    .map(document => document.original_name).join('\n')
+  const invoices = entry => invoiceDocuments(entry).map(document => document.drive_url || document.original_name).join('\n')
+  const invoiceLink = entry => invoiceDocuments(entry).find(document => document.drive_url)?.drive_url ?? null
   const lines = summary.entries.map(entry => {
     const item = entry.row.item_snapshot
     const quantity = Number(item.quantity) || 0
     return {
       name: item.item_name, quantity, unit: item.unit || '', amount: entry.amount,
       unitPrice: quantity ? entry.amount / quantity : entry.amount,
-      invoice: invoices(entry), cancelled: entry.cancelled,
+      invoice: invoices(entry), invoiceLink: invoiceLink(entry), cancelled: entry.cancelled,
       note: entry.cancelled ? 'Pembatalan Toko' + (entry.cancellation.note ? ': ' + entry.cancellation.note : '') : '',
     }
   })
   if (summary.adminFee > 0) lines.push({
     name: summary.payment.admin_fee_label || defaultAdminLabel, quantity: null, unit: '', amount: summary.adminFee,
-    unitPrice: null, invoice: '', cancelled: false, note: '', admin: true,
+    unitPrice: null, invoice: '', invoiceLink: null, cancelled: false, note: '', admin: true,
   })
   return lines
 }
@@ -250,8 +259,13 @@ function addRekapSheet(workbook, { summary, lines, text, settings, tteId, grandT
         horizontal: [0, 1, 2, 5, 8].includes(column) ? 'center' : [4, 6, 7].includes(column) ? 'right' : 'left' }
       if ([4, 6, 7].includes(column)) cell.numFmt = amountFormat
     })
+    if (line.invoiceLink) {
+      const cell = row.getCell(11)
+      cell.value = { text: line.invoice, hyperlink: line.invoiceLink }
+      cell.font = font({ size: 11, underline: true, color: { argb: line.cancelled ? 'FFFF0000' : 'FF0563C1' } })
+    }
     const tallest = Math.max(1, Math.ceil(String(line.name ?? '').length / 34), Math.ceil(String(text.keteranganBarang ?? '').length / 24),
-      String(line.invoice ?? '').split('\n').reduce((sum, name) => sum + Math.max(1, Math.ceil(name.length / 26)), 0),
+      String(line.invoice ?? '').split('\n').reduce((sum, name) => sum + Math.max(1, Math.ceil(name.length / 24)), 0),
       Math.ceil(String(line.note ?? '').length / 18))
     row.height = Math.min(409, Math.max(30, tallest * 15 + 4))
   })
