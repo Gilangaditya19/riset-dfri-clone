@@ -36,7 +36,7 @@ function PurchaseImage({ api, path, name }) {
   return <a href={result.url} target="_blank" rel="noreferrer"><img className="purchase-item-image" src={result.url} alt={'Gambar ' + name} onError={event => { event.currentTarget.hidden = true; setResult({ path, error: true }) }} /></a>
 }
 
-// Dokumen di Google Drive dibuka lewat Edge Function (hak akses aplikasi), dengan tautan Drive untuk anggota Shared Drive.
+// Dokumen di Google Drive dibuka lewat Edge Function (hak akses aplikasi), dengan tautan Drive untuk akun yang diberi akses ke foldernya.
 function DriveDocumentLink({ api, document }) {
   const [opening, setOpening] = useState(false)
   async function open(event) {

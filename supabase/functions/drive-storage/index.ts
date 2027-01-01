@@ -1,11 +1,16 @@
-// Google Drive (Shared Drive instansi) untuk dokumen Rekap Pembelian (202612310002_drive_storage.sql).
-// Kunci akun layanan Google hanya ada di Secrets fungsi ini; browser tidak pernah memegangnya.
+// Google Drive untuk dokumen Rekap Pembelian (202612310002_drive_storage.sql).
+// Kredensial Google hanya ada di Secrets fungsi ini; browser tidak pernah memegangnya.
 //
-// Secrets:
-//   GOOGLE_SERVICE_ACCOUNT_JSON  isi lengkap file kunci JSON akun layanan (service account)
-//   GOOGLE_DRIVE_ROOT_ID         ID Shared Drive (atau folder di dalamnya) tempat folder TA dibuat
-// Akun layanan harus menjadi anggota Shared Drive dengan peran Content manager. Tanpa kedua secret,
-// fungsi menjawab 503 DRIVE_NOT_CONFIGURED dan aplikasi tetap memakai Supabase Storage.
+// Secrets, pilih salah satu cara:
+//   A. Akun Google pribadi/Gmail (OAuth, izin drive.file):
+//        GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, GOOGLE_OAUTH_REFRESH_TOKEN
+//      File memakai kuota akun itu. Izin drive.file hanya menjangkau file buatan aplikasi ini, jadi fungsi membuat
+//      sendiri folder "DFRI PEMBELIAN" di Drive Saya (ID-nya disimpan di drive_folders dengan kunci 'root').
+//      GOOGLE_DRIVE_ROOT_ID opsional: folder lain yang juga dibuat aplikasi ini.
+//   B. Shared Drive instansi (akun layanan, peran Content manager):
+//        GOOGLE_SERVICE_ACCOUNT_JSON (isi lengkap file kunci JSON) dan GOOGLE_DRIVE_ROOT_ID (ID Shared Drive)
+//   Bila kedua cara lengkap, cara B yang dipakai. Tanpa keduanya fungsi menjawab 503 DRIVE_NOT_CONFIGURED
+//   dan aplikasi tetap memakai Supabase Storage.
 //
 // Aksi (POST):
 //   upload        FormData: purchase_item_id, document_type, cancellation_id?, file   → invoice/tanda terima ke folder barang
@@ -40,36 +45,70 @@ class DriveError extends Error {
 
 // Pesan untuk pengguna dari galat Drive yang umum saat pemasangan.
 function driveMessage(error: unknown) {
+  const oauth = config()?.mode === 'oauth'
   if (error instanceof DriveError) {
-    if (error.status === 404) return 'Folder Google Drive tidak ditemukan. Periksa GOOGLE_DRIVE_ROOT_ID dan pastikan akun layanan sudah menjadi anggota Shared Drive.'
-    if (error.status === 403 && /storageQuotaExceeded/i.test(error.detail)) return 'Akun layanan tidak punya kuota. Gunakan Shared Drive dan tambahkan akun layanan sebagai Content manager.'
-    if (error.status === 403) return 'Akun layanan tidak punya izin menulis di Google Drive. Jadikan akun layanan Content manager di Shared Drive.'
-    if (error.status === 401) return 'Kunci akun layanan Google ditolak. Periksa secret GOOGLE_SERVICE_ACCOUNT_JSON.'
+    if (error.status === 404) return oauth
+      ? 'Folder Google Drive tidak ditemukan atau tidak dibuat oleh aplikasi ini. Kosongkan GOOGLE_DRIVE_ROOT_ID agar folder ' + rootFolderName + ' dibuat otomatis.'
+      : 'Folder Google Drive tidak ditemukan. Periksa GOOGLE_DRIVE_ROOT_ID dan pastikan akun layanan sudah menjadi anggota Shared Drive.'
+    if (error.status === 403 && /storageQuotaExceeded/i.test(error.detail)) return oauth
+      ? 'Penyimpanan Google Drive akun ini sudah penuh. Kosongkan ruang atau tambah kuota lewat Google One.'
+      : 'Akun layanan tidak punya kuota. Gunakan Shared Drive dan tambahkan akun layanan sebagai Content manager.'
+    if (error.status === 403) return oauth
+      ? 'Akun Google tidak mengizinkan aplikasi mengubah file ini. Buat ulang refresh token dengan izin drive.file.'
+      : 'Akun layanan tidak punya izin menulis di Google Drive. Jadikan akun layanan Content manager di Shared Drive.'
+    if (error.status === 401) return oauth
+      ? 'Izin Google Drive ditolak atau sudah kedaluwarsa. Buat refresh token baru lalu perbarui secret GOOGLE_OAUTH_REFRESH_TOKEN.'
+      : 'Kunci akun layanan Google ditolak. Periksa secret GOOGLE_SERVICE_ACCOUNT_JSON.'
   }
   return 'Google Drive sedang tidak dapat dihubungi. Coba lagi beberapa saat.'
 }
 
-function config() {
-  const json = Deno.env.get('GOOGLE_SERVICE_ACCOUNT_JSON')
-  const rootId = Deno.env.get('GOOGLE_DRIVE_ROOT_ID')?.trim()
-  if (!json || !rootId) return null
-  try {
-    const key = JSON.parse(json)
-    if (typeof key.client_email !== 'string' || typeof key.private_key !== 'string') return null
-    return { email: key.client_email as string, privateKey: key.private_key as string, rootId }
-  } catch {
-    return null
+const rootFolderName = 'DFRI PEMBELIAN'
+type Settings = { rootId: string, rootChain: Folder[] } & (
+  | { mode: 'service_account', email: string, privateKey: string }
+  | { mode: 'oauth', clientId: string, clientSecret: string, refreshToken: string })
+
+function config(): Settings | null {
+  const env = (name: string) => Deno.env.get(name)?.trim() ?? ''
+  const rootId = env('GOOGLE_DRIVE_ROOT_ID')
+  const json = env('GOOGLE_SERVICE_ACCOUNT_JSON')
+  if (json && rootId) {
+    try {
+      const key = JSON.parse(json)
+      if (typeof key.client_email === 'string' && typeof key.private_key === 'string') {
+        return { mode: 'service_account', email: key.client_email, privateKey: key.private_key, rootId, rootChain: [] }
+      }
+    } catch {
+      // Kunci tidak valid: coba cara OAuth.
+    }
   }
+  const clientId = env('GOOGLE_OAUTH_CLIENT_ID'), clientSecret = env('GOOGLE_OAUTH_CLIENT_SECRET'), refreshToken = env('GOOGLE_OAUTH_REFRESH_TOKEN')
+  if (!clientId || !clientSecret || !refreshToken) return null
+  // Tanpa GOOGLE_DRIVE_ROOT_ID, folder utama dibuat sekali di Drive Saya ('root' = Drive Saya di Drive API).
+  return { mode: 'oauth', clientId, clientSecret, refreshToken, rootId: rootId || 'root', rootChain: rootId ? [] : [{ key: 'root', name: rootFolderName }] }
 }
 
 const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const encodeJson = (value: unknown) => base64url(new TextEncoder().encode(JSON.stringify(value)))
 let cachedToken: { token: string, expires: number } | null = null
 
-// Access token akun layanan (JWT RS256 → OAuth token), disimpan sampai 5 menit sebelum kedaluwarsa.
+// Access token Google (refresh token OAuth, atau JWT RS256 akun layanan), disimpan sampai 5 menit sebelum kedaluwarsa.
 async function accessToken() {
   if (cachedToken && cachedToken.expires > Date.now() + 300_000) return cachedToken.token
   const settings = config()!
+  const body = settings.mode === 'oauth'
+    ? new URLSearchParams({ grant_type: 'refresh_token', client_id: settings.clientId, client_secret: settings.clientSecret, refresh_token: settings.refreshToken })
+    : new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: await serviceAccountAssertion(settings) })
+  const response = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body,
+  })
+  if (!response.ok) throw new DriveError(401, await response.text())
+  const token = await response.json()
+  cachedToken = { token: token.access_token, expires: Date.now() + Number(token.expires_in ?? 3600) * 1000 }
+  return cachedToken.token
+}
+
+async function serviceAccountAssertion(settings: { email: string, privateKey: string }) {
   const der = Uint8Array.from(atob(settings.privateKey.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '')), char => char.charCodeAt(0))
   const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign'])
   const now = Math.floor(Date.now() / 1000)
@@ -77,15 +116,7 @@ async function accessToken() {
     iss: settings.email, scope: 'https://www.googleapis.com/auth/drive', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600,
   })
   const signature = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(unsigned)))
-  const response = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: unsigned + '.' + base64url(signature) }),
-  })
-  if (!response.ok) throw new DriveError(401, await response.text())
-  const body = await response.json()
-  cachedToken = { token: body.access_token, expires: Date.now() + Number(body.expires_in ?? 3600) * 1000 }
-  return cachedToken.token
+  return unsigned + '.' + base64url(signature)
 }
 
 async function drive(url: string, init: RequestInit = {}) {
@@ -133,11 +164,12 @@ const viewUrl = (file: { id: string, webViewLink?: string }) => file.webViewLink
 type Client = any
 type Folder = { key: string, name: string }
 
-// Membuat (bila belum ada) rantai folder dari GOOGLE_DRIVE_ROOT_ID dan mengembalikan ID folder terakhir.
+// Membuat (bila belum ada) rantai folder dari folder utama dan mengembalikan ID folder terakhir.
 // Kunci folder disimpan di drive_folders; bila dua permintaan membuat folder yang sama, duplikatnya dibuang.
 async function ensureFolders(service: Client, chain: Folder[]) {
-  let parent = config()!.rootId
-  for (const folder of chain) {
+  const settings = config()!
+  let parent = settings.rootId
+  for (const folder of [...settings.rootChain, ...chain]) {
     const { data: known } = await service.from('drive_folders').select('folder_id').eq('key', folder.key).maybeSingle()
     if (known?.folder_id) { parent = known.folder_id; continue }
     const created = await createFolder(folder.name, parent)
@@ -154,13 +186,32 @@ async function ensureFolders(service: Client, chain: Folder[]) {
   return parent
 }
 
-// Folder tersimpan bisa sudah dihapus dari Drive; bila upload menjawab 404, cache rantai dihapus lalu dicoba sekali lagi.
+async function folderExists(id: string) {
+  try {
+    const folder = await (await drive(DRIVE + '/files/' + encodeURIComponent(id) + '?fields=trashed&supportsAllDrives=true')).json()
+    return folder.trashed !== true
+  } catch (error) {
+    if (error instanceof DriveError && error.status === 404) return false
+    throw error
+  }
+}
+
+// Folder tersimpan bisa sudah dihapus dari Drive. Bila Drive menjawab 404, cache dibuang mulai dari folder pertama
+// yang hilang atau ada di Sampah (folder di atasnya tetap dipakai, jadi folder utama tidak terduplikasi), lalu dicoba sekali lagi.
 async function withFolders<T>(service: Client, chain: Folder[], action: (folderId: string) => Promise<T>) {
   try {
     return await action(await ensureFolders(service, chain))
   } catch (error) {
     if (!(error instanceof DriveError) || error.status !== 404) throw error
-    await service.from('drive_folders').delete().in('key', chain.map(folder => folder.key))
+    const all = [...config()!.rootChain, ...chain]
+    const { data: known } = await service.from('drive_folders').select('key, folder_id').in('key', all.map(folder => folder.key))
+    const ids = new Map<string, string>((known ?? []).map((row: { key: string, folder_id: string }) => [row.key, row.folder_id]))
+    for (let index = 0; index < all.length; index++) {
+      const id = ids.get(all[index].key)
+      if (id && await folderExists(id)) continue
+      await service.from('drive_folders').delete().in('key', all.slice(index).map(folder => folder.key))
+      break
+    }
     return await action(await ensureFolders(service, chain))
   }
 }
@@ -272,10 +323,38 @@ async function pendingCount(service: Client) {
   return count ?? 0
 }
 
+// Folder utama akun Google (cara OAuth): dibuat bila belum ada, dibuat ulang bila sudah dihapus permanen.
+async function oauthRoot(service: Client) {
+  const id = await ensureFolders(service, [])
+  try {
+    return await (await drive(DRIVE + '/files/' + encodeURIComponent(id) + '?fields=name,trashed&supportsAllDrives=true')).json() as { name: string, trashed?: boolean }
+  } catch (error) {
+    if (!(error instanceof DriveError) || error.status !== 404 || !config()!.rootChain.length) throw error
+    await service.from('drive_folders').delete().eq('key', 'root')
+    await ensureFolders(service, [])
+    return { name: rootFolderName, trashed: false }
+  }
+}
+
 async function status(service: Client) {
   const settings = config()
-  if (!settings) return reply(200, { configured: false, pending: await pendingCount(service) })
+  const pending = await pendingCount(service)
+  if (!settings) return reply(200, { configured: false, pending })
+  const base = { configured: true, mode: settings.mode, pending, ...(settings.mode === 'service_account' ? { service_account: settings.email } : {}) }
   try {
+    if (settings.mode === 'oauth') {
+      const root = await oauthRoot(service)
+      // Akun dan kuota hanya pelengkap; galatnya tidak membuat status gagal.
+      const about = await drive(DRIVE + '/about?fields=user(emailAddress),storageQuota(limit,usage)')
+        .then(response => response.json()).catch(() => null)
+      const quota = about?.storageQuota
+      return reply(200, {
+        ...base, ok: !root.trashed, root_name: root.name,
+        ...(root.trashed ? { error: 'Folder ' + root.name + ' ada di Sampah Google Drive. Pulihkan folder itu dari Sampah.' } : {}),
+        account: about?.user?.emailAddress ?? null,
+        quota: quota ? { usage: Number(quota.usage ?? 0), limit: quota.limit ? Number(quota.limit) : null } : null,
+      })
+    }
     let name = null
     try {
       name = (await (await drive(DRIVE + '/drives/' + encodeURIComponent(settings.rootId) + '?fields=name')).json()).name
@@ -283,10 +362,10 @@ async function status(service: Client) {
       if (!(error instanceof DriveError) || error.status !== 404) throw error
       name = (await (await drive(DRIVE + '/files/' + encodeURIComponent(settings.rootId) + '?fields=name&supportsAllDrives=true')).json()).name
     }
-    return reply(200, { configured: true, ok: true, root_name: name, service_account: settings.email, pending: await pendingCount(service) })
+    return reply(200, { ...base, ok: true, root_name: name })
   } catch (error) {
     console.error('Drive status failed', error)
-    return reply(200, { configured: true, ok: false, error: driveMessage(error), service_account: settings.email, pending: await pendingCount(service) })
+    return reply(200, { ...base, ok: false, error: driveMessage(error) })
   }
 }
 

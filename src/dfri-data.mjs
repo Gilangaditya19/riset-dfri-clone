@@ -792,7 +792,7 @@ export function createDfriData(client, { prepareImage = compressImage } = {}) {
       const { error } = await client.storage.from('purchase-documents').remove([document.storage_path])
       if (error) throw Object.assign(new Error(error.message), { code: error.code })
     },
-    // Dokumen Drive dibuka lewat Edge Function, jadi akun yang berhak di aplikasi tidak perlu menjadi anggota Shared Drive.
+    // Dokumen Drive dibuka lewat Edge Function, jadi akun yang berhak di aplikasi tidak perlu diberi akses ke folder Drive.
     async downloadPurchaseDocument(document) {
       const drive = await invokeDrive(client, { action: 'download', document_id: Number(document.id) })
       if (drive.unavailable) throw new Error('Google Drive sedang tidak tersedia. Coba lagi beberapa saat.')

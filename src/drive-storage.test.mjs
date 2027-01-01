@@ -13,14 +13,17 @@ const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLen
 const serviceAccount = JSON.stringify({ client_email: 'dfri@project.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) })
 const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37])
 
-function setup({ configured = true, targetError = null, fullAccess = true, recordError = null } = {}) {
+function setup({ configured = true, oauth = false, refreshToken = 'refresh-token', targetError = null, fullAccess = true, recordError = null } = {}) {
   const env = { SUPABASE_URL: 'https://db.example.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service',
-    ...(configured && { GOOGLE_SERVICE_ACCOUNT_JSON: serviceAccount, GOOGLE_DRIVE_ROOT_ID: 'rootDrive0001' }) }
+    ...(configured && !oauth && { GOOGLE_SERVICE_ACCOUNT_JSON: serviceAccount, GOOGLE_DRIVE_ROOT_ID: 'rootDrive0001' }),
+    ...(oauth && { GOOGLE_OAUTH_CLIENT_ID: 'client-id', GOOGLE_OAUTH_CLIENT_SECRET: 'client-secret', GOOGLE_OAUTH_REFRESH_TOKEN: refreshToken }) }
   const db = { drive_folders: [], purchase_kwitansi_files: [], purchase_documents: [
     { id: 5, storage_provider: 'drive', drive_file_id: 'invoiceFile001' },
     { id: 6, purchase_item_id: 20, document_type: 'INVOICE', cancellation_id: null, storage_provider: 'supabase', storage_path: 'u/old.pdf', original_name: 'old.pdf', mime_type: 'application/pdf' },
   ] }
   const calls = { rpc: [], google: [], removed: [] }
+  // ID Drive yang sudah dihapus pengguna: permintaan ke atau ke dalamnya dijawab 404.
+  const missing = new Set()
   const chain = [{ key: 'ta:2026', name: 'TA 2026' }, { key: 'ta:2026/c:1', name: 'Pusat A' }]
   function query(table, role) {
     const q = { filters: [], op: 'select' }
@@ -89,18 +92,28 @@ function setup({ configured = true, targetError = null, fullAccess = true, recor
     else entry.body = init.body
     calls.google.push(entry)
     if (entry.url === 'https://oauth2.googleapis.com/token') {
+      const params = new URLSearchParams(entry.body)
+      if (params.get('grant_type') === 'refresh_token') {
+        return params.get('refresh_token') === 'refresh-token' ? Response.json({ access_token: 'google-token', expires_in: 3599 })
+          : new Response('{"error":"invalid_grant","error_description":"Token has been expired or revoked."}', { status: 400 })
+      }
       const [header, payload, signature] = new URLSearchParams(entry.body).get('assertion').split('.')
       const valid = crypto.verify('RSA-SHA256', Buffer.from(header + '.' + payload), publicKey, Buffer.from(signature, 'base64url'))
       entry.claims = JSON.parse(Buffer.from(payload, 'base64url').toString())
       return valid ? Response.json({ access_token: 'google-token', expires_in: 3600 }) : new Response('bad signature', { status: 401 })
     }
+    if ([...missing].some(id => entry.url.includes('/files/' + id) || String(entry.body ?? '').includes('"parents":["' + id + '"]'))) {
+      return new Response('{"error":{"code":404,"message":"File not found"}}', { status: 404 })
+    }
     if (entry.url.includes('alt=media')) return new Response(pdf)
     if (entry.url.includes('/drives/')) return Response.json({ name: 'DFRI Pembelian' })
+    if (entry.url.includes('/about?')) return Response.json({ user: { emailAddress: 'pemilik@contoh.test' }, storageQuota: { limit: '16106127360', usage: '1073741824' } })
+    if (entry.method === 'GET') return Response.json({ name: 'DFRI PEMBELIAN', trashed: false })
     const id = 'driveObject' + String(++nextId).padStart(3, '0')
     return Response.json({ id, webViewLink: 'https://drive.google.com/file/d/' + id + '/view' })
   }
   globalThis.Deno = { env: { get: name => env[name] }, serve: handler => { globalThis.__handler = handler } }
-  return { db, calls }
+  return { db, calls, missing }
 }
 
 async function load() {
@@ -221,7 +234,7 @@ test('reports status and migrates old Supabase documents for full-access account
   let { calls } = setup()
   let handler = await load()
   const status = await handler(post({ action: 'status' }))
-  assert.deepEqual(await status.json(), { configured: true, ok: true, root_name: 'DFRI Pembelian', service_account: 'dfri@project.iam.gserviceaccount.com', pending: 1 })
+  assert.deepEqual(await status.json(), { configured: true, mode: 'service_account', ok: true, root_name: 'DFRI Pembelian', service_account: 'dfri@project.iam.gserviceaccount.com', pending: 1 })
   const migrated = await handler(post({ action: 'migrate' }))
   assert.deepEqual(await migrated.json(), { moved: 1, failed: 0, failures: [], last_id: 6, done: true, pending: 0 })
   assert.deepEqual(calls.removed, ['u/old.pdf'])
@@ -234,4 +247,44 @@ test('reports status and migrates old Supabase documents for full-access account
   setup({ fullAccess: false })
   handler = await load()
   assert.equal((await handler(post({ action: 'migrate' }))).status, 403)
+})
+
+test('uses a personal Google account through OAuth, keeping files in an app-created DFRI PEMBELIAN folder', async () => {
+  const { db, calls, missing } = setup({ oauth: true })
+  const handler = await load()
+  const response = await handler(post(upload({ action: 'upload', purchase_item_id: '20', document_type: 'INVOICE' })))
+  assert.equal(response.status, 200)
+  const token = calls.google.find(call => call.url.includes('oauth2'))
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(token.body)), { grant_type: 'refresh_token', client_id: 'client-id', client_secret: 'client-secret', refresh_token: 'refresh-token' })
+  // Folder utama dibuat di Drive Saya, lalu rantai TA › Pusat › Barang di dalamnya.
+  const created = () => calls.google.filter(call => call.url.startsWith('https://www.googleapis.com/drive/v3/files?')).map(call => JSON.parse(call.body))
+  assert.deepEqual(created().map(folder => [folder.name, folder.parents[0]]), [
+    ['DFRI PEMBELIAN', 'root'], ['TA 2026', 'driveObject001'], ['Pusat A', 'driveObject002'], ['01 Motor', 'driveObject003'],
+  ])
+  assert.deepEqual(db.drive_folders.map(folder => folder.key), ['root', 'ta:2026', 'ta:2026/c:1', 'item'])
+
+  // Folder TA dihapus pengguna: hanya folder mulai TA yang dibuat ulang, folder utama tetap.
+  for (const id of ['driveObject002', 'driveObject003', 'driveObject004']) missing.add(id)
+  const again = await handler(post(upload({ action: 'upload', purchase_item_id: '20', document_type: 'INVOICE' })))
+  assert.equal(again.status, 200)
+  assert.deepEqual(created().slice(4).map(folder => [folder.name, folder.parents[0]]), [
+    ['TA 2026', 'driveObject001'], ['Pusat A', 'driveObject006'], ['01 Motor', 'driveObject007'],
+  ])
+  assert.equal(db.drive_folders.find(folder => folder.key === 'root').folder_id, 'driveObject001')
+
+  const status = await handler(post({ action: 'status' }))
+  assert.deepEqual(await status.json(), {
+    configured: true, mode: 'oauth', ok: true, root_name: 'DFRI PEMBELIAN', account: 'pemilik@contoh.test',
+    quota: { usage: 1073741824, limit: 16106127360 }, pending: 1,
+  })
+
+  // Refresh token dicabut atau kedaluwarsa: status menjelaskan cara memperbaikinya, unggahan gagal dengan pesan yang sama.
+  setup({ oauth: true, refreshToken: 'revoked' })
+  const revoked = await load()
+  const broken = await (await revoked(post({ action: 'status' }))).json()
+  assert.deepEqual([broken.ok, broken.mode], [false, 'oauth'])
+  assert.match(broken.error, /GOOGLE_OAUTH_REFRESH_TOKEN/)
+  const failed = await revoked(post(upload({ action: 'upload', purchase_item_id: '20', document_type: 'INVOICE' })))
+  assert.equal(failed.status, 502)
+  assert.match((await failed.json()).error, /refresh token baru/)
 })

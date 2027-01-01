@@ -34,14 +34,26 @@ Under **Manajemen Riset → Data RPD**, linked researcher accounts can save Renc
 
 Under **Transaksi & Keuangan → Rekap Pembelian**, operators/admins pick a researcher and then one approved RPD request at a time (one shopping group; RPD requests are never merged), copy that request's itemized goods into a purchase recap, mark each item as awaiting purchase or purchased, and store one or more invoice and goods-receipt documents per item. Tim Keuangan can view the recap and documents without changing them. Item data is snapshotted from the approved RPD so later RPD resubmissions do not rewrite the purchase record; documents use the private Supabase Storage bucket `purchase-documents` (PDF, JPG, PNG, or WebP up to 10 MB). Apply `supabase/migrations/202612220001_purchase_rekap.sql` through `202612220005_purchase_image_access.sql` and `202612230002_purchase_per_rpd_request.sql` after the earlier migrations before using this feature (`202612220002` may be skipped; `202612230002` retires both older sync functions).
 
-**Google Drive storage for purchase documents.** Once set up, new invoices and goods receipts go to a Google Shared Drive instead of the Supabase bucket, in the folders *TA 2026 › pusat riset › periset › RPD #id › NN item*. Each RPD folder also gets a *Kwitansi & Rekap* folder: whenever a manager downloads a Kwitansi & Rekap Pembelian file, the same workbook is saved there too (*Pembelian N - DD-MM-YYYY.xlsx*, or *Semua Pembelian.xlsx*), replacing the earlier copy. The Edge Function `supabase/functions/drive-storage` does all Drive calls with a service account. It checks the caller's session, asks the database whether that account may manage the purchase item (`purchase_drive_target`), uploads the file, and records it with the service-role-only `record_drive_purchase_document` (`202612310002_drive_storage.sql`). Clients cannot write the Drive columns themselves. Documents open through the same function (`action: 'download'`), so app users do not need to be members of the Shared Drive. Members can also follow the **Drive** link. Excel exports link Drive documents in the INVOICE column.
+**Google Drive storage for purchase documents.** Once set up, new invoices and goods receipts go to Google Drive instead of the Supabase bucket, in the folders *TA 2026 › pusat riset › periset › RPD #id › NN item*. Each RPD folder also gets a *Kwitansi & Rekap* folder: whenever a manager downloads a Kwitansi & Rekap Pembelian file, the same workbook is saved there too (*Pembelian N - DD-MM-YYYY.xlsx*, or *Semua Pembelian.xlsx*), replacing the earlier copy. The Edge Function `supabase/functions/drive-storage` makes all Drive calls; the Google credentials live only in its secrets. It checks the caller's session, asks the database whether that account may manage the purchase item (`purchase_drive_target`), uploads the file, and records it with the service-role-only `record_drive_purchase_document` (`202612310002_drive_storage.sql`). Clients cannot write the Drive columns themselves. Documents open through the same function (`action: 'download'`), so app users need no access to the Drive folder. People the folder is shared with can also follow the **Drive** link. Excel exports link Drive documents in the INVOICE column.
 
-To set it up:
-1. In Google Cloud, enable the Google Drive API and create a service account with a JSON key.
-2. Create a Shared Drive and add the service account email as **Content manager**. Add only the people who should browse the files.
-3. Set the Edge Function secrets `GOOGLE_SERVICE_ACCOUNT_JSON` (the whole key file) and `GOOGLE_DRIVE_ROOT_ID` (the Shared Drive ID from its URL).
-4. Deploy the function with **Verify JWT** turned off.
-5. Apply the migration.
+Apply the migration and deploy the function with **Verify JWT** turned off, then connect one Google account in one of two ways.
+
+*Option A, a personal Google/Gmail account (OAuth).* Files use that account's storage quota. The function asks only for the `drive.file` scope, which reaches only the files this app creates. It therefore creates its own **DFRI PEMBELIAN** folder in My Drive on first use; a folder made by hand cannot be used.
+1. In Google Cloud (signed in with that account), create a project and enable the **Google Drive API**.
+2. Under **Google Auth Platform** (OAuth consent screen), create the app with audience **External**, add the scope `https://www.googleapis.com/auth/drive.file`, and **publish** it (*In production*). While the app is in *Testing*, Google expires refresh tokens after 7 days.
+3. Under **Clients**, create an OAuth client of type **Web application** with the redirect URI `https://developers.google.com/oauthplayground`. Save the client ID and secret.
+4. In the [OAuth 2.0 Playground](https://developers.google.com/oauthplayground), open the gear, tick **Use your own OAuth credentials**, and enter the client ID and secret. Authorize the scope `https://www.googleapis.com/auth/drive.file` with the Google account, then choose **Exchange authorization code for tokens** and copy the refresh token.
+5. Set the Edge Function secrets `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and `GOOGLE_OAUTH_REFRESH_TOKEN`. Leave `GOOGLE_DRIVE_ROOT_ID` unset.
+6. Open **Pengaturan Kwitansi → Google Drive**; the first status check creates the folder. Share that folder in Google Drive (restricted) with the people who should browse it.
+
+If the refresh token is revoked or expires (for example after six months unused, or after the account removes the app's access), the status card says so; repeat step 4 and replace the secret.
+
+*Option B, an institutional Shared Drive (service account).* This needs Google Workspace.
+1. Enable the Drive API and create a service account with a JSON key.
+2. Add the service account email to the Shared Drive as **Content manager**.
+3. Set the secrets `GOOGLE_SERVICE_ACCOUNT_JSON` (the whole key file) and `GOOGLE_DRIVE_ROOT_ID` (the Shared Drive ID from its URL).
+
+When both options are complete, option B is used. Moving from A to B later starts new folders in the Shared Drive; files already in the personal account stay there.
 
 Until the secrets are set, uploads keep going to Supabase Storage. **Pengaturan Kwitansi → Google Drive** shows the connection status and moves older Supabase documents to Drive (a few per call; files that fail stay in Supabase and can be retried).
 

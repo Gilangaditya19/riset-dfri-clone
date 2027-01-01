@@ -1,8 +1,8 @@
 begin;
 
--- Google Drive (Shared Drive instansi) menjadi penyimpanan utama invoice dan tanda terima pembelian,
--- serta arsip Kwitansi & Rekap. Edge Function drive-storage memegang kunci akun layanan Google; browser
--- tidak pernah memegangnya. Struktur folder: TA › Pusat Riset › Periset › RPD › Barang, dan
+-- Google Drive (akun Google lewat OAuth, atau Shared Drive instansi lewat akun layanan) menjadi penyimpanan
+-- utama invoice dan tanda terima pembelian, serta arsip Kwitansi & Rekap. Edge Function drive-storage memegang
+-- kredensial Google; browser tidak pernah memegangnya. Struktur folder: TA › Pusat Riset › Periset › RPD › Barang, dan
 -- TA › Pusat Riset › Periset › RPD › Kwitansi & Rekap. Selama Drive belum dipasang, upload tetap ke Supabase Storage.
 
 -- Dokumen pembelian dapat disimpan di Supabase Storage (lama) atau Google Drive.
